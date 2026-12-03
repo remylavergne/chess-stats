@@ -1,0 +1,11 @@
+.git
+.venv
+.pytest_cache
+var
+tests
+docs
+**/__pycache__
+**/*.pyc
+web/node_modules
+web/dist
+.DS_Store

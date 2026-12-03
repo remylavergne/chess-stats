@@ -1,0 +1,38 @@
+import { type ReactNode } from "react";
+import { Down } from "@icon-park/react";
+import { usePersistentState } from "@/lib/store";
+
+/** Collapsible "how to read this" note under a card or chart.
+ * Open/closed is remembered per `storeKey` so an explained card stays
+ * explained across reloads. Copy here must state *how the number was
+ * produced* (formula, source, window) — never just restate the label. */
+export function How({ storeKey, title = "how to read this", children }: {
+  storeKey: string; title?: string; children: ReactNode;
+}) {
+  const [open, setOpen] = usePersistentState(storeKey, false);
+  return (
+    <details open={open}
+             onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+             className="text-xs text-muted-foreground leading-relaxed">
+      <summary className="flex cursor-pointer select-none list-none items-center gap-1
+                         font-medium hover:text-foreground">
+        <Down theme="outline" size="12" fill="currentColor"
+              className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+        {title}
+      </summary>
+      <div className="mt-1.5 flex flex-col gap-1.5 border-t pt-1.5 pl-4">
+        {children}
+      </div>
+    </details>
+  );
+}
+
+/** definition row inside a How block: term — what it means / where it comes from */
+export function Def({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <p>
+      <span className="font-medium text-foreground">{term}</span>{" "}
+      {children}
+    </p>
+  );
+}

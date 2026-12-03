@@ -1,0 +1,129 @@
+<img src="web/public/favicon.svg" alt="chess-stats logo" width="72" align="left">
+
+# chess-stats
+
+**Take control of your Chess.com data.** A local personal chess coach: it
+pulls your full game archive, re-analyzes **every move** with Stockfish, then
+goes where chess.com never does — *how you actually play*. Habits, repertoire
+fit, weakness ranking, a coach that talks to you in your own games.
+
+Everything runs on your machine: your games, your engine, your LLM endpoint.
+Nothing is uploaded anywhere.
+
+<p align="center">
+  <img src="docs/screenshots/games.png" alt="games list with filters" width="45%">
+  <img src="docs/screenshots/dashboard.png" alt="stats dashboard" width="45%">
+</p>
+
+## Why
+
+chess.com shows you one game at a time and paywalls the engine. Your *whole
+archive* — 500+ games, years of decisions — holds the answers that matter:
+which time control you actually play, which opening structures you lose in,
+whether you blunder in time trouble or in the opening, whether your play is
+improving. chess-stats turns that archive into a training system.
+
+## What you get
+
+| | |
+|---|---|
+| **Full-archive engine analysis** | Stockfish on every move of every game, position-keyed cache so refreshes are incremental and re-analysis is cheap. Move labels follow a chess.com-like policy, calibrated against their own accuracy numbers (±4 pts). |
+| **Game viewer** | eval chart with phase bands, every blunder/mistake/brilliant explained (what you played, what was strongest, what it cost in win %), coach's take per game. |
+| **Dashboard** | your own Elo model (posted rating vs. rating implied by your accuracy), accuracy over time, skill-profile radar, error rate under clock pressure, big errors by game phase, repertoire performance, opening-book mastery, error cascades. |
+| **Patterns** | every blunder is embedded (local embeddings, no cloud) and clustered: "you sacrifice the exchange in open-ended middlegames and it costs you 21 % win chance" — not a guess, your N most repeated mistakes. |
+| **Drills** | your own blunders come back as spaced-repetition training (10 min → 1 day → 3 days → 1 week → …), streaks, mastered tracking. Practice the exact moves you missed, forever. |
+| **Coach reports** | weekly/monthly prose report from a local LLM (you supply the model), fed by *deterministic* stats — the model narrates the numbers, it never judges the moves. |
+| **Multi-account** | GitHub-style switcher: every chess.com username gets its own library, favorites, drills and reports. |
+
+Every chart and table carries a collapsible **"how to read this"** — no
+mystery numbers.
+
+<p align="center">
+  <img src="docs/screenshots/game-viewer.png" alt="game viewer: eval chart and moments" width="45%">
+  <img src="docs/screenshots/patterns.png" alt="patterns: clustered blunder fingerprints" width="45%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/drills.png" alt="drills queue" width="45%">
+  <img src="docs/screenshots/coach.png" alt="AI coach report" width="45%">
+</p>
+
+## How it works
+
+```
+chess.com archive ──▶ canonical game model ──▶ Stockfish (UCI pool)
+                                                  │  position-keyed eval cache
+                                                  ▼
+                                 deterministic labeling (policy, re-runnable)
+                                                  │
+              ┌───────────────┬───────────────────┼────────────────┐
+              ▼               ▼                   ▼                ▼
+        dashboard       openings/repertoire   embeddings ──▶ pattern clusters
+                                                  │                │
+                                                  ▼                ▼
+                                       stats snapshot ──▶ LLM coach report
+```
+
+Design rules that make it honest:
+
+1. **Engine ≠ judgment.** Evaluation is cached and expensive; move labels are a
+   pure policy function — change the policy, re-label everything for free.
+2. **The LLM never touches a board.** It receives numbers computed by
+   deterministic code and writes prose. Reproducible, no hallucinated advice.
+3. **Provenance on every derived row** (engine, depth, policy), so reports can
+   be re-derived and compared across versions.
+4. **chess.com is a plugin.** Source-agnostic model; a Lichess adapter is an
+   adapter, not a rewrite.
+
+## Quickstart
+
+Prereqs: Python ≥ 3.12, Node, [Stockfish](https://stockfish.online/) on your
+PATH (`brew install stockfish`).
+
+chess-stats **ships no AI model** and makes no AI cloud calls (the only
+outbound traffic is your chess.com archive) — you bring your own endpoint.
+Without any LLM the app is fully functional except the coach
+features (game debriefs, coach reports, pattern naming): engine analysis,
+dashboard, drills and pattern clustering all work. To enable the coach
+features, serve a model yourself — any OpenAI-compatible chat endpoint works;
+the defaults expect a local Ollama/llama.cpp-class server on `:8080`, and the
+URL and model name are editable in **Settings** (remote endpoints with an API
+key also work). Patterns additionally embed each blunder via an
+Ollama-native embeddings endpoint (default `localhost:11434`,
+`qwen3-embedding:0.6b`); set the embed URL empty in Settings to turn
+embeddings off — nothing else breaks.
+
+```bash
+make setup   # venv + python deps + web deps
+make dev     # API on :8000, web on :5173
+```
+
+Today the install targets terminal-comfortable users; a one-click package
+(hosted app or desktop build) is on the backlog — see AGENTS.md.
+
+Open http://localhost:5173, enter your chess.com username — the full archive
+is fetched and engine-analyzed in the background (first sync of a few hundred
+games takes a while; every later sync is incremental). Set your LLM endpoint
+in **Settings** and click *generate* anywhere you see a debrief.
+
+- `make test` — the whole suite (backend fully tested against fixtures)
+- `make refresh` / `make report` — scripted refresh & report
+- **Settings → Database location** moves or resets your library to any path.
+
+Screenshots above show a real account (the fixtures shipped with tests are
+anonymized).
+
+## Docs
+
+| Doc | Content |
+|---|---|
+| `docs/decisions.md` | decision log — why each design choice was made |
+| `docs/architecture.md` | layers, refresh job chain, invariants |
+| `docs/data-model.md` | SQLite schema rationale, extensibility tests |
+| `src/chessstats/core/contracts.py` | GameSource / EvalProvider / LabelPolicy / CoachSynthesizer ABCs |
+
+## Stack
+
+Python 3.12+ · FastAPI · SQLite (WAL) · python-chess + Stockfish UCI pool ·
+React + Vite + TS + Tailwind + shadcn/ui + Chessground · any OpenAI-compatible
+LLM endpoint + Ollama-native embeddings endpoint (qwen3-embedding) for habit
+clustering — both supplied by you, both optional.

@@ -1,0 +1,4 @@
+advisors:
+  - name: Advisor DeepSeek
+    model: deepseek/deepseek-v4-flash
+    reviewMode: agent-end

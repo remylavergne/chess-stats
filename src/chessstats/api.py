@@ -1,0 +1,1321 @@
+"""FastAPI app (P4 backend of pipeline-mvp).
+
+Reads are plain SQL. Writes go through background jobs (kind in job table):
+  POST /refresh  -> fetch changed archives + ingest + (optionally) analyze
+Endpoints mirror docs/pipeline-mvp.md. The DB is the single source of truth;
+the engine cache makes refresh cheap (D-11).
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import time
+import urllib.request
+from pathlib import Path
+from typing import Optional
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+import chess
+
+from .analysis import STANDARD_PARAMS, BRILLIANT_PARAMS, Analyzer
+from .db import location_file, open_db, resolve_db_location
+from .engine.stockfish import StockfishPool
+from .explain import MoveFacts, render
+from .ingest import Ingestor
+from .labeling import ChessComLikeV2, accuracy_from_losses
+from .opening import assign_openings
+from . import coach
+from . import drills
+from . import book as bookmod
+from . import fairplay
+from . import habit
+from . import lichess_acc
+from . import llm_config
+from . import report
+from . import stats
+from .sources.chesscom import ChessComAdapter
+
+DEFAULT_DB = Path("var/chessstats.db")
+UA = {"User-Agent": "chess-stats/0.1 (personal coach)"}
+
+
+class RefreshBody(BaseModel):
+    username: str
+    analyze: bool = True
+
+
+class ReportBody(BaseModel):
+    account: str
+    days: int = 30
+    policy: str = "chesscom_like_v2"
+
+
+class CoachBody(BaseModel):
+    regenerate: bool = False
+
+
+class DrillAttempt(BaseModel):
+    account: str
+    move_id: int
+    uci: str
+    practice: bool = False
+
+
+class SettingsBody(BaseModel):
+    settings: dict
+
+
+class DbLocationBody(BaseModel):
+    path: str
+    mode: str = "move"           # "move" = copy current data | "new" = empty db
+
+
+# --------------------------------------------------------------------- jobs
+
+class JobStore:
+    """Job rows read/written on short-lived connections: the refresh worker
+    thread and request threads never share a sqlite connection. db_path may
+    be a callable so a relocated database is picked up without a restart."""
+
+    def __init__(self, db_path: str | Path) -> None:
+        self.db_path = db_path
+
+    def _conn(self) -> sqlite3.Connection:
+        path = self.db_path() if callable(self.db_path) else self.db_path
+        conn = open_db(path)
+        conn.execute("PRAGMA busy_timeout = 15000;")
+        return conn
+
+    def create(self, kind: str, params: dict) -> int:
+        conn = self._conn()
+        try:
+            cur = conn.execute(
+                "INSERT INTO job(kind,status,params,created_utc) VALUES (?,?,?,?)",
+                (kind, "queued", json.dumps(params), int(time.time() * 1000)))
+            conn.commit()
+            return cur.lastrowid
+        finally:
+            conn.close()
+
+    def start(self, job_id: int) -> None:
+        conn = self._conn()
+        try:
+            conn.execute(
+                "UPDATE job SET status='running', started_utc=? WHERE id=?",
+                (int(time.time() * 1000), job_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def finish(self, job_id: int, status: str, error: Optional[str] = None,
+               cursor: Optional[dict] = None) -> None:
+        conn = self._conn()
+        try:
+            conn.execute(
+                "UPDATE job SET status=?, finished_utc=?, error=?, cursor=? WHERE id=?",
+                (status, int(time.time() * 1000), error,
+                 json.dumps(cursor) if cursor else None, job_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def get(self, job_id: int) -> Optional[dict]:
+        conn = self._conn()
+        try:
+            r = conn.execute("SELECT * FROM job WHERE id=?", (job_id,)).fetchone()
+            return dict(r) if r else None
+        finally:
+            conn.close()
+
+
+# ------------------------------------------------------------------- server
+
+class ApiPrefixMiddleware:
+    """The web app fetches /api/*; vite dev proxies that with the prefix
+    stripped. When FastAPI also serves the built SPA it must do the same
+    rewrite itself so both dev and prod use identical fetch paths."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            p = scope["path"]
+            if p == "/api" or p.startswith("/api/"):
+                scope["path"] = p[4:] or "/"
+        await self.app(scope, receive, send)
+
+
+def create_app(db_path: str | Path = DEFAULT_DB,
+               adapter_factory=ChessComAdapter,
+               standard_params: dict = STANDARD_PARAMS,
+               brilliant_params: dict = BRILLIANT_PARAMS,
+               fit_habits: bool = True,
+               auto_coach: bool = True,
+               start_auto_sync: bool = True,
+               sync_poll_seconds: float = 60.0) -> FastAPI:
+    app = FastAPI(title="chess-stats", version="0.1")
+    app.add_middleware(
+        CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_methods=["*"], allow_headers=["*"])
+    app.add_middleware(ApiPrefixMiddleware)
+
+    # every db access goes through current_db(): a relocation (Settings →
+    # Database) re-points it live, and a .location redirect at the old path
+    # makes the startup --db default follow the file on the next boot
+    db_home = resolve_db_location(db_path)
+    if db_home != Path(db_path).resolve() and not db_home.exists():
+        raise RuntimeError(
+            f"database redirect at {db_path} points to {db_home}, "
+            "which no longer exists — fix or delete the .location file")
+    _db = {"path": db_home}
+
+    def current_db() -> Path:
+        return _db["path"]
+
+    conn = open_db(db_home)                      # startup/schema bootstrap
+    # a server restart kills any in-flight coach thread: its queued/running
+    # rows would otherwise hang the UI poll forever
+    conn.execute(
+        "UPDATE coach_request SET status='failed', "
+        "error='interrupted by restart', updated_utc=? "
+        "WHERE status IN ('queued','running')", (int(time.time() * 1000),))
+    conn.commit()
+    conn.close()
+    jobs = JobStore(current_db)
+    _job_lock = threading.Lock()
+    _pool_lock = threading.Lock()
+    _pool: Optional[StockfishPool] = None
+
+    def pool() -> StockfishPool:
+        nonlocal _pool
+        with _pool_lock:
+            if _pool is None:
+                _pool = StockfishPool(
+                    int(os.environ.get("CHESSSTATS_SF_WORKERS", "12")), hash_mb=384)
+            return _pool
+
+    def get_conn():
+        # sync endpoints run in a threadpool: one short-lived conn per call.
+        # setup/teardown may land on different pool threads, so thread
+        # affinity is relaxed; the conn is never shared across requests.
+        c = open_db(current_db(), check_same_thread=False)
+        c.execute("PRAGMA busy_timeout = 15000;")
+        try:
+            yield c
+        finally:
+            c.close()
+
+    # ------------------------------------------------------------- queries
+
+    @app.get("/health")
+    def health() -> dict:
+        return {"ok": True}
+
+    @app.get("/accounts")
+    def accounts_list(conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
+        """Known library owners, for the login screen and the header switcher.
+        Read-only: browsing under a name never writes until a game is opened."""
+        return [dict(r) for r in conn.execute(
+            """SELECT a.username,
+                      COUNT(gp.game_id) AS games,
+                      MAX(g.start_utc) AS last_utc
+               FROM account a
+               LEFT JOIN player p ON p.account_id = a.id
+               LEFT JOIN game_player gp ON gp.player_id = p.id
+               LEFT JOIN game g ON g.id = gp.game_id
+               GROUP BY a.id
+               ORDER BY last_utc DESC, a.id ASC""")]
+
+    @app.get("/games")
+    def list_games(
+        account: Optional[str] = None,
+        time_class: Optional[str] = None,
+        limit: int = Query(50, le=2000),
+        offset: int = 0,
+        policy: str = "chesscom_like_v2",
+        conn: sqlite3.Connection = Depends(get_conn),
+    ) -> list[dict]:
+        where, params = [], []
+        if account:
+            where.append("(wu.username=? OR bu.username=?)")
+            params += [account, account]
+        if time_class:
+            where.append("g.time_class=?"); params.append(time_class)
+        clause = ("WHERE " + " AND ".join(where)) if where else ""
+        params += [limit, offset]
+        rows = conn.execute(
+            f"""SELECT g.id, g.source, g.source_game_id, g.rules, g.time_class,
+                       g.time_control, g.start_utc, g.end_utc, g.result,
+                       g.moves_ply AS plies, g.rated, g.termination,
+                       gpw.rating AS white_rating, gpb.rating AS black_rating,
+                       COALESCE(wu.username, pw.source_username) AS white,
+                       COALESCE(bu.username, pb.source_username) AS black,
+                       op.eco AS opening_eco, op.name AS opening_name,
+                       EXISTS(SELECT 1 FROM analysis_state s
+                              WHERE s.game_id=g.id AND s.status='complete') AS analyzed
+                FROM game g
+                LEFT JOIN game_player gpw ON gpw.game_id=g.id AND gpw.color='white'
+                LEFT JOIN game_player gpb ON gpb.game_id=g.id AND gpb.color='black'
+                LEFT JOIN player pw ON pw.id=gpw.player_id
+                LEFT JOIN player pb ON pb.id=gpb.player_id
+                LEFT JOIN account wu ON wu.id=pw.account_id
+                LEFT JOIN account bu ON bu.id=pb.account_id
+                LEFT JOIN opening op ON op.game_id=g.id
+                {clause}
+                ORDER BY g.start_utc DESC, g.id DESC LIMIT ? OFFSET ?""", params).fetchall()
+        games = [dict(r) for r in rows]
+        if not games:
+            return games
+        ids = [g["id"] for g in games]
+        marks = ",".join("?" * len(ids))
+
+        # my side + coach cache state per game (page-scoped, cheap)
+        extra: dict[int, dict] = {i: {} for i in ids}
+        if account:
+            for i in ids:
+                extra[i]["last_opened_utc"] = None
+                extra[i]["favorited"] = 0
+            for r in conn.execute(
+                f"""SELECT gp.game_id AS gid, gp.color AS my_color
+                    FROM game_player gp JOIN player p ON p.id=gp.player_id
+                    JOIN account a ON a.id=p.account_id
+                    WHERE a.username=? AND gp.game_id IN ({marks})""",
+                [account, *ids]):
+                extra[r["gid"]]["my_color"] = r["my_color"]
+            # when I last opened this game (unseen-games view)
+            for r in conn.execute(
+                f"""SELECT v.game_id AS gid, v.opened_utc
+                    FROM game_visit v
+                    JOIN player p ON p.id=v.player_id
+                    JOIN account a ON a.id=p.account_id AND a.username=?
+                    WHERE v.game_id IN ({marks})""",
+                [account, *ids]):
+                extra[r["gid"]]["last_opened_utc"] = r["opened_utc"]
+            # games I starred (fav filter)
+            for r in conn.execute(
+                f"""SELECT f.game_id AS gid, 1 AS favorited
+                    FROM game_favorite f
+                    JOIN player p ON p.id=f.player_id
+                    JOIN account a ON a.id=p.account_id AND a.username=?
+                    WHERE f.game_id IN ({marks})""", [account, *ids]):
+                extra[r["gid"]]["favorited"] = r["favorited"]
+            pol = conn.execute(
+                "SELECT id FROM label_policy WHERE name=?", (policy,)).fetchone()
+            if pol:
+                # per-game accuracy / errors for MY moves only (stats.ACC_SQL model)
+                for r in conn.execute(
+                    f"""SELECT m.game_id AS gid,
+                               {stats.ACC_SQL} AS accuracy,
+                               SUM(ml.label='blunder') AS blunders,
+                               SUM(ml.label='mistake') AS mistakes
+                        FROM move m
+                        JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+                        JOIN game_player gp ON gp.game_id=m.game_id
+                             AND gp.color = (CASE WHEN m.ply % 2 = 0
+                                                  THEN 'white' ELSE 'black' END)
+                        JOIN player p ON p.id=gp.player_id
+                        JOIN account a ON a.id=p.account_id AND a.username=?
+                        WHERE m.game_id IN ({marks})
+                        GROUP BY m.game_id""",
+                    [pol["id"], account, *ids]):
+                    extra[r["gid"]].update(accuracy=r["accuracy"],
+                                           blunders=r["blunders"], mistakes=r["mistakes"])
+                # lichess-scale accuracy for MY color in each game
+                for r in conn.execute(
+                    f"""SELECT gla.game_id AS gid,
+                               CASE WHEN gp.color='white' THEN gla.white
+                                    ELSE gla.black END AS lichess_accuracy
+                        FROM game_lichess_accuracy gla
+                        JOIN game_player gp ON gp.game_id=gla.game_id
+                        JOIN player p ON p.id=gp.player_id
+                        JOIN account a ON a.id=p.account_id AND a.username=?
+                        WHERE gla.game_id IN ({marks})""",
+                    [account, *ids]):
+                    extra[r["gid"]]["lichess_accuracy"] = r["lichess_accuracy"]
+        for r in conn.execute(
+            f"""SELECT g.id AS gid,
+                       EXISTS(SELECT 1 FROM game_coach gc
+                              WHERE gc.game_id=g.id) AS debriefed,
+                       (SELECT COUNT(*) FROM moment_coach mc
+                        WHERE mc.game_id=g.id) AS moments
+                FROM game g WHERE g.id IN ({marks})""", ids):
+            extra[r["gid"]].update(debriefed=r["debriefed"], moments=r["moments"])
+        # opponent suspicion level for analyzed games (one reference pass)
+        analyzed_ids = [g["id"] for g in games if g["analyzed"]]
+        if analyzed_ids:
+            lvl = fairplay.levels(conn, analyzed_ids,
+                                  {i: extra[i].get("my_color") for i in analyzed_ids},
+                                  policy)
+            for gid, level in lvl.items():
+                extra[gid]["fair_play_level"] = level
+        for g in games:
+            g.update(extra.get(g["id"], {}))
+        return games
+
+    @app.get("/games/count")
+    def count_games(
+        account: Optional[str] = None,
+        time_class: Optional[str] = None,
+        conn: sqlite3.Connection = Depends(get_conn),
+    ) -> dict:
+        where, params = [], []
+        if account:
+            where.append("""EXISTS(SELECT 1 FROM game_player gp
+                                   JOIN player p ON p.id=gp.player_id
+                                   JOIN account a ON a.id=p.account_id
+                                   WHERE gp.game_id=g.id AND a.username=?)""")
+            params.append(account)
+        if time_class:
+            where.append("g.time_class=?"); params.append(time_class)
+        clause = ("WHERE " + " AND ".join(where)) if where else ""
+        n = conn.execute(
+            f"SELECT COUNT(*) AS n FROM game g {clause}", params).fetchone()
+        return {"count": n["n"]}
+
+    @app.get("/games/stats")
+    def games_stats(
+        account: str,
+        time_class: Optional[str] = None,
+        policy: str = "chesscom_like_v2",
+        conn: sqlite3.Connection = Depends(get_conn),
+    ) -> dict:
+        """Filter-aware record strip: W/D/L (my POV), avg accuracy, error rate."""
+        where = ["a.username=?"]; params: list = [account]
+        if time_class:
+            where.append("g.time_class=?"); params.append(time_class)
+        clause = "WHERE " + " AND ".join(where)
+        rec = conn.execute(
+            f"""SELECT COUNT(*) AS n,
+                       SUM(CASE WHEN (g.result='white' AND gp.color='white')
+                                  OR (g.result='black' AND gp.color='black')
+                             THEN 1 ELSE 0 END) AS wins,
+                       SUM(g.result='draw') AS draws
+                FROM game g
+                JOIN game_player gp ON gp.game_id=g.id
+                JOIN player p ON p.id=gp.player_id
+                JOIN account a ON a.id=p.account_id
+                {clause}""", params).fetchone()
+        pol = conn.execute(
+            "SELECT id FROM label_policy WHERE name=?", (policy,)).fetchone()
+        acc = errs = None
+        if pol:
+            r = conn.execute(
+                f"""SELECT {stats.ACC_SQL} AS accuracy,
+                           SUM(ml.label='blunder') AS blunders,
+                           SUM(ml.label='mistake') AS mistakes
+                    FROM move m
+                    JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+                    JOIN game g ON g.id=m.game_id
+                    JOIN game_player gp ON gp.game_id=g.id
+                         AND gp.color = (CASE WHEN m.ply % 2 = 0
+                                              THEN 'white' ELSE 'black' END)
+                    JOIN player p ON p.id=gp.player_id
+                    JOIN account a ON a.id=p.account_id
+                    WHERE a.username=?""" +
+                (" AND g.time_class=?" if time_class else ""),
+                [pol["id"], account] + ([time_class] if time_class else [])).fetchone()
+            acc = r["accuracy"]
+            errs = r["blunders"] + r["mistakes"]
+        lacc = conn.execute(
+            """SELECT AVG(CASE WHEN gp.color='white' THEN gla.white
+                           ELSE gla.black END) AS acc
+               FROM game g
+               JOIN game_player gp ON gp.game_id=g.id
+               JOIN player p ON p.id=gp.player_id
+               JOIN account a ON a.id=p.account_id
+               JOIN game_lichess_accuracy gla ON gla.game_id=g.id
+               WHERE a.username=?""" +
+            (" AND g.time_class=?" if time_class else ""),
+            [account] + ([time_class] if time_class else [])).fetchone()["acc"]
+        n = rec["n"] or 0
+        return {
+            "games": n, "wins": rec["wins"] or 0, "draws": rec["draws"] or 0,
+            "losses": n - (rec["wins"] or 0) - (rec["draws"] or 0),
+            "score_pct": round(100 * ((rec["wins"] or 0) + 0.5 * (rec["draws"] or 0)) / n, 1) if n else None,
+            "avg_accuracy": round(acc, 1) if acc is not None else None,
+            "avg_lichess_accuracy": round(lacc, 1) if lacc is not None else None,
+            "errors_per_game": round(errs / n, 1) if errs is not None and n else None,
+        }
+
+    def _self_player_id(conn: sqlite3.Connection, account: str) -> int | None:
+        p = conn.execute(
+            """SELECT p.id FROM player p JOIN account a ON a.id=p.account_id
+               WHERE a.username=? AND p.kind='self' LIMIT 1""", (account,)).fetchone()
+        return p["id"] if p else None
+
+    @app.post("/games/{game_id}/visit")
+    def record_visit(game_id: int, account: str,
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Mark a game as opened by this account (unseen-games tracking).
+        Idempotent upsert; keeps the FIRST opened_utc so "seen since" stays
+        meaningful if the game gets opened again."""
+        pid = _self_player_id(conn, account)
+        if pid is None:
+            raise HTTPException(404, f"no self player for account {account!r}")
+        if not conn.execute("SELECT 1 FROM game WHERE id=?", (game_id,)).fetchone():
+            raise HTTPException(404, "game not found")
+        conn.execute(
+            """INSERT INTO game_visit (game_id, player_id, opened_utc)
+               VALUES (?,?,?) ON CONFLICT(game_id, player_id) DO NOTHING""",
+            (game_id, pid, int(time.time() * 1000)))
+        conn.commit()
+        return {"ok": True}
+
+    @app.post("/games/{game_id}/favorite")
+    def add_favorite(game_id: int, account: str,
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Star a game for this account. Idempotent."""
+        pid = _self_player_id(conn, account)
+        if pid is None:
+            raise HTTPException(404, f"no self player for account {account!r}")
+        if not conn.execute("SELECT 1 FROM game WHERE id=?", (game_id,)).fetchone():
+            raise HTTPException(404, "game not found")
+        conn.execute(
+            """INSERT INTO game_favorite (game_id, player_id, favorited_utc)
+               VALUES (?,?,?) ON CONFLICT(game_id, player_id) DO NOTHING""",
+            (game_id, pid, int(time.time() * 1000)))
+        conn.commit()
+        return {"ok": True}
+
+    @app.delete("/games/{game_id}/favorite")
+    def del_favorite(game_id: int, account: str,
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Un-star a game for this account. Idempotent (no error if not faved)."""
+        pid = _self_player_id(conn, account)
+        if pid is None:
+            raise HTTPException(404, f"no self player for account {account!r}")
+        if not conn.execute("SELECT 1 FROM game WHERE id=?", (game_id,)).fetchone():
+            raise HTTPException(404, "game not found")
+        conn.execute(
+            "DELETE FROM game_favorite WHERE game_id=? AND player_id=?",
+            (game_id, pid))
+        conn.commit()
+        return {"ok": True}
+
+    @app.get("/games/{game_id}/analysis")
+    def game_analysis(
+        game_id: int,
+        policy: str = "chesscom_like_v2",
+        account: Optional[str] = Query(None),
+        conn: sqlite3.Connection = Depends(get_conn),
+    ) -> dict:
+        g = conn.execute("SELECT * FROM game WHERE id=?", (game_id,)).fetchone()
+        if not g:
+            raise HTTPException(404, "game not found")
+        players = _game_players(conn, game_id)
+        owner = conn.execute(
+            """SELECT gp.color FROM game_player gp JOIN player p ON p.id=gp.player_id
+               WHERE gp.game_id=? AND p.account_id IS NOT NULL LIMIT 1""",
+            (game_id,)).fetchone()
+        op = conn.execute(
+            "SELECT eco, name FROM opening WHERE game_id=?", (game_id,)).fetchone()
+        fav = _self_player_id(conn, account) if account else None
+        base = {"game_id": game_id, "policy": policy,
+                "start_fen": _start_fen(conn, game_id),
+                "source": g["source"],
+                "time_class": g["time_class"], "time_control": g["time_control"],
+                "players": players, "result": g["result"],
+                "termination": g["termination"],
+                "owner_color": owner["color"] if owner else None,
+                "favorited": fav is not None and conn.execute(
+                    "SELECT 1 FROM game_favorite WHERE game_id=? AND player_id=?",
+                    (game_id, fav)).fetchone() is not None,
+                "opening": {"eco": op["eco"], "name": op["name"]} if op else None}
+        pol = conn.execute(
+            "SELECT id FROM label_policy WHERE name=?", (policy,)).fetchone()
+        nplies = conn.execute(
+            "SELECT COUNT(*) c FROM move WHERE game_id=?", (game_id,)).fetchone()["c"]
+        if nplies == 0:
+            # resigned/abandoned before the first move: nothing to label
+            return {**base, "eval_run_id": None, "moves": [],
+                    "accuracy": None, "site_accuracy": None,
+                    "label_counts": {"white": {}, "black": {}},
+                    "phases": {"white": {}, "black": {}},
+                    "debrief": None,
+                    "moments": [], "moment_coach": {},
+                    "moment_status": None, "fair_play": None}
+        if not pol:
+            raise HTTPException(404, f"policy {policy} not found")
+        run = conn.execute(
+            "SELECT ml.eval_run_id e FROM move_label ml JOIN move m ON m.id=ml.move_id "
+            "WHERE m.game_id=? AND ml.policy_id=? LIMIT 1",
+            (game_id, pol["id"])).fetchone()
+        if not run:
+            raise HTTPException(404, "game not analyzed")
+        run_id = run["e"]
+
+        rows = conn.execute(
+            """SELECT m.ply, m.san, m.uci, m.piece, m.from_sq, m.to_sq,
+                      m.clock_ms, m.is_capture, m.gave_check, m.is_castle, m.promotion,
+                      ml.label, ml.wc_before, ml.wc_after, ml.wc_loss, ml.is_sac,
+                      ml.is_only_move, ml.found_at_depth, ml.reason,
+                      pp.fen AS before_fen, pn.fen AS after_fen,
+                      pp.id AS played_position_id, pp.piece_count AS piece_count,
+                      ev.pv AS best_line, ev.cp AS cp_before, ev.mate_in AS mate_before
+               FROM move m
+               JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=? AND ml.eval_run_id=?
+               JOIN position pp ON pp.id=m.played_position_id
+               JOIN position pn ON pn.id=m.next_position_id
+               LEFT JOIN evaluation ev ON ev.position_id=m.played_position_id
+                    AND ev.eval_run_id=? AND ev.multipv=1
+               WHERE m.game_id=? ORDER BY m.ply""",
+            (pol["id"], run_id, run_id, game_id)).fetchall()
+
+        moves = []
+        # closest habit cluster per played position (one batched query)
+        pids = [r["played_position_id"] for r in rows]
+        cluster_hint: dict[int, tuple[int, str]] = {}
+        if pids:
+            marks = ",".join("?" * len(pids))
+            for cr in conn.execute(
+                    f"""SELECT hm.position_id pid, hm.cluster_id cid,
+                               hc.label_hint hint, MIN(hm.distance) d
+                        FROM habit_membership hm
+                        JOIN habit_cluster hc ON hc.id=hm.cluster_id AND hc.model=?
+                        WHERE hm.position_id IN ({marks})
+                        GROUP BY hm.position_id""",
+                    (habit.embed_model(conn), *pids)):
+                cluster_hint[cr["pid"]] = (cr["cid"], cr["hint"] or "general positions")
+        for r in rows:
+            reason = json.loads(r["reason"]) if r["reason"] else {}
+            facts = MoveFacts(
+                san=r["san"], piece=r["piece"], from_sq=r["from_sq"], to_sq=r["to_sq"],
+                label=r["label"], wc_loss=r["wc_loss"], is_only_move=bool(r["is_only_move"]),
+                is_sac=bool(r["is_sac"]), found_at_depth=r["found_at_depth"],
+                engine_best_san=reason.get("engine_best_san"),
+                engine_line_uci=reason.get("engine_line"),
+                before_fen=r["before_fen"], after_fen=r["after_fen"],
+                gave_check=bool(r["gave_check"]))
+            moves.append({
+                "ply": r["ply"], "san": r["san"], "uci": r["uci"],
+                "from": r["from_sq"], "to": r["to_sq"], "piece": r["piece"],
+                "clock_ms": r["clock_ms"], "is_capture": bool(r["is_capture"]),
+                "is_castle": bool(r["is_castle"]), "promotion": r["promotion"],
+                "label": r["label"],
+                "eval": {"cp": r["cp_before"], "mate_in": r["mate_before"],
+                         "before_fen": r["before_fen"]},
+                "wc": {"before": r["wc_before"], "after": r["wc_after"],
+                       "loss": r["wc_loss"]},
+                "flags": {"sac": bool(r["is_sac"]), "only": bool(r["is_only_move"]),
+                          "found_at_depth": r["found_at_depth"]},
+                "position_id": r["played_position_id"],
+                "phase": ("opening" if r["piece_count"] >= 28
+                          else "middlegame" if r["piece_count"] >= 16 else "endgame"),
+                "best_line": r["best_line"],
+                "explanation": render(facts),
+                "pattern": cluster_hint.get(r["played_position_id"]),
+            })
+        # per-color accuracy (chess.com-scale model, D-7 addendum) from the
+        # same label rows; site's own accuracies kept as reference (D-8)
+        losses: dict[str, list[float]] = {"white": [], "black": []}
+        label_counts: dict[str, dict[str, int]] = {"white": {}, "black": {}}
+        for r2 in conn.execute(
+                """SELECT m.ply, ml.wc_loss, ml.label FROM move m
+                   JOIN move_label ml ON ml.move_id=m.id
+                    AND ml.policy_id=? AND ml.eval_run_id=?
+                   WHERE m.game_id=?""", (pol["id"], run_id, game_id)):
+            color = "white" if r2["ply"] % 2 == 0 else "black"
+            losses[color].append(r2["wc_loss"])
+            lc = label_counts[color]
+            lc[r2["label"]] = lc.get(r2["label"], 0) + 1
+        # per-phase quality (piece_count buckets mirror stats._PHASE_CASE)
+        phase_rows: dict[str, dict[str, list]] = {
+            c: {p: [] for p in ("opening", "middlegame", "endgame")}
+            for c in ("white", "black")}
+        for r3 in conn.execute(
+                """SELECT m.ply, ml.wc_loss, ml.label, pp.piece_count
+                   FROM move m
+                   JOIN move_label ml ON ml.move_id=m.id
+                    AND ml.policy_id=? AND ml.eval_run_id=?
+                   JOIN position pp ON pp.id=m.played_position_id
+                   WHERE m.game_id=?""", (pol["id"], run_id, game_id)):
+            color = "white" if r3["ply"] % 2 == 0 else "black"
+            pc = r3["piece_count"]
+            ph = "opening" if pc >= 28 else "middlegame" if pc >= 16 else "endgame"
+            phase_rows[color][ph].append((r3["label"], r3["wc_loss"]))
+        phases = {}
+        for color, by_phase in phase_rows.items():
+            phases[color] = {}
+            for ph, items in by_phase.items():
+                if not items:
+                    continue
+                tally: dict[str, int] = {}
+                for lab, loss in items:
+                    tally[lab] = tally.get(lab, 0) + 1
+                grade = max(tally, key=lambda l: (tally[l], l == "blunder"))
+                phases[color][ph] = {
+                    "plies": len(items),
+                    "avg_wc_loss": round(sum(l or 0.0 for _, l in items)
+                                         / len(items), 4),
+                    "grade": grade}
+        site_acc = None
+        extra = json.loads(g["source_extra"]) if g["source_extra"] else {}
+        if isinstance(extra.get("accuracies"), dict):
+            site_acc = extra["accuracies"]
+        gla = conn.execute(
+            "SELECT white, black FROM game_lichess_accuracy WHERE game_id=?",
+            (game_id,)).fetchone()
+        sig = coach.significant_moments(conn, game_id, pol["id"], run_id)
+        req = coach.get_request_status(conn, game_id)
+        fp = fairplay.suspicion(conn, game_id,
+                                self_color=owner["color"] if owner else None,
+                                policy=policy)
+        return {**base, "eval_run_id": run_id, "moves": moves,
+                "accuracy": {c: round(accuracy_from_losses(v), 1)
+                             for c, v in losses.items()},
+                "lichess_accuracy": (
+                    {"white": None if gla["white"] is None
+                     else round(gla["white"], 1),
+                     "black": None if gla["black"] is None
+                     else round(gla["black"], 1)} if gla else None),
+                "site_accuracy": site_acc,
+                "label_counts": label_counts, "phases": phases,
+                "debrief": coach.cached_debrief(conn, game_id),
+                "moments": sig,
+                "moment_coach": coach.cached_moments(conn, game_id),
+                "moment_status": req["status"] if req else None,
+                "fair_play": fp}
+
+    # ---------------------------------------------------------------- coach
+
+    @app.get("/games/{game_id}/coach")
+    def coach_cached(game_id: int,
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict | None:
+        return coach.cached_debrief(conn, game_id)
+
+    @app.post("/games/{game_id}/coach")
+    def coach_generate(game_id: int, body: CoachBody = CoachBody(),
+                       conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        try:
+            return coach.generate_debrief(conn, game_id, force=body.regenerate)
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        except Exception as e:  # LLM server down etc.
+            raise HTTPException(502, f"coach generation failed: {e!r}")
+
+    # ------------------------------------------------------- moment coach
+
+    @app.get("/games/{game_id}/moments")
+    def moments_cached(game_id: int,
+                       conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Cached per-moment explanations + latest request status (poll this)."""
+        if not conn.execute("SELECT 1 FROM game WHERE id=?", (game_id,)).fetchone():
+            raise HTTPException(404, "game not found")
+        req = coach.get_request_status(conn, game_id)
+        return {"game_id": game_id,
+                "moments": coach.cached_moments(conn, game_id),
+                "status": req["status"] if req else None,
+                "error": req["error"] if req else None}
+
+    @app.post("/games/{game_id}/moments")
+    def moments_generate(game_id: int, body: CoachBody = CoachBody(),
+                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Background job: generate every significant moment's explanation.
+        Dedup: a queued/running request is returned as-is. Progress via
+        GET /games/{id}/moments (moment rows + status)."""
+        if not conn.execute("SELECT 1 FROM game WHERE id=?", (game_id,)).fetchone():
+            raise HTTPException(404, "game not found")
+        req = coach.get_request_status(conn, game_id)
+        if req and req["status"] in ("queued", "running"):
+            return {"game_id": game_id, "status": req["status"]}
+        try:
+            pol_id, run_id = coach.resolve_run(conn, game_id, "chesscom_like_v2")
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        if not coach.significant_moments(conn, game_id, pol_id, run_id):
+            coach.set_request_status(conn, game_id, "done")
+            return {"game_id": game_id, "status": "done"}
+        coach.set_request_status(conn, game_id, "queued")
+        force = body.regenerate
+
+        def _run() -> None:
+            w = open_db(str(current_db()))
+            try:
+                coach.set_request_status(w, game_id, "running")
+                coach.generate_moments(w, game_id, force=force)
+                coach.set_request_status(w, game_id, "done")
+            except Exception as e:
+                try:
+                    coach.set_request_status(w, game_id, "failed", repr(e))
+                except Exception:
+                    pass
+            finally:
+                w.close()
+
+        threading.Thread(target=_run, daemon=True).start()
+        return {"game_id": game_id, "status": "queued"}
+
+    # --------------------------------------------------------------- dashboard
+
+    def _stats_call(fn, conn, account, policy, **kw):
+        try:
+            return fn(conn, account, policy=policy, **kw)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0] if e.args else e))
+
+    @app.get("/dashboard/overview")
+    def dashboard_overview(account: str, policy: str = "chesscom_like_v2",
+                           conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return _stats_call(stats.overview, conn, account, policy)
+
+    @app.get("/dashboard/accuracy")
+    def dashboard_accuracy(account: str, months: int = 0,
+                           time_class: Optional[str] = None,
+                           policy: str = "chesscom_like_v2",
+                           conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
+        return _stats_call(stats.accuracy_trend, conn, account, policy,
+                           months=months, time_class=time_class)
+
+    @app.get("/dashboard/openings")
+    def dashboard_openings(account: str, limit: int = Query(30, le=200),
+                           policy: str = "chesscom_like_v2",
+                           conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
+        return _stats_call(stats.repertoire, conn, account, policy, limit=limit)
+
+    @app.get("/dashboard/rating")
+    def dashboard_rating(account: str, months: int = 0,
+                         policy: str = "chesscom_like_v2",
+                         time_class: str | None = None,
+                         exclude: str | None = None,
+                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """exclude: comma-separated time classes to drop from points/estimates/peaks."""
+        return _stats_call(stats.rating_trend, conn, account, policy,
+                           months=months, time_class=time_class,
+                           exclude=exclude.split(",") if exclude else None)
+
+    @app.get("/dashboard/errors")
+    def dashboard_errors(account: str, policy: str = "chesscom_like_v2",
+                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return _stats_call(stats.error_profile, conn, account, policy)
+
+    @app.get("/dashboard/turning-points")
+    def dashboard_turning_points(account: str, months: int = 0,
+                                 time_class: Optional[str] = None,
+                                 limit: int = Query(30, le=100),
+                                 policy: str = "chesscom_like_v2",
+                                 conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
+        return _stats_call(stats.turning_points, conn, account, policy,
+                           months=months, time_class=time_class, limit=limit)
+
+    @app.get("/dashboard/skill-axes")
+    def dashboard_skill_axes(account: str, policy: str = "chesscom_like_v2",
+                             conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return _stats_call(stats.skill_axes, conn, account, policy)
+
+    @app.get("/dashboard/habits")
+    def dashboard_habits(account: str, policy: str = "chesscom_like_v2",
+                         all_clusters: bool = False,
+                         conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
+        return _stats_call(habit.habits, conn, account, policy,
+                           big_only=not all_clusters)
+
+    @app.get("/dashboard/progress")
+    def dashboard_progress(account: str,
+                           time_class: Optional[str] = None,
+                           policy: str = "chesscom_like_v2",
+                           conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return _stats_call(stats.week_over_week, conn, account, policy,
+                           time_class=time_class)
+
+    @app.get("/dashboard/opening-coach")
+    def dashboard_opening_coach(account: str, min_games: int = Query(5, ge=1),
+                                limit: int = Query(12, le=100),
+                                policy: str = "chesscom_like_v2",
+                                conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return _stats_call(stats.opening_coach, conn, account, policy,
+                           min_games=min_games, limit=limit)
+
+    @app.get("/dashboard/cascades")
+    def dashboard_cascades(account: str, months: int = 0,
+                           time_class: Optional[str] = None,
+                           policy: str = "chesscom_like_v2",
+                           conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return _stats_call(stats.cascades, conn, account, policy,
+                           months=months, time_class=time_class)
+
+    @app.get("/dashboard/rating-leakage")
+    def dashboard_rating_leakage(account: str, months: int = 0,
+                                 time_class: Optional[str] = None,
+                                 conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        # no policy arg: pure score-vs-Elo-expectation, label-independent
+        try:
+            return stats.rating_leakage(conn, account,
+                                        months=months, time_class=time_class)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0] if e.args else e))
+
+    @app.get("/dashboard/book")
+    def dashboard_book(account: str, months: int = 0, min_games: int = 5,
+                       time_class: Optional[str] = None,
+                       policy: str = "chesscom_like_v2",
+                       conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return _stats_call(bookmod.book, conn, account, policy,
+                           min_games=min_games, months=months,
+                           time_class=time_class)
+
+    @app.get("/dashboard/pattern-report")
+    def dashboard_pattern_report(account: str,
+                                 conn: sqlite3.Connection = Depends(get_conn)) -> dict | None:
+        try:
+            return habit.cached_habit_report(conn, account)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0] if e.args else e))
+
+    @app.post("/dashboard/pattern-report")
+    def dashboard_pattern_report_generate(
+            account: str, body: CoachBody = CoachBody(),
+            policy: str = "chesscom_like_v2",
+            conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        # one Qwen Flash call (~1 min): synchronous like the game debrief
+        try:
+            return habit.habit_report(conn, account, policy=policy,
+                                      force=body.regenerate)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0] if e.args else e))
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        except Exception as e:
+            raise HTTPException(502, f"pattern report failed: {e!r}")
+
+    # --------------------------------------------------------------- drills
+
+    @app.get("/drills/stats")
+    def drills_stats(account: str, policy: str = "chesscom_like_v2",
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return _stats_call(drills.stats, conn, account, policy)
+
+    @app.get("/drills/queue")
+    def drills_queue(account: str, limit: int = Query(20, ge=1, le=100),
+                     policy: str = "chesscom_like_v2",
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return _stats_call(drills.queue, conn, account, policy, limit=limit)
+
+    @app.post("/drills/attempt")
+    def drills_attempt(body: DrillAttempt,
+                       policy: str = "chesscom_like_v2",
+                       conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        try:
+            return drills.attempt(conn, pool(), body.account, body.move_id,
+                                  body.uci, practice=body.practice,
+                                  policy=policy)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0] if e.args else e))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    # --------------------------------------------------------------- report
+
+    @app.get("/report/latest")
+    def report_latest(conn: sqlite3.Connection = Depends(get_conn)) -> dict | None:
+        return report.latest_report(conn)
+
+    @app.post("/report")
+    def report_generate(body: ReportBody,
+                        conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        try:
+            return report.generate_report(conn, body.account,
+                                          policy=body.policy, days=body.days)
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        except Exception as e:  # LLM server down etc.
+            raise HTTPException(502, f"report generation failed: {e!r}")
+
+    # --------------------------------------------------------------- settings
+
+    @app.get("/settings")
+    def settings_get(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return {"settings": llm_config.resolve(conn),
+                "defaults": dict(llm_config.DEFAULTS),
+                "env": llm_config.env_overrides()}
+
+    @app.post("/settings")
+    def settings_save(body: SettingsBody,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        try:
+            llm_config.save_settings(conn, body.settings)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return {"settings": llm_config.resolve(conn)}
+
+    @app.post("/settings/test")
+    def settings_test(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Live probe of the SAVED settings: one cheap chat (or, for the
+        ollama format, GET /api/tags — no generation) plus an embeddings
+        round-trip when embed_url is set. Never 5xx: the answer is in the
+        payload so the Settings page can render it."""
+        cfg = llm_config.resolve(conn)
+        out: dict = {"model": cfg["llm_model"], "llm_url": cfg["llm_url"]}
+        t0 = time.time()
+        try:
+            base = cfg["llm_url"].rstrip("/")
+            if cfg["api_format"] == "ollama":
+                if base.endswith("/v1"):
+                    base = base[:-3].rstrip("/")
+                try:
+                    req = urllib.request.Request(f"{base}/api/tags")
+                    with urllib.request.urlopen(req, timeout=30):
+                        pass
+                except Exception:
+                    # server without /api/tags: fall back to a tiny chat
+                    report.chat([{"role": "user", "content": "ping"}],
+                                conn=conn, max_tokens=16,
+                                timeout=min(30, cfg["timeout"]))
+            else:
+                report.chat([{"role": "user", "content": "ping"}],
+                            conn=conn, max_tokens=16,
+                            timeout=min(30, cfg["timeout"]))
+            out.update(ok=True, ms=int((time.time() - t0) * 1000))
+        except Exception as e:
+            out.update(ok=False, error=repr(e))
+        if cfg["embed_url"]:
+            try:
+                habit.embed_texts(["test"], url=cfg["embed_url"],
+                                  model=cfg["embed_model"])
+                out["embeddings_ok"] = True
+            except Exception as e:
+                out["embeddings_ok"] = False
+                out["embeddings_error"] = repr(e)
+        else:
+            out["embeddings_ok"] = None      # embeddings disabled
+        return out
+
+    # ----------------------------------------------------- database location
+
+    def _db_info() -> dict:
+        cur = current_db()
+        try:
+            size = cur.stat().st_size if cur.exists() else None
+        except OSError:
+            size = None
+        return {"path": str(cur),
+                "size_bytes": size,
+                "opened_as": str(Path(db_path).resolve()),
+                "redirected": Path(db_path).resolve() != cur}
+
+    @app.get("/settings/db")
+    def db_location_get() -> dict:
+        """Where the SQLite file lives (Settings → Database)."""
+        return _db_info()
+
+    @app.post("/settings/db")
+    def db_location_set(body: DbLocationBody,
+                        conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Relocate the database without a restart. "move" copies the current
+        data (VACUUM INTO: one consistent snapshot, WAL-safe); "new" creates an
+        empty schema there. Either way the old path keeps a .location redirect
+        so the startup --db default follows the file on the next boot. The old
+        file itself is left untouched as a backup."""
+        cur = current_db()
+        if body.mode not in ("move", "new"):
+            raise HTTPException(422, 'mode must be "move" or "new"')
+        raw = (body.path or "").strip().strip('"')
+        if not raw:
+            raise HTTPException(422, "path must not be empty")
+        if not (raw.startswith("/") or raw.startswith("~")):
+            raise HTTPException(
+                422, "path must be absolute (start with / or ~) — "
+                     "it is read by the server, not your browser")
+        if Path(raw).suffix.lower() != ".db":
+            raise HTTPException(422, "path must end in .db (e.g. …/chessstats.db)")
+        try:
+            dest = Path(raw).expanduser().resolve()
+        except (RuntimeError, OSError) as e:
+            raise HTTPException(422, f"bad path: {e!r}")
+        if dest == cur:
+            raise HTTPException(409, "that is already the current database")
+        if dest.is_dir():
+            raise HTTPException(422, f"{dest} is a directory, not a file path")
+        if dest.exists() or location_file(dest).exists():
+            raise HTTPException(
+                409, f"a database already exists at {dest} — pick another path "
+                     f"(to return to a previous location, delete {dest} and "
+                     f"its .location sidecar first — it is the stale copy)")
+        running = conn.execute(
+            "SELECT id FROM job WHERE status IN ('queued','running') "
+            "ORDER BY id DESC LIMIT 1").fetchone()
+        if running:
+            raise HTTPException(
+                409, f"a sync/analysis job (#{running['id']}) is running — "
+                     "wait for it to finish first")
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise HTTPException(422, f"cannot create {dest.parent}: {e!r}")
+        try:
+            if body.mode == "move":
+                sc = sqlite3.connect(str(cur))
+                try:
+                    sc.execute("VACUUM INTO ?", (str(dest),))
+                finally:
+                    sc.close()
+            else:
+                open_db(dest).close()
+        except sqlite3.Error as e:
+            try:
+                dest.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise HTTPException(500, f"could not write {dest}: {e!r}")
+
+        # integrity gate: never re-point the server at a file that disagrees
+        nc = open_db(dest)
+        try:
+            games = nc.execute("SELECT COUNT(*) AS n FROM game").fetchone()["n"]
+            if body.mode == "move":
+                src_n = conn.execute(
+                    "SELECT COUNT(*) AS n FROM game").fetchone()["n"]
+                if games != src_n:
+                    nc.close()
+                    dest.unlink(missing_ok=True)
+                    raise HTTPException(
+                        500, f"copy check failed ({games} games vs {src_n}) — "
+                             "old path still active")
+        finally:
+            nc.close()
+        try:
+            location_file(cur).write_text(str(dest) + "\n")
+            location_file(dest).unlink(missing_ok=True)
+        except OSError as e:
+            raise HTTPException(500, f"database copied to {dest} but the "
+                                     f"pointer could not be written: {e!r} — "
+                                     "not switched; create the redirect manually "
+                                     "or fix permissions")
+        _db["path"] = dest
+        return {"path": str(dest), "mode": body.mode, "games": games,
+                "previous_path": str(cur),
+                "note": ("data copied; the previous file is still on disk as a "
+                         "backup — delete it yourself once you are happy"
+                         if body.mode == "move" else
+                         ("empty database created; the previous file is "
+                          "untouched — delete the .location file next to it "
+                          "to start that one again directly"))}
+
+    # --------------------------------------------------------------- jobs
+
+    @app.post("/refresh")
+    def refresh(body: RefreshBody) -> dict:
+        job_id = jobs.create("fetch", {"username": body.username,
+                                       "analyze": body.analyze})
+        t = threading.Thread(target=_run_refresh, args=(job_id, body.username,
+                                                         body.analyze, current_db(), pool),
+                             daemon=True)
+        t.start()
+        return {"job_id": job_id, "status": "queued"}
+
+    @app.get("/jobs/{job_id}")
+    def get_job(job_id: int) -> dict:
+        j = jobs.get(job_id)
+        if not j:
+            raise HTTPException(404, "job not found")
+        return j
+
+    @app.get("/sync/status")
+    def sync_status(conn: sqlite3.Connection = Depends(get_conn)) -> Optional[dict]:
+        """Latest fetch job (manual or auto), summarized for the games-page
+        strip: when it ran, whether it was automatic, how many games it added."""
+        r = conn.execute(
+            "SELECT id, status, params, cursor, started_utc, finished_utc, error"
+            " FROM job WHERE kind='fetch' ORDER BY id DESC LIMIT 1").fetchone()
+        if not r:
+            return None
+        cur = json.loads(r["cursor"]) if r["cursor"] else {}
+        params = json.loads(r["params"]) if r["params"] else {}
+        return {"job_id": r["id"], "status": r["status"],
+                "auto": bool(params.get("auto")),
+                "synced_utc": r["finished_utc"] or r["started_utc"],
+                "new_games": cur.get("new_games"),
+                "error": r["error"]}
+
+    def _run_refresh(job_id: int, username: str, analyze: bool,
+                     path: str | Path, get_pool) -> None:
+        # own connection: the job thread is the heavy writer (WAL keeps
+        # readers on the request conn unblocked)
+        jconn = open_db(path)
+        jconn.execute("PRAGMA busy_timeout = 15000;")
+        try:
+            with _job_lock:
+                jobs.start(job_id)
+                adapter = adapter_factory()
+                # months already archived verbatim (url ends /YYYY/MM); the
+                # current month is always refetched: chess.com appends to it
+                archived = set()
+                for r in jconn.execute(
+                        "SELECT url FROM raw_payload WHERE source='chesscom' "
+                        "AND kind='archive'"):
+                    tail = (r["url"] or "").rsplit("/games/", 1)[-1]
+                    if len(tail) == 7 and tail[4] == "/":
+                        archived.add(tail)
+                this_month = time.strftime("%Y/%m")
+                inv = adapter.list_inventory(username, None)
+                months = [e.source_game_id for e in inv]
+                new_months = [m for m in months
+                              if m not in archived or m == this_month]
+                ing = None
+                if new_months:
+                    payloads, games = adapter.fetch(username, new_months)
+                    ing = Ingestor(jconn, username).ingest(payloads, games)
+                # book is standard-start only and cheap (~0.7 s / 524 games):
+                # blanket idempotent (re)assign covers new games + new book
+                assign_openings(jconn)
+                new_analyses: list[int] = []
+                if analyze:
+                    gids = [r["id"] for r in jconn.execute(
+                        "SELECT id FROM game WHERE source='chesscom' AND id NOT IN "
+                        "(SELECT game_id FROM analysis_state WHERE status='complete')")]
+                    if gids:
+                        Analyzer(jconn, get_pool()).full_pipeline(
+                            gids, ChessComLikeV2(), standard_params, brilliant_params)
+                        lichess_acc.recompute(jconn, gids)
+                        new_analyses = gids
+                elif analyze:
+                    # idempotent catch-up: games analyzed before this metric
+                    # existed get their lichess accuracy without engine work
+                    missing = [r["id"] for r in jconn.execute(
+                        "SELECT g.id FROM game g "
+                        "JOIN analysis_state s ON s.game_id=g.id "
+                        "  AND s.status='complete' "
+                        "LEFT JOIN game_lichess_accuracy gla ON gla.game_id=g.id "
+                        "WHERE gla.game_id IS NULL")]
+                    if missing:
+                        lichess_acc.recompute(jconn, missing)
+                if analyze and new_analyses and auto_coach:
+                    threading.Thread(target=_coach_new_games,
+                                     args=(path, new_analyses),
+                                     daemon=True).start()
+                # habit clusters: best-effort — needs ollama for new
+                # embeddings; never fail the refresh job over it
+                if fit_habits:
+                    try:
+                        habit.fit_account(jconn, username)
+                    except Exception as he:  # ollama down / too few positions
+                        habit_note = repr(he)
+                    else:
+                        habit_note = None
+                else:
+                    habit_note = "disabled"
+                jobs.finish(job_id, "complete", cursor={
+                    "new_archives": new_months,
+                    # no new archive months -> no ingest pass -> zero new games
+                    "new_games": 0 if ing is None else ing.games_new,
+                    "ingest": None if ing is None else str(ing),
+                    "habit": habit_note})
+        except Exception as e:  # job never aborts silently
+            jobs.finish(job_id, "failed", error=repr(e))
+        finally:
+            jconn.close()
+
+    def _coach_new_games(path: str | Path, gids: list[int]) -> None:
+        """Auto-debrief: for every game freshly analyzed by a refresh, run
+        the debrief + all significant-moment explanations. One worker on
+        purpose: the LLM endpoint is single-instance, and a user opening a
+        game mid-queue still gets partial results (each row commits alone).
+        coach_request rows carry status so the game page polls as usual."""
+        w = open_db(path)
+        w.execute("PRAGMA busy_timeout = 15000;")
+        try:
+            for gid in gids:
+                try:
+                    pol_id, run_id = coach.resolve_run(w, gid, "chesscom_like_v2")
+                except LookupError:
+                    continue
+                if coach.cached_debrief(w, gid) is not None:
+                    km = coach.significant_moments(w, gid, pol_id, run_id)
+                    cm = coach.cached_moments(w, gid)
+                    if all(m["ply"] in cm for m in km):
+                        continue  # fully covered (manual generate / backfill)
+                coach.set_request_status(w, gid, "running")
+                try:
+                    coach.generate_debrief(w, gid, "chesscom_like_v2")
+                    if coach.significant_moments(w, gid, pol_id, run_id):
+                        coach.generate_moments(w, gid, "chesscom_like_v2")
+                    coach.set_request_status(w, gid, "done")
+                except Exception as e:
+                    coach.set_request_status(w, gid, "failed", repr(e))
+        finally:
+            w.close()
+
+    # ------------------------------------------------------------- autosync
+    # One daemon loop per server: reads the DB settings every poll, so the
+    # toggle and interval take effect without a restart. The anchor is the
+    # newest fetch job — a manual ↻ refresh counts as a sync, so the timer
+    # never double-fetches right after a click. Disabled by default.
+
+    _stop = threading.Event()
+
+    def _autosync_loop() -> None:
+        while not _stop.wait(sync_poll_seconds):
+            try:
+                sconn = open_db(current_db())
+                try:
+                    cfg = llm_config.resolve(sconn)
+                    account = (cfg["sync_account"] or "").strip()
+                    if not cfg["auto_sync_enabled"] or not account:
+                        continue
+                    last = sconn.execute(
+                        "SELECT MAX(finished_utc) AS t FROM job"
+                        " WHERE kind='fetch' AND status IN ('complete','failed')"
+                    ).fetchone()["t"]
+                    due = (last or 0) + cfg["auto_sync_interval_hours"] * 3_600_000
+                    if due > time.time() * 1000:
+                        continue
+                finally:
+                    sconn.close()
+                jid = jobs.create("fetch", {"username": account,
+                                            "analyze": True, "auto": True})
+                _run_refresh(jid, account, True, current_db(), pool)
+            except Exception:  # a bad poll must never kill the loop
+                continue
+
+    if start_auto_sync:
+        threading.Thread(target=_autosync_loop, name="chessstats-autosync",
+                         daemon=True).start()
+    app.router.on_shutdown.append(_stop.set)
+
+    dist = Path(__file__).resolve().parents[2] / "web" / "dist"
+    if dist.is_dir():
+        app.mount("/", StaticFiles(directory=dist, html=True), name="spa")
+
+    return app
+
+
+def _start_fen(conn: sqlite3.Connection, game_id: int) -> str:
+    r = conn.execute("SELECT start_fen FROM game WHERE id=?", (game_id,)).fetchone()
+    return r["start_fen"] if r and r["start_fen"] else chess.STARTING_FEN
+
+
+def _game_players(conn: sqlite3.Connection, game_id: int) -> dict:
+    """Same name resolution as the games-list query (account username, else
+    the scraped source username) plus rating and result glyph inputs."""
+    rows = conn.execute(
+        """SELECT gp.color, gp.rating,
+                  COALESCE(a.username, p.source_username) AS name
+           FROM game_player gp
+           JOIN player p ON p.id=gp.player_id
+           LEFT JOIN account a ON a.id=p.account_id
+           WHERE gp.game_id=?""", (game_id,)).fetchall()
+    return {r["color"]: {"name": r["name"], "rating": r["rating"]} for r in rows}
+
+
+def main() -> None:  # python -m chessstats.api [--db PATH] [--port N]
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", default=str(DEFAULT_DB))
+    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--host", default="127.0.0.1")
+    args = ap.parse_args()
+    import uvicorn
+    # a database relocated from Settings leaves a .location redirect at the
+    # old path, so the --db default follows it to wherever the data lives now
+    uvicorn.run(create_app(resolve_db_location(args.db)),
+                host=args.host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()

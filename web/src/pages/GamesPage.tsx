@@ -1,0 +1,454 @@
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { api, type GameRow, type GamesStats, type SyncStatus } from "@/lib/api";
+import { Close, Search } from "@icon-park/react";
+import { Segmented, type SegOpt } from "@/components/Segmented";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { FairPlayDot } from "@/components/viewer/FairPlayDot";
+import { TimeClassBadge, TimeClassIcon } from "@/components/TimeClassBadge";
+import { StarIcon } from "@/components/StarToggle";
+import { Def, How } from "@/components/How";
+import { usePersistentState } from "@/lib/store";
+
+const TIME_CLASSES = ["all", "bullet", "blitz", "rapid", "daily", "classical"];
+const PAGE = 12;
+
+function when(ms: number | null): string {
+  if (!ms) return "—";
+  return new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+
+
+/** my POV result: win / loss / draw / "" */
+function myResult(g: GameRow): "win" | "loss" | "draw" | "" {
+  if (!g.my_color) return "";
+  if (g.result === "draw") return "draw";
+  const iWon = (g.result === "white" && g.my_color === "white")
+    || (g.result === "black" && g.my_color === "black");
+  return iWon ? "win" : "loss";
+}
+
+const RESULT_COLOR: Record<string, string> = {
+  win: "var(--success)", loss: "var(--error)", draw: "var(--muted-foreground)",
+};
+
+function accColor(acc: number | null): string | undefined {
+  if (acc == null) return undefined;
+  if (acc >= 75) return "var(--success)";
+  if (acc >= 55) return "var(--primary)";
+  if (acc >= 40) return "var(--warning)";
+  return "var(--error)";
+}
+
+function terminationText(t: string | null): string {
+  if (!t) return "";
+  return t.replace(/_/g, " ");
+}
+
+function GameCard({ g, onOpen, onFav }: {
+  g: GameRow; onOpen: (id: number) => void; onFav: (id: number) => void;
+}) {
+  const res = myResult(g);
+  const oppRating = g.my_color === "white" ? g.black_rating : g.white_rating;
+  const oppName = g.my_color === "white" ? g.black : g.white;
+  const accent = res ? RESULT_COLOR[res] : "var(--border)";
+  const analyzed = g.accuracy != null;
+  return (
+    <div className="group relative">
+      <button onClick={() => onOpen(g.id)}
+        className="text-left w-full rounded-2xl border bg-card p-3.5 flex flex-col gap-2.5
+                   cursor-pointer transition-[transform,box-shadow,border-color] duration-150
+                   hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/5 hover:border-primary/40">
+        {/* meta strip: speed, date, freshness —— result */}
+        <div className="flex items-center gap-2">
+          <TimeClassBadge timeClass={g.time_class} timeControl={g.time_control}
+                          className="text-[10px] px-1.5 py-0" />
+          <span className="text-[11px] text-muted-foreground tabular-nums">{when(g.start_utc)}</span>
+          {g.last_opened_utc == null && (
+            <span title="you have not opened this game yet"
+                  className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                  style={{ background: "color-mix(in oklab, var(--success) 16%, transparent)",
+                           color: "var(--success)" }}>new</span>
+          )}
+          <span className="ml-auto mr-6 shrink-0 flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full" style={{ background: accent }} />
+            <span className="text-[11px] font-bold uppercase tracking-widest"
+                  style={{ color: res ? accent : "var(--muted-foreground)" }}>{res || "—"}</span>
+          </span>
+        </div>
+
+        {/* hero line: who you faced —— how you scored */}
+        <div className="flex items-center gap-3">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className={`h-3.5 w-3.5 shrink-0 rounded-full border shadow-sm ${
+              g.my_color === "white" ? "bg-white border-slate-400" : "bg-slate-900 border-slate-700"}`}
+              title={`you played ${g.my_color ?? "?"}`} />
+            <span className="truncate text-[15px] font-semibold leading-tight">
+              {oppName ?? "opponent"}
+            </span>
+            {oppRating != null && (
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{oppRating}</span>
+            )}
+            {g.fair_play_level && <FairPlayDot level={g.fair_play_level} />}
+          </span>
+          <span className="ml-auto shrink-0 text-right leading-none">
+            {analyzed ? (
+              <>
+                <span className="block text-[22px] font-bold tabular-nums"
+                      style={{ color: accColor(g.accuracy) }}>{g.accuracy!.toFixed(1)}</span>
+                <span className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">accuracy</span>
+              </>
+            ) : (
+              <>
+                <span className="block text-[22px] font-bold leading-none text-muted-foreground/40">—</span>
+                <span className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">pending</span>
+              </>
+            )}
+          </span>
+        </div>
+
+        {/* opening */}
+        <div className="flex items-center gap-2 -mt-0.5 text-xs">
+          {g.opening_eco && (
+            <span title={g.opening_name ?? ""}
+                  className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+              {g.opening_eco}
+            </span>
+          )}
+          <span className="truncate text-muted-foreground">{g.opening_name ?? "unknown opening"}</span>
+        </div>
+
+        {/* secondary metrics as soft chips */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {g.lichess_accuracy != null && (
+            <span title="lichess-scale accuracy"
+                  className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground tabular-nums">
+              lich {g.lichess_accuracy.toFixed(1)}
+            </span>
+          )}
+          {!!g.blunders && (
+            <span title="blunders" className="rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
+                  style={{ background: "color-mix(in oklab, var(--error) 14%, transparent)",
+                           color: "var(--error)" }}>?? {g.blunders}</span>
+          )}
+          {!!g.mistakes && (
+            <span title="mistakes" className="rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
+                  style={{ background: "color-mix(in oklab, #e8722c 16%, transparent)", color: "#e8722c" }}>?! {g.mistakes}</span>
+          )}
+          {analyzed && !g.blunders && !g.mistakes && (
+            <span title="no blunders or mistakes" className="rounded-md px-1.5 py-0.5 text-[11px] font-medium"
+                  style={{ background: "color-mix(in oklab, var(--success) 14%, transparent)",
+                           color: "var(--success)" }}>no errors</span>
+          )}
+        </div>
+
+        {/* footer meta */}
+        <div className="flex items-center gap-2 text-[11px] text-muted-foreground border-t pt-2">
+          <span className="tabular-nums">{g.plies ?? 0} plies</span>
+          {g.termination && <span className="truncate">{terminationText(g.termination)}</span>}
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            {!!g.debriefed && (
+              <span title="AI debrief ready"
+                    className="rounded-md bg-sky-500/12 px-1.5 py-0.5 text-sky-600 dark:text-sky-400">🧠</span>
+            )}
+            {!!g.moments && (
+              <span title={`${g.moments} coached moments`}
+                    className="rounded-md bg-violet-500/12 px-1.5 py-0.5 font-medium text-violet-600 dark:text-violet-400">✦ {g.moments}</span>
+            )}
+          </span>
+        </div>
+      </button>
+      <button title={g.favorited ? "unfavorite" : "favorite"} aria-pressed={!!g.favorited}
+              onClick={() => onFav(g.id)}
+              className="absolute right-2.5 top-2.5 z-10 rounded-md p-1 text-muted-foreground
+                         transition-transform hover:scale-110 hover:text-amber-500 cursor-pointer
+                         group-hover:text-foreground">
+        <StarIcon on={!!g.favorited} />
+      </button>
+    </div>
+  );
+}
+
+const FLAGGED: Record<string, true> = {
+  watch: true, suspicious: true, highly_suspicious: true,
+};
+
+type Chip = "all" | string;
+const FLAG_CHIPS: { v: Chip; label: string }[] = [
+  { v: "all", label: "all" },
+  { v: "flagged", label: "flagged" },
+  { v: "clear", label: "clean" },
+];
+const ANALYSIS_CHIPS: { v: Chip; label: string }[] = [
+  { v: "all", label: "all" },
+  { v: "analyzed", label: "analyzed" },
+  { v: "pending", label: "not analyzed" },
+];
+const DEBRIEF_CHIPS: { v: Chip; label: string }[] = [
+  { v: "all", label: "all" },
+  { v: "has", label: "debriefed" },
+  { v: "none", label: "needs debrief" },
+];
+const SEEN_CHIPS: { v: Chip; label: string }[] = [
+  { v: "all", label: "all" },
+  { v: "new", label: "unseen" },
+  { v: "seen", label: "opened" },
+];
+
+const dot = (c: string) =>
+  <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: c }} />;
+const SPEED_OPTS: SegOpt[] = TIME_CLASSES.map((t) => ({
+  v: t, label: t, icon: <TimeClassIcon timeClass={t} size={12} />,
+}));
+const RESULT_OPTS: SegOpt[] = [
+  { v: "all", label: "all" },
+  { v: "win", label: "win", icon: dot("var(--success)") },
+  { v: "loss", label: "loss", icon: dot("var(--error)") },
+  { v: "draw", label: "draw", icon: dot("var(--muted-foreground)") },
+];
+const FLAG_OPTS: SegOpt[] = FLAG_CHIPS.map((c) => ({
+  ...c, icon: c.v === "flagged" ? dot("var(--warning)") : c.v === "clear" ? dot("var(--success)") : undefined,
+}));
+const ENGINE_OPTS: SegOpt[] = ANALYSIS_CHIPS;
+const COACH_OPTS: SegOpt[] = DEBRIEF_CHIPS;
+const SEEN_OPTS: SegOpt[] = SEEN_CHIPS;
+const FAV_OPTS: SegOpt[] = [
+  { v: "all", label: "all" },
+  { v: "fav", label: "fav", icon: <StarIcon on size={12} /> },
+];
+
+export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number) => void }) {
+  const [rows, setRows] = useState<GameRow[]>([]);
+  const [stats, setStats] = useState<GamesStats | null>(null);
+  // every filter survives a refresh (localStorage-mirrored)
+  const [tc, setTc] = usePersistentState("chessstats.games.tc", "all");
+  const [result, setResult] = usePersistentState("chessstats.games.result", "all");
+  const [flag, setFlag] = usePersistentState("chessstats.games.flag", "all");
+  const [analysis, setAnalysis] = usePersistentState("chessstats.games.analysis", "all");
+  const [debrief, setDebrief] = usePersistentState("chessstats.games.debrief", "all");
+  const [seen, setSeen] = usePersistentState("chessstats.games.seen", "all");
+  const [fav, setFav] = usePersistentState("chessstats.games.fav", "all");
+  const [q, setQ] = usePersistentState("chessstats.games.q", "");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [sync, setSync] = useState<SyncStatus | null>(null);
+
+  const load = useCallback(() => {
+    const p: Record<string, string | number> = { limit: 2000, offset: 0, account: user };
+    if (tc !== "all") p.time_class = tc;
+    api.games(p).then(setRows).catch(() => {});
+    api.gamesStats(user, tc === "all" ? undefined : tc).then(setStats).catch(() => {});
+  }, [user, tc]);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setOffset(0); }, [result, flag, analysis, debrief, seen, fav, q]);
+  useEffect(() => { api.syncStatus().then(setSync).catch(() => {}); }, [busy]);
+
+  const filtered = rows.filter((g) => {
+    if (result !== "all" && myResult(g) !== result) return false;
+    if (flag === "flagged" && !(g.fair_play_level && FLAGGED[g.fair_play_level])) return false;
+    if (flag === "clear" && g.fair_play_level !== "clear") return false;
+    if (analysis === "analyzed" && !g.analyzed) return false;
+    if (analysis === "pending" && g.analyzed) return false;
+    if (debrief === "has" && !g.debriefed) return false;
+    if (debrief === "none" && (g.debriefed || !g.analyzed)) return false;
+    if (seen === "new" && g.last_opened_utc != null) return false;
+    if (seen === "seen" && g.last_opened_utc == null) return false;
+    if (fav === "fav" && !g.favorited) return false;
+    if (q) {
+      const hay = `${g.white ?? ""} ${g.black ?? ""} ${g.opening_name ?? ""} ${g.opening_eco ?? ""}`.toLowerCase();
+      if (!hay.includes(q.toLowerCase())) return false;
+    }
+    return true;
+  });
+  const shown = filtered.slice(offset, offset + PAGE);
+  const anyFilter = result !== "all" || flag !== "all" || analysis !== "all"
+    || debrief !== "all" || seen !== "all" || fav !== "all" || q !== "";
+  const unseen = rows.filter((g) => g.last_opened_utc == null).length;
+  const faved = rows.filter((g) => g.favorited).length;
+
+  async function refresh() {
+    setBusy(true);
+    setNote("fetching new games + analyzing… this can take minutes");
+    try {
+      const { job_id } = await api.refresh(user);
+      const timer = setInterval(async () => {
+        const j = await api.job(job_id);
+        if (j.status === "complete") {
+          clearInterval(timer);
+          setBusy(false);
+          setNote("done");
+          load();
+        } else if (j.status === "failed") {
+          clearInterval(timer);
+          setBusy(false);
+          setNote(`refresh failed: ${j.error}`);
+        }
+      }, 2000);
+    } catch (e) {
+      setBusy(false);
+      setNote(String(e));
+    }
+  }
+
+  async function toggleFav(id: number) {
+    const was = rows.find((g) => g.id === id)?.favorited;
+    setRows((rs) => rs.map((g) => (g.id === id ? { ...g, favorited: was ? 0 : 1 } : g)));
+    try {
+      was ? await api.unfavorite(id, user) : await api.favorite(id, user);
+    } catch {
+      setRows((rs) => rs.map((g) => (g.id === id ? { ...g, favorited: was ?? 0 } : g)));
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl p-4 flex flex-col gap-4">
+      <How storeKey="chessstats.how.games">
+        <Def term="every card is one game you own">fetched from chess.com, then run through your local
+          Stockfish — the labels and numbers on the card come from that analysis, not from chess.com.</Def>
+        <Def term="accuracy on the card">chess.com's 0–100 scale, recomputed here: each move is charged
+          by how much win chance it gave up, the charge is capped so one blunder can't zero a game, and
+          the average decides the number. Calibrated against the site's own published accuracies
+          (typical gap ≈ 4 points). It compares against your own play, not against a grandmaster.</Def>
+        <Def term="the filter row">speed = time class; result / opp / engine / coach / seen / fav all
+          narrow the same loaded list. <b>opp</b> is our own fair-play suspicion score
+          (clean → watch → suspicious → highly suspicious), computed here from engine outliers —
+          midgame accuracy vs the rating pool, share of engine-perfect moves, robotic clock
+          patterns. It's a suspicion signal, never an accusation.
+          <b>seen</b> tracks whether you have ever opened the game here.
+          <b>fav</b> shows only games you starred (★ on the card or on the game page).</Def>
+        <Def term="every filter survives a reload">they live in localStorage; the data itself lives in the
+          SQLite DB — restart the app and nothing is lost.</Def>
+      </How>
+
+      <Card>
+        <CardContent className="p-2.5 flex flex-col gap-2.5">
+          <div className="flex items-center gap-2">
+            <div className="relative w-56">
+              <Search theme="outline" size="13" fill="currentColor"
+                      className="absolute left-2 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none" />
+              <input value={q} onChange={(e) => setQ(e.target.value)}
+                     placeholder="opponent / opening…"
+                     className="h-8 w-full rounded-md border bg-background pl-7 pr-7 text-xs" />
+              {q && (
+                <button title="clear search" onClick={() => setQ("")}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer">
+                  <Close theme="outline" size="12" fill="currentColor" />
+                </button>
+              )}
+            </div>
+            {(anyFilter || tc !== "all") && (
+              <Button size="sm" variant="ghost" className="h-7 text-xs px-2" title="reset every filter including the time class"
+                      onClick={() => { setTc("all"); setResult("all"); setFlag("all"); setAnalysis("all"); setDebrief("all"); setSeen("all"); setFav("all"); setQ(""); }}>
+                ✕ clear all
+              </Button>
+            )}
+            <span className="ml-auto text-xs text-muted-foreground">
+              {anyFilter || tc !== "all" ? `${filtered.length} of ${rows.length} games` : ""}
+            </span>
+            <Button size="sm" variant="outline" className="h-7 text-xs px-2.5" title="fetch new games from chess.com"
+                    onClick={refresh} disabled={busy}>
+              {busy ? "↻ fetching…" : "↻ refresh"}
+            </Button>
+          </div>
+          <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
+            <Segmented label="speed" value={tc}
+                       onChange={(v) => { setTc(v); setOffset(0); }} options={SPEED_OPTS} />
+            <Separator orientation="vertical" className="self-stretch opacity-60" />
+            <Segmented label="result" value={result} onChange={setResult} options={RESULT_OPTS} />
+            <Segmented label="opp" value={flag} onChange={setFlag} options={FLAG_OPTS} />
+            <Segmented label="engine" value={analysis} onChange={setAnalysis} options={ENGINE_OPTS} />
+            <Segmented label="coach" value={debrief} onChange={setDebrief} options={COACH_OPTS} />
+            <Segmented label="seen" value={seen} onChange={setSeen} options={SEEN_OPTS} />
+            <Segmented label="fav" value={fav} onChange={setFav} options={FAV_OPTS} />
+          </div>
+        </CardContent>
+      </Card>
+
+      {stats && stats.games > 0 && (
+        <Card>
+          <CardContent className="p-3 flex items-center gap-4 flex-wrap text-sm">
+            <span className="text-muted-foreground text-xs uppercase tracking-wide">
+              {stats.games} {tc === "all" ? "games" : tc}
+            </span>
+            <span className="flex gap-2 font-mono">
+              <span style={{ color: "var(--success)" }}>{stats.wins}W</span>
+              <span className="text-muted-foreground">{stats.draws}D</span>
+              <span style={{ color: "var(--error)" }}>{stats.losses}L</span>
+            </span>
+            <span>score <b>{stats.score_pct}%</b></span>
+            {stats.avg_accuracy != null && (
+              <span>avg acc <b style={{ color: accColor(stats.avg_accuracy) }}>{stats.avg_accuracy}</b></span>
+            )}
+            {stats.avg_lichess_accuracy != null && (
+              <span title="lichess-scale accuracy">avg lich <b>{stats.avg_lichess_accuracy}</b></span>
+            )}
+            {stats.errors_per_game != null && (
+              <span title="blunders + mistakes per game">
+                errors <b style={{ color: stats.errors_per_game > 4 ? "var(--error)" : stats.errors_per_game > 2 ? "var(--warning)" : "var(--success)" }}>{stats.errors_per_game}</b>/game
+              </span>
+            )}
+            {unseen > 0 && (
+              <button className="cursor-pointer" title="games you have not opened yet"
+                      onClick={() => { setSeen("new"); setOffset(0); }}>
+                <b className="text-emerald-500">{unseen}</b> unseen
+              </button>
+            )}
+            {faved > 0 && (
+              <button className="cursor-pointer" title="games you starred"
+                      onClick={() => { setFav("fav"); setOffset(0); }}>
+                <b style={{ color: "#f59e0b" }}>{faved}</b> faved
+              </button>
+            )}
+          </CardContent>
+        </Card>
+      )}
+      {sync && (
+        <p className="text-xs text-muted-foreground -mt-2">
+          {sync.status === "queued" || sync.status === "running" ? (
+            <>{sync.auto ? "auto-sync" : "sync"} running…</>
+          ) : sync.status === "failed" ? (
+            <span style={{ color: "var(--error)" }} title={sync.error ?? undefined}>
+              {sync.auto ? "auto-sync" : "sync"} failed — hover for the error
+            </span>
+          ) : (
+            <>last sync {sync.synced_utc &&
+              new Date(sync.synced_utc).toLocaleString(undefined,
+                { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+              {/* pre-existing jobs have no count in their cursor — omit, don't claim 0 */}
+              {sync.new_games != null
+                ? <> · {sync.new_games} new game{sync.new_games === 1 ? "" : "s"}</> : ""}
+              {sync.auto ? " · automatic" : ""}</>
+          )}
+        </p>
+      )}
+      {note && <p className="text-sm text-muted-foreground">{note}</p>}
+
+      {shown.length === 0 ? (
+        <Card><CardContent className="p-6 text-center text-sm text-muted-foreground">
+          {anyFilter || tc !== "all" ? "no games match the filters — ✕ clear all to reset"
+            : `no games${tc !== "all" ? ` in ${tc}` : ""} yet — hit ↻ refresh to fetch.`}
+        </CardContent></Card>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {shown.map((g) => <GameCard key={g.id} g={g} onOpen={onOpen} onFav={toggleFav} />)}
+        </div>
+      )}
+
+      <div className="flex gap-2 justify-center">
+        <Button variant="outline" size="sm" disabled={offset === 0}
+                onClick={() => setOffset((o) => Math.max(0, o - PAGE))}>← prev</Button>
+        <span className="text-sm text-muted-foreground py-1">
+          {shown.length ? `${offset + 1}–${offset + shown.length}` : "0"}
+          {` of ${filtered.length}`}
+          {filtered.length !== rows.length ? ` (${rows.length} total)` : ""}
+        </span>
+        <Button variant="outline" size="sm" disabled={offset + PAGE >= filtered.length}
+                onClick={() => setOffset((o) => o + PAGE)}>next →</Button>
+      </div>
+    </div>
+  );
+}

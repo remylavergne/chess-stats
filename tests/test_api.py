@@ -1,0 +1,710 @@
+"""API tests: offline stub adapter (no network), small fixture subset,
+fast depths. Covers DoD #1 (refresh twice -> second run is a no-op) and the
+viewer contract shape."""
+import json
+import pathlib
+import sqlite3
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from chessstats import coach
+from chessstats.api import create_app
+from chessstats.db import open_db
+from chessstats.sources.chesscom import ChessComAdapter
+from chessstats.core.contracts import GameInventoryEntry, RawPayload
+
+FIX = pathlib.Path(__file__).resolve().parents[1] / "design" / "fixtures"
+USERNAME = "remylavergne"
+
+FAST_STANDARD = {"depth": 10, "multipv": 3, "threads_per_worker": 1}
+FAST_BRILLIANT = {"depth": 12, "multipv": 5, "threads_per_worker": 1}
+
+
+class StubAdapter(ChessComAdapter):
+    """Serves the first two fixture archives; 'fetches' are local files."""
+
+    MONTHS = None
+
+    def list_inventory(self, account, since_utc_ms=None):
+        return [GameInventoryEntry(source_game_id=m, last_modified_utc_ms=0)
+                for m in self._months()]
+
+    def fetch(self, account, source_game_ids):
+        payloads, games = [], []
+        for ym in source_game_ids:
+            f = self._file(ym)
+            content = f.read_bytes()
+            parsed = self.parse_archive(content)
+            payloads.append(RawPayload(
+                kind="archive",
+                url=f"https://www.chess.com/pub/player/{account}/games/{ym}",
+                content=content, source="chesscom",
+                fetched_utc_ms=int(time.time() * 1000),
+                source_game_ids=[g.source_game_id for g in parsed]))
+            games.extend(parsed)
+        return payloads, games
+
+    @staticmethod
+    def _months():
+        files = StubAdapter._files()
+        return [f.stem.replace("archive_", "").replace("_", "/") for f in files]
+
+    @staticmethod
+    def _file(ym):
+        want = f"archive_{ym.replace('/', '_')}.json"
+        return next(f for f in StubAdapter._files() if f.name == want)
+
+    @staticmethod
+    def _files():
+        return sorted(FIX.glob("archive_*.json"))[:2]
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    db = tmp_path_factory.mktemp("api") / "api.db"
+    app = create_app(db, adapter_factory=StubAdapter,
+                     standard_params=FAST_STANDARD,
+                     brilliant_params=FAST_BRILLIANT,
+                     auto_coach=False)
+    c = TestClient(app)
+    return c, db
+
+
+def _wait_job(c: TestClient, job_id: int, timeout=240) -> dict:
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        j = c.get(f"/jobs/{job_id}").json()
+        if j["status"] in ("complete", "failed"):
+            return j
+        time.sleep(0.3)
+    raise TimeoutError(f"job {job_id} not done")
+
+
+def test_health(client):
+    c, _ = client
+    assert c.get("/health").json() == {"ok": True}
+
+
+def test_refresh_then_games_and_analysis(client):
+    c, db = client
+    r = c.post("/refresh", json={"username": USERNAME, "analyze": True})
+    assert r.status_code == 200
+    job = _wait_job(c, r.json()["job_id"])
+    assert job["status"] == "complete", job["error"]
+    assert json.loads(job["cursor"])["new_archives"]  # first run fetched
+
+    games = c.get("/games", params={"limit": 500}).json()
+    assert len(games) >= 5
+    g = games[0]
+    for key in ("id", "time_class", "start_utc", "result", "white", "black",
+                "analyzed"):
+        assert key in g
+    assert any(x["analyzed"] for x in games)
+
+    analyzed = next(x for x in games if x["analyzed"] and x["plies"])
+    a = c.get(f"/games/{analyzed['id']}/analysis").json()
+    assert a["start_fen"]
+    assert a["eval_run_id"] is not None
+    assert len(a["moves"]) == analyzed["plies"]
+    m = a["moves"][0]
+    for key in ("ply", "san", "uci", "from", "to", "label", "eval", "wc",
+                "flags", "explanation"):
+        assert key in m, key
+    assert m["eval"]["cp"] is not None
+    assert isinstance(m["explanation"], list) and m["explanation"]
+    labels = {mv["label"] for mv in a["moves"]}
+    assert labels <= {"blunder", "mistake", "inaccuracy", "dubious", "good",
+                      "excellent", "best", "brilliant"}
+
+
+def test_refresh_twice_second_is_noop(client):
+    """DoD #1: second refresh fetches nothing new and writes no games."""
+    c, db = client
+    conn = open_db(db)
+    before_games = conn.execute("SELECT COUNT(*) c FROM game").fetchone()["c"]
+    before_evals = conn.execute("SELECT COUNT(*) c FROM evaluation").fetchone()["c"]
+    conn.close()
+
+    r = c.post("/refresh", json={"username": USERNAME, "analyze": True})
+    job = _wait_job(c, r.json()["job_id"])
+    assert job["status"] == "complete", job["error"]
+    cur = json.loads(job["cursor"])
+    assert cur["new_archives"] == []          # nothing to fetch (stale months)
+
+    conn = open_db(db)
+    assert conn.execute("SELECT COUNT(*) c FROM game").fetchone()["c"] == before_games
+    assert conn.execute("SELECT COUNT(*) c FROM evaluation").fetchone()["c"] == before_evals
+    conn.close()
+
+
+def test_unknown_game_and_policy_404(client):
+    c, _ = client
+    assert c.get("/games/999999/analysis").status_code == 404
+    assert c.get("/jobs/999999").status_code == 404
+
+
+def test_games_list_context_and_aggregates(client):
+    """List rows carry per-game context for the cards: my color, accuracy,
+    error counts, opening, coach cache state; count/stats agree with rows."""
+    c, _ = client
+    games = c.get("/games", params={"account": USERNAME, "limit": 500}).json()
+    assert games
+    for key in ("opening_eco", "opening_name", "debriefed", "moments"):
+        assert key in games[0], key
+    analyzed = [g for g in games if g["analyzed"] and g["plies"]]
+    assert analyzed
+    g = analyzed[0]
+    assert g["my_color"] in ("white", "black")
+    assert g["accuracy"] is not None and 0 < g["accuracy"] <= 100
+    assert g["blunders"] >= 0 and g["mistakes"] >= 0
+
+    # accuracy matches the analysis payload (same D-7 model, my color)
+    a = c.get(f"/games/{g['id']}/analysis").json()
+    assert g["accuracy"] == pytest.approx(a["accuracy"][g["my_color"]], abs=0.1)
+    assert g["opening_eco"] == (a["opening"] or {}).get("eco")
+
+    cnt = c.get("/games/count", params={"account": USERNAME}).json()["count"]
+    assert cnt == len(games)
+    # suspicion level shipped on the card row, agreeing with the analysis payload
+    assert g["fair_play_level"] in (
+        "clear", "watch", "suspicious", "highly_suspicious", "unknown")
+    assert g["fair_play_level"] == a["fair_play"]["level"]
+    unanalyzed = [x for x in games if not x["analyzed"]]
+    for x in unanalyzed:
+        assert x.get("fair_play_level") is None
+    st = c.get("/games/stats", params={"account": USERNAME}).json()
+    assert st["games"] == cnt
+    assert st["wins"] + st["draws"] + st["losses"] == cnt
+    assert 0 <= st["score_pct"] <= 100
+    assert st["avg_accuracy"] is not None
+
+    rapid = c.get("/games/stats",
+                  params={"account": USERNAME, "time_class": "rapid"}).json()
+    assert rapid["games"] <= cnt
+
+
+def test_favorite_toggle(client):
+    """★ favorites are per-account: POST/DELETE /games/{id}/favorite flips
+    `favorited` on the list rows and the analysis payload; both idempotent;
+    unknown game -> 404."""
+    c, _ = client
+    gid = c.get("/games", params={"account": USERNAME, "limit": 1}).json()[0]["id"]
+
+    def row():
+        return next(g for g in c.get(
+            "/games", params={"account": USERNAME, "limit": 500}).json()
+            if g["id"] == gid)
+
+    assert c.post(f"/games/{gid}/favorite",
+                  params={"account": USERNAME}).json() == {"ok": True}
+    assert c.post(f"/games/{gid}/favorite",
+                  params={"account": USERNAME}).json() == {"ok": True}  # idempotent
+    assert row()["favorited"] == 1
+    assert c.get(f"/games/{gid}/analysis",
+                 params={"account": USERNAME}).json()["favorited"] is True
+    assert c.get(f"/games/{gid}/analysis").json()["favorited"] is False
+
+    assert c.delete(f"/games/{gid}/favorite",
+                    params={"account": USERNAME}).json() == {"ok": True}
+    assert c.delete(f"/games/{gid}/favorite",
+                    params={"account": USERNAME}).json() == {"ok": True}
+    assert row()["favorited"] == 0
+    assert c.get(f"/games/{gid}/analysis",
+                 params={"account": USERNAME}).json()["favorited"] is False
+
+    assert c.post("/games/999999/favorite",
+                  params={"account": USERNAME}).status_code == 404
+    assert c.delete("/games/999999/favorite",
+                    params={"account": USERNAME}).status_code == 404
+
+
+def test_accounts_lists_library_owners(client):
+    """GET /accounts lists each library owner with its game count — the
+    switcher must never offer an account that has no library."""
+    c, _ = client
+    accts = c.get("/accounts").json()
+    assert [a["username"] for a in accts] == [USERNAME]
+    assert accts[0]["games"] > 0
+    assert accts[0]["last_utc"] is not None
+
+
+def test_v2_accuracy_payload(client):
+    """D-7 addendum: default policy is v2; per-color accuracy present and
+    sane; site's own accuracies surfaced as reference when the archive had
+    them."""
+    c, _ = client
+    games = c.get("/games", params={"limit": 500}).json()
+    analyzed = next(x for x in games if x["analyzed"] and x["plies"])
+    a = c.get(f"/games/{analyzed['id']}/analysis").json()
+    assert a["policy"] == "chesscom_like_v2"
+    acc = a["accuracy"]
+    assert acc is not None
+    for side in ("white", "black"):
+        assert 0.0 <= acc[side] <= 100.0
+    assert c.get(f"/games/{analyzed['id']}/analysis",
+                 params={"policy": "nope_v9"}).status_code == 404
+
+
+def test_zero_move_game_renders(client):
+    """DoD viewer: a game with 0 plies returns empty moves, not an error."""
+    c, db = client
+    conn = open_db(db)
+    gid = conn.execute("SELECT id FROM game WHERE moves_ply=0 LIMIT 1").fetchone()
+    conn.close()
+    if gid is None:
+        pytest.skip("no zero-move game in subset")
+    r = c.get(f"/games/{gid['id']}/analysis")
+    assert r.status_code == 200
+    assert r.json()["moves"] == []
+
+
+def test_explanation_renders_engine_facts(client):
+    """D-19: explanations exist for every label and cite engine facts for
+    mistakes (engine best) — pure templates, no LLM."""
+    c, db = client
+    conn = open_db(db)
+    row = conn.execute(
+        "SELECT m.game_id FROM move m JOIN move_label ml ON ml.move_id=m.id "
+        "WHERE ml.label='blunder' LIMIT 1").fetchone()
+    conn.close()
+    if row is None:
+        pytest.skip("no blunder in fast-depth subset")
+    a = c.get(f"/games/{row['game_id']}/analysis").json()
+    bad = [m for m in a["moves"] if m["label"] == "blunder"][0]
+    text = " ".join(bad["explanation"])
+    assert "win chance" in text
+    assert bad["wc"]["loss"] >= 0.20   # v2 band floor for blunder
+
+
+def test_coach_cache_and_endpoints(client, monkeypatch):
+    """LLM narrates the whole game once (chat stubbed); result cached in
+    game_coach and served on a fresh app instance without re-calling the LLM."""
+    from chessstats import coach as coach_mod
+    c, db = client
+    calls = {"n": 0}
+
+    def fake_chat(messages, **kw):
+        calls["n"] += 1
+        return ("You won the opening, lost the middlegame.\n"
+                "## What went right\nYour development was clean to ply 12.\n"
+                "## What went wrong\nOne-move hangs, e.g. ply 34.\n"
+                "## The turning point\nply 34: Nxe5 won a piece.\n"
+                "## One thing to drill\nCheck every capture twice.")
+
+    monkeypatch.setattr(coach_mod, "chat", fake_chat)
+    games = c.get("/games", params={"limit": 500}).json()
+    analyzed = next(x for x in games if x["analyzed"] and x["plies"])
+    gid = analyzed["id"]
+
+    r = c.post(f"/games/{gid}/coach")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["title"] == "You won the opening, lost the middlegame."
+    assert "## What went right" in body["body_md"]
+    assert body["cached"] is False and calls["n"] == 1
+
+    r2 = c.post(f"/games/{gid}/coach")
+    assert r2.json()["cached"] is True and calls["n"] == 1
+
+    # regenerate forces a fresh call
+    c.post(f"/games/{gid}/coach", json={"regenerate": True})
+    assert calls["n"] == 2
+
+    # GET serves the cache; analysis payload carries it too
+    cd = c.get(f"/games/{gid}/coach").json()
+    assert cd["title"] == "You won the opening, lost the middlegame."
+    a = c.get(f"/games/{gid}/analysis").json()
+    assert a["debrief"]["body_md"] == body["body_md"]
+
+    # survives a fresh app (persistence, not process memory)
+    c2 = TestClient(create_app(db, adapter_factory=StubAdapter,
+                               standard_params=FAST_STANDARD,
+                               brilliant_params=FAST_BRILLIANT))
+    monkeypatch.setattr(coach_mod, "chat",
+                        lambda *a, **k: pytest.fail("LLM called again"))
+    assert c2.get(f"/games/{gid}/coach").json()["body_md"]
+
+
+def test_coach_facts_reach_the_prompt(client, monkeypatch):
+    """D-19: the payload handed to the model is the deterministic engine
+    facts (label counts, phases, the same moment set as the dashboard
+    markers) — the LLM receives them as given."""
+    from chessstats import coach as coach_mod
+    c, _ = client
+    seen = {}
+
+    def fake_chat(messages, **kw):
+        seen["user"] = json.loads(messages[1]["content"])
+        return "Title.\n## What went right\nx"
+
+    monkeypatch.setattr(coach_mod, "chat", fake_chat)
+    games = c.get("/games", params={"limit": 500}).json()
+    analyzed = next(x for x in games if x["analyzed"] and x["plies"])
+    gid = analyzed["id"]
+    a = c.get(f"/games/{gid}/analysis").json()
+    # regenerate: an earlier test may have cached a debrief for this game
+    assert c.post(f"/games/{gid}/coach",
+                  json={"regenerate": True}).status_code == 200
+
+    u = seen["user"]
+    assert u["result"] == a["result"]
+    assert u["label_counts"] == a["label_counts"]
+    # debrief sees the SAME significance set as the dashboard markers
+    assert [m["ply"] for m in u["moments"]] == [m["ply"] for m in a["moments"]]
+    assert [m["kind"] for m in u["moments"]] == [m["kind"] for m in a["moments"]]
+    if u["moments"]:
+        km = u["moments"][0]
+        assert km["engine_facts"]
+        assert km["phase"] in ("opening", "middlegame", "endgame")
+        if km["kind"] == "blunder":
+            assert km["wc_loss_pct"] >= 20.0  # v2 blunder floor, as a percent
+
+
+def test_analysis_summary_keys(client):
+    """chess.com-style summary payload: players, result, label_counts,
+    phases, opening, moment markers."""
+    c, _ = client
+    games = c.get("/games", params={"limit": 500}).json()
+    analyzed = next(x for x in games if x["analyzed"] and x["plies"])
+    a = c.get(f"/games/{analyzed['id']}/analysis").json()
+    for side in ("white", "black"):
+        assert a["players"][side]["name"], a["players"]
+    assert a["result"]
+    # label counts per color sum to that color's plies
+    for side, parity in (("white", 0), ("black", 1)):
+        n = sum(1 for m in a["moves"] if m["ply"] % 2 == parity)
+        assert sum(a["label_counts"][side].values()) == n
+    all_labels = set(a["label_counts"]["white"]) | set(a["label_counts"]["black"])
+    for side in ("white", "black"):
+        for ph, d in a["phases"][side].items():
+            assert ph in ("opening", "middlegame", "endgame")
+            assert d["grade"] in all_labels
+            assert d["plies"] > 0
+    # markers are the dashboard significance set: all blunders/brilliants and
+    # missed wins kept, mistakes fill to the cap
+    km = {m["ply"] for m in a["moments"]}
+    kinds = {m["kind"] for m in a["moments"]}
+    assert kinds <= {"blunder", "mistake", "brilliant", "missed_win"}
+    by_label = {m["ply"]: m["label"] for m in a["moves"]}
+    blunder_plies = {p for p, lab in by_label.items() if lab == "blunder"}
+    brilliant_plies = {p for p, lab in by_label.items() if lab == "brilliant"}
+    assert blunder_plies <= km
+    assert brilliant_plies <= km
+    for m in a["moments"]:
+        if m["kind"] == "missed_win":
+            mv = next(x for x in a["moves"] if x["ply"] == m["ply"])
+            assert mv["wc"]["before"] >= 0.65 and mv["wc"]["loss"] >= 0.06
+    assert a["opening"] is None or "eco" in a["opening"]
+
+
+def test_analysis_summary_keys_zero_move(client):
+    """Zero-move game: new summary keys present but empty, no 500."""
+    c, db = client
+    conn = open_db(db)
+    gid = conn.execute("SELECT id FROM game WHERE moves_ply=0 LIMIT 1").fetchone()
+    conn.close()
+    if gid is None:
+        pytest.skip("no zero-move game in subset")
+    a = c.get(f"/games/{gid['id']}/analysis").json()
+    assert a["moves"] == []
+    assert a["label_counts"] == {"white": {}, "black": {}}
+    assert a["phases"] == {"white": {}, "black": {}}
+    assert a["moments"] == []
+    assert a["debrief"] is None
+    assert a["fair_play"] is None
+    assert a["players"]
+
+
+def test_fair_play_payload(client):
+    """Opponent suspicion report rides along in analysis: level + signals +
+    reference class, and never targets the account's own color."""
+    c, _ = client
+    g = next(g for g in c.get("/games", params={"account": USERNAME, "limit": 500}).json()
+             if g["analyzed"] and g["plies"] >= 30)
+    a = c.get(f"/games/{g['id']}/analysis").json()
+    fp = a["fair_play"]
+    assert fp is not None
+    assert fp["level"] in ("clear", "watch", "suspicious", "highly_suspicious", "unknown")
+    assert fp["side"] and fp["side"] != g["my_color"]
+    keys = {s["key"] for s in fp["signals"]}
+    assert keys <= {"midgame_accuracy", "perfect_rate", "flat_clock", "fast_perfect_burst"}
+    assert set(fp["reference"]) == {"slots", "acc_p95", "acc_p99", "cv_p02"}
+    assert fp["caveats"]
+
+
+def _analyzed_game(c: TestClient) -> dict:
+    games = c.get("/games", params={"limit": 500}).json()
+    return next(x for x in games if x["analyzed"] and x["plies"])
+
+
+def test_moment_endpoints_and_cache(client, monkeypatch):
+    """POST /moments runs the LLM per significant moment (thread), GET polls;
+    second POST is cached, chat call count proves it."""
+    c, _ = client
+    calls = {"n": 0}
+
+    def fake_chat(messages, **kw):
+        calls["n"] += 1
+        return "Quiet win gone.\nBody prose about the missed idea."
+
+    monkeypatch.setattr(coach, "chat", fake_chat)
+    g = _analyzed_game(c)
+    gid = g["id"]
+    a = c.get(f"/games/{gid}/analysis").json()
+    assert a["moments"] and a["moment_coach"] == {}
+    assert a["moment_status"] is None
+
+    r = c.post(f"/games/{gid}/moments", json={})
+    assert r.status_code == 200 and r.json()["status"] == "queued"
+    # dedup while in flight: no second thread
+    r2 = c.post(f"/games/{gid}/moments", json={})
+    assert r2.json()["status"] in ("queued", "running")
+
+    for _ in range(100):
+        m = c.get(f"/games/{gid}/moments").json()
+        if m["status"] in ("done", "failed"):
+            break
+        time.sleep(0.2)
+    assert m["status"] == "done", m
+    expected = {mm["ply"] for mm in a["moments"]}
+    assert {int(k) for k in m["moments"]} == expected
+    entry = m["moments"][str(next(iter(expected)))]
+    assert entry["title"] == "Quiet win gone."
+    assert "missed idea" in entry["body_md"]
+    n1 = calls["n"]
+    assert n1 == len(expected)
+
+    # analysis payload now carries them too
+    a2 = c.get(f"/games/{gid}/analysis").json()
+    assert {int(k) for k in a2["moment_coach"]} == expected
+    assert a2["moment_status"] == "done"
+
+    # cached: chat not re-called
+    r3 = c.post(f"/games/{gid}/moments", json={})
+    assert r3.json()["status"] == "queued"  # done status -> re-queued is ok
+    for _ in range(100):
+        m = c.get(f"/games/{gid}/moments").json()
+        if m["status"] == "done":
+            break
+        time.sleep(0.2)
+    assert calls["n"] == n1  # every moment served from cache
+
+
+def test_significant_moments_kinds(client):
+    """moments = blunders + brilliants + missed wins (+worst mistakes);
+    missed wins are non-error labels with high wc_before and real loss."""
+    c, _ = client
+    g = _analyzed_game(c)
+    a = c.get(f"/games/{g['id']}/analysis").json()
+    kinds = {mm["kind"] for mm in a["moments"]}
+    assert kinds <= {"blunder", "brilliant", "missed_win", "mistake"}
+    by_ply = {m["ply"]: m for m in a["moves"]}
+    for mm in a["moments"]:
+        mv = by_ply[mm["ply"]]
+        if mm["kind"] == "missed_win":
+            assert mv["label"] not in ("blunder", "mistake")
+            assert mv["wc"]["before"] >= coach.MISSED_WIN_BEFORE
+            assert mv["wc"]["loss"] >= coach.MISSED_WIN_LOSS
+        else:
+            assert mv["label"] == mm["kind"]
+    # all blunders/brilliants always present
+    for m in a["moves"]:
+        if m["label"] in ("blunder", "brilliant"):
+            assert m["ply"] in by_ply  # sanity
+            assert any(x["ply"] == m["ply"] for x in a["moments"])
+
+
+def test_moment_payload_facts(client, monkeypatch):
+    """What the LLM is shown: engine facts, phase, clock, pattern, result."""
+    c, _ = client
+    g = _analyzed_game(c)
+    a = c.get(f"/games/{g['id']}/analysis").json()
+    mm = a["moments"][0]
+    payload = coach.moment_payload(open_db(client_db(client)), g["id"], mm["ply"], mm["kind"])
+    m = payload["moment"]
+    assert m["kind"] == mm["kind"]
+    assert m["san"] and m["before_fen"] and m["after_fen"]
+    assert m["phase"] in ("opening", "middlegame", "endgame")
+    assert "engine_facts" in m and m["engine_facts"]
+    if m["label"] != "brilliant" and m["uci"] != (m.get("engine_best_uci") or m["uci"]):
+        assert m["engine_best_san"]
+    assert payload["result"]
+    assert payload["owner_color"] in ("white", "black")
+
+
+def client_db(client) -> str:
+    return client[1]
+
+
+def test_moments_zero_move(client):
+    """Zero-move game: empty moments payload, POST says done, no 500."""
+    c, db = client
+    gid = open_db(db).execute(
+        "SELECT id FROM game WHERE moves_ply=0 LIMIT 1").fetchone()
+    if gid is None:
+        pytest.skip("no zero-move game in subset")
+    m = c.get(f"/games/{gid['id']}/moments").json()
+    assert m["moments"] == {} and m["status"] is None
+    r = c.post(f"/games/{gid['id']}/moments", json={})
+    assert r.status_code == 200 and r.json()["status"] == "done"
+    a = c.get(f"/games/{gid['id']}/analysis").json()
+    assert a["moments"] == [] and a["moment_coach"] == {}
+
+
+def test_auto_coach_after_refresh(tmp_path, monkeypatch):
+    """A refresh that analyzes NEW games auto-generates debrief + moment
+    explanations (LLM stubbed), with coach_request status ending 'done'."""
+    db = tmp_path / "auto.db"
+
+    def fake_chat(messages, **kw):
+        return "Auto title.\nAuto body prose."
+
+    monkeypatch.setattr(coach, "chat", fake_chat)
+    c = TestClient(create_app(db, adapter_factory=StubAdapter,
+                              standard_params=FAST_STANDARD,
+                              brilliant_params=FAST_BRILLIANT))
+    r = c.post("/refresh", json={"username": USERNAME, "analyze": True})
+    job = _wait_job(c, r.json()["job_id"])
+    assert job["status"] == "complete", job["error"]
+
+    gids = [g["id"] for g in c.get("/games", params={"limit": 500}).json()
+            if g["analyzed"] and g["plies"] > 0]
+    assert gids
+    # wait for the auto-coach worker (one sequential queue behind the job)
+    t0 = time.time()
+    while time.time() - t0 < 120:
+        st = {g: (c.get(f"/games/{g}/moments").json()["status"]) for g in gids}
+        if all(s == "done" for s in st.values()):
+            break
+        time.sleep(0.3)
+    else:
+        pytest.fail(f"auto coach not done in time: {st}")
+
+    for g in gids:
+        d = c.get(f"/games/{g}/coach").json()
+        assert d and d["title"] == "Auto title.", g
+        m = c.get(f"/games/{g}/moments").json()
+        assert m["status"] == "done" and m["moments"], g
+        assert m["moments"][next(iter(m["moments"]))]["body_md"] == "Auto body prose."
+
+
+def test_auto_coach_skips_fully_covered(tmp_path, monkeypatch):
+    """Second refresh with analyze=True re-runs but must NOT re-pay the
+    LLM for games already fully covered."""
+    db = tmp_path / "auto2.db"
+    calls = {"n": 0}
+
+    def fake_chat(messages, **kw):
+        calls["n"] += 1
+        return "T.\nB."
+
+    monkeypatch.setattr(coach, "chat", fake_chat)
+    c = TestClient(create_app(db, adapter_factory=StubAdapter,
+                              standard_params=FAST_STANDARD,
+                              brilliant_params=FAST_BRILLIANT))
+    j1 = _wait_job(c, c.post("/refresh", json={"username": USERNAME,
+                                               "analyze": True}).json()["job_id"])
+    assert j1["status"] == "complete"
+    gids = [g["id"] for g in c.get("/games", params={"limit": 500}).json()
+            if g["analyzed"] and g["plies"] > 0]
+    deadline = time.time() + 120
+    while time.time() < deadline:
+        if all(c.get(f"/games/{g}/moments").json()["status"] == "done"
+               for g in gids):
+            break
+        time.sleep(0.3)
+    first = calls["n"]
+    assert first > 0
+
+    j2 = _wait_job(c, c.post("/refresh", json={"username": USERNAME,
+                                               "analyze": True}).json()["job_id"])
+    assert j2["status"] == "complete"
+    time.sleep(1.0)  # give an (unexpected) auto worker a chance to misfire
+    assert calls["n"] == first  # no re-payment: every new game was covered
+
+    # force re-analysis (drop the analysis_state gate) so the auto worker
+    # really runs over already-covered games — it must still skip them
+    conn = open_db(db)
+    conn.execute("DELETE FROM analysis_state")
+    conn.commit()
+    conn.close()
+    j3 = _wait_job(c, c.post("/refresh", json={"username": USERNAME,
+                                               "analyze": True}).json()["job_id"])
+    assert j3["status"] == "complete"
+    assert json.loads(j3["cursor"])["ingest"] is None  # no new games fetched
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        if calls["n"] != first:
+            pytest.fail(f"auto coach re-paid {calls['n'] - first} LLM calls "
+                        "for fully covered games")
+        time.sleep(0.5)
+
+
+def test_db_relocation(tmp_path):
+    """Settings → Database: "move" copies the data live and leaves a redirect
+    at the old path (startup --db follows it); "new" starts empty; guards
+    reject same/occupied/relative/non-.db paths and a queued/running job."""
+    from chessstats.db import location_file, resolve_db_location
+
+    (tmp_path / "home").mkdir()
+    db = tmp_path / "home" / "chessstats.db"
+    c = TestClient(create_app(db, adapter_factory=StubAdapter,
+                              standard_params=FAST_STANDARD,
+                              brilliant_params=FAST_BRILLIANT,
+                              auto_coach=False, start_auto_sync=False))
+    j = _wait_job(c, c.post("/refresh", json={"username": USERNAME,
+                                              "analyze": False}).json()["job_id"])
+    assert j["status"] == "complete", j["error"]
+    games = len(c.get("/games", params={"limit": 500}).json())
+    assert games > 0
+    dbp = str(db.resolve())
+    assert c.get("/settings/db").json()["path"] == dbp
+
+    # move: data follows, every endpoint now reads the new file
+    dest = tmp_path / "elsewhere" / "chessstats.db"
+    r = c.post("/settings/db", json={"path": str(dest), "mode": "move"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["games"] == games and body["previous_path"] == dbp
+    destp = str(dest.resolve())
+    assert c.get("/settings/db").json()["path"] == destp
+    gid = c.get("/games", params={"limit": 1}).json()[0]["id"]
+    assert c.post(f"/games/{gid}/favorite",
+                  params={"account": USERNAME}).status_code == 200
+    assert sqlite3.connect(dest).execute(
+        "SELECT COUNT(*) FROM game_favorite").fetchone()[0] == 1
+    assert location_file(db).read_text().strip() == destp
+    assert resolve_db_location(db) == pathlib.Path(destp)
+    # any consumer (scripts, workers) still pointed at the old path lands
+    # on the live file — open_db follows the redirect itself
+    assert len(open_db(db).execute(
+        "SELECT id FROM game").fetchall()) == games
+    # the startup default would now open the moved file directly
+    assert len(open_db(resolve_db_location(db)).execute(
+        "SELECT id FROM game").fetchall()) == games
+
+    # guards: same path, occupied path, relative, wrong suffix
+    assert c.post("/settings/db", json={"path": destp}).status_code == 409
+    assert c.post("/settings/db", json={"path": dbp}).status_code == 409  # stale copy + sidecar
+    assert c.post("/settings/db", json={"path": "rel.db"}).status_code == 422
+    assert c.post("/settings/db",
+                  json={"path": str(tmp_path / "x.sqlite")}).status_code == 422
+
+    # new: empty database, previous data untouched
+    fresh = tmp_path / "fresh.db"
+    r = c.post("/settings/db", json={"path": str(fresh), "mode": "new"})
+    assert r.status_code == 200 and r.json()["games"] == 0
+    assert c.get("/games", params={"limit": 500}).json() == []
+    assert sqlite3.connect(dest).execute(
+        "SELECT COUNT(*) FROM game").fetchone()[0] == games
+
+    # a queued/running job blocks relocation
+    wc = open_db(fresh)
+    wc.execute("INSERT INTO job(kind,status,created_utc)"
+               " VALUES ('fetch','queued',0)")
+    wc.commit()
+    wc.close()
+    assert c.post("/settings/db",
+                  json={"path": str(tmp_path / "blocked.db")}).status_code == 409

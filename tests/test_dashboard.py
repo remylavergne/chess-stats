@@ -1,0 +1,276 @@
+"""Dashboard/stats tests: deterministic aggregates + the opening classifier.
+Reuses the stub-adapter fixture DB from test_api (fast depths, offline)."""
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from chessstats.db import open_db
+from chessstats.labeling import accuracy_from_losses
+from chessstats.opening import classify_fens, load_book
+from chessstats import stats
+
+from test_api import USERNAME, StubAdapter, FAST_STANDARD, FAST_BRILLIANT, _wait_job
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    from chessstats.api import create_app
+    db = tmp_path_factory.mktemp("dash") / "dash.db"
+    app = create_app(db, adapter_factory=StubAdapter,
+                     standard_params=FAST_STANDARD,
+                     brilliant_params=FAST_BRILLIANT)
+    c = TestClient(app)
+    r = c.post("/refresh", json={"username": USERNAME, "analyze": True})
+    job = _wait_job(c, r.json()["job_id"])
+    assert job["status"] == "complete", job["error"]
+    return c, db
+
+
+# ------------------------------------------------------------------ openings
+
+def test_classify_fens_deviation_and_odds():
+    book = load_book()
+    import chess
+    # 1. e4 e5 2. Nf3 f6 3. Ke2?? — legal but off-book: deviation at its ply,
+    # still keeps a book opening (deepest match before leaving)
+    b = chess.Board()
+    fens = []
+    for uci in ("e2e4", "e7e5", "g1f3", "f7f6"):
+        b.push(chess.Move.from_uci(uci))
+        fens.append(" ".join(b.fen().split()[:4]))
+    info = classify_fens(fens, book)
+    assert info.eco and info.name
+    assert info.deviation_ply in (4, None)  # whether f6 is a known rare line
+    # 1.e4 c5 2.Nf3 d6 3.d4 — Sicilian family guaranteed
+    b = chess.Board()
+    fens = []
+    for uci in ("e2e4", "c7c5", "g1f3", "d7d6", "d2d4"):
+        b.push(chess.Move.from_uci(uci))
+        fens.append(" ".join(b.fen().split()[:4]))
+    info = classify_fens(fens, book)
+    assert info.eco and info.eco[0] == "B" and "Sicilian" in info.name
+    # 1.a3 (Anderssen) then 1...e5 is also in the book (Hippopotamus);
+    # first definitely-off-book response is a rare one -> find a guaranteed
+    # miss: 1.a3 b6 2.g4?? no; simply drive until the walk leaves the book
+    # and assert deviation equals the first ply whose fen is absent.
+    b = chess.Board()
+    fens = []
+    for uci in ("a2a3", "b7b6", "g2g4", "c7c6", "g4g5", "h7h6", "g5g6"):
+        b.push(chess.Move.from_uci(uci))
+        fens.append(" ".join(b.fen().split()[:4]))
+    info = classify_fens(fens, book)
+    missing = [i + 1 for i, f in enumerate(fens) if f not in book]
+    assert missing, "test line must leave the book"
+    assert info.eco == "A00"
+    assert info.deviation_ply == missing[0]
+
+
+def test_trend_result_semantics(client):
+    """draw must not classify as win (regression guard on the CASE logic)."""
+    c, db = client
+    conn = open_db(db)
+    draws = conn.execute("SELECT id FROM game WHERE result='draw' AND moves_ply>0 LIMIT 1").fetchone()
+    conn.close()
+    if draws is None:
+        pytest.skip("no drawn analyzed game in fixture subset")
+    trend = c.get("/dashboard/accuracy", params={"account": USERNAME}).json()
+    row = next((t for t in trend if t["game_id"] == draws["id"]), None)
+    assert row and row["result"] == "draw"
+
+
+def test_openings_assigned_in_fixture_db(client):
+    c, db = client
+    conn = open_db(db)
+    n_games = conn.execute("SELECT COUNT(*) c FROM game WHERE moves_ply>0").fetchone()["c"]
+    n_open = conn.execute("SELECT COUNT(*) c FROM opening").fetchone()["c"]
+    conn.close()
+    assert 0 < n_open <= n_games
+
+
+# ------------------------------------------------------------------ overview
+
+def test_overview_shape_and_ranges(client):
+    c, _ = client
+    o = c.get("/dashboard/overview", params={"account": USERNAME}).json()
+    assert o["games"] > 0
+    assert o["wins"] + o["draws"] + o["losses"] == o["games"]
+    assert 0.0 <= o["score_pct"] <= 100.0
+    for side in ("white", "black"):
+        assert 0.0 <= o["accuracy"].get(side, 0.0) <= 100.0
+    assert sum(o["label_counts"].values()) == sum(o["plies"].values())
+    assert c.get("/dashboard/overview", params={"account": "nobody"}).status_code == 404
+
+
+def test_accuracy_trend_matches_python_model(client):
+    """The SQLite ACC_SQL must agree with labeling.accuracy_from_losses
+    (they are two implementations of the same contract)."""
+    c, db = client
+    trend = c.get("/dashboard/accuracy", params={"account": USERNAME}).json()
+    assert trend, "fixture corpus should yield rows"
+    assert all(0.0 <= t["accuracy"] <= 100.0 for t in trend)
+    conn = open_db(db)
+    pol = conn.execute("SELECT id FROM label_policy WHERE name='chesscom_like_v2'").fetchone()["id"]
+    sample = trend[:: max(1, len(trend) // 8)][:8]
+    for t in sample:
+        rows = conn.execute(
+            """SELECT ml.wc_loss AS l FROM move m
+               JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+               JOIN game g ON g.id=m.game_id
+               JOIN game_player gp ON gp.game_id=g.id AND gp.color =
+                    (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
+               WHERE g.id=? AND gp.player_id=?""", (pol, t["game_id"],
+               conn.execute("SELECT p.id FROM player p JOIN account a ON a.id=p.account_id"
+                            " WHERE a.username=? AND p.kind='self'", (USERNAME,)).fetchone()["id"])).fetchall()
+        expect = round(accuracy_from_losses([r["l"] for r in rows]), 1)
+        assert t["accuracy"] == expect, (t["game_id"], t["accuracy"], expect)
+    conn.close()
+    # months filter trims (nothing older than the fixtures, but the sql must run)
+    assert isinstance(c.get("/dashboard/accuracy",
+                            params={"account": USERNAME, "months": 12}).json(), list)
+
+
+def test_repertoire_rows(client):
+    c, _ = client
+    rows = c.get("/dashboard/openings", params={"account": USERNAME}).json()
+    assert rows
+    for r in rows:
+        assert r["games"] >= 1 and r["as_white"] + r["as_black"] == r["games"]
+        assert 0.0 <= r["score_pct"] <= 100.0
+        assert r["wins"] + r["draws"] + r["losses"] == r["games"]
+    total = sum(r["games"] for r in rows)
+    conn = open_db(client[1])
+    labeled = conn.execute(
+        "SELECT COUNT(DISTINCT g.id) c FROM game g JOIN opening o ON o.game_id=g.id"
+        " JOIN move_label ml ON ml.policy_id=(SELECT id FROM label_policy WHERE name='chesscom_like_v2')"
+        " JOIN move m ON m.id=ml.move_id AND m.game_id=g.id").fetchone()["c"]
+    conn.close()
+    assert total <= labeled  # limit truncates; never invents games
+
+
+def test_error_profile_buckets(client):
+    c, _ = client
+    p = c.get("/dashboard/errors", params={"account": USERNAME}).json()
+    for key in ("by_phase", "by_time_class", "by_clock", "by_game_stage"):
+        assert key in p and isinstance(p[key], list)
+    assert "by_piece" not in p  # dropped: not actionable
+    assert all(0.0 <= e["error_rate"] <= 1.0 for e in p["by_clock"])
+    phases = {e["phase"] for e in p["by_phase"]}
+    assert phases <= {"opening", "middlegame", "endgame"}
+    stages = p["by_game_stage"]
+    assert all(s["start_ply"] % 20 == 0 for s in stages)
+    if stages:
+        assert stages[0]["start_ply"] == 0
+
+
+def test_turning_points(client):
+    c, _ = client
+    p = c.get("/dashboard/turning-points",
+              params={"account": USERNAME, "limit": 50}).json()
+    assert p, "fixture data has errors"
+    assert all(r["kind"] in ("blunder", "mistake", "missed_win") for r in p)
+    losses = [r["wc_loss_pct"] for r in p]
+    assert losses == sorted(losses, reverse=True)
+    for r in p:
+        assert 0.0 <= r["wc_before"] <= 1.0 and 0.0 <= r["wc_after"] <= 1.0
+        assert r["ply"] >= 0 and r["move_no"] == r["ply"] // 2 + 1
+    mw = [r for r in p if r["kind"] == "missed_win"]
+    for r in mw:
+        assert r["label"] not in ("blunder", "mistake")
+    # mover-POV: losing more than you had going in
+    assert all(r["wc_after"] <= r["wc_before"] for r in mw)
+    p1 = c.get("/dashboard/turning-points",
+               params={"account": USERNAME, "time_class": "rapid"}).json()
+    assert all(r["time_class"] == "rapid" for r in p1)
+
+
+def test_skill_axes(client):
+    c, _ = client
+    p = c.get("/dashboard/skill-axes", params={"account": USERNAME}).json()
+    assert p["games"] > 0
+    keys = {a["key"] for a in p["axes"]}
+    assert {"tactics", "consistency", "vision", "composure",
+            "conversion", "openings", "endgame"} >= keys
+    for a in p["axes"]:
+        assert a["games"] > 0
+        best, avg = a["best"], a["avg"]
+        if a["higher_better"]:
+            assert best >= avg
+        else:
+            assert best <= avg
+    hist = p["history"]
+    assert hist and [h["month"] for h in hist] == sorted(h["month"] for h in hist)
+    assert sum(h["games"] for h in hist) == p["games"]
+
+
+def test_rating_trend_estimates(client):
+    c, db = client
+    p = c.get("/dashboard/rating", params={"account": USERNAME}).json()
+    pts = p["points"]
+    assert pts, "fixture corpus should yield rating points"
+    assert [x["start_utc"] for x in pts] == sorted(x["start_utc"] for x in pts)
+    for x in pts:
+        assert x["result"] in ("win", "draw", "loss")
+        if x["opp_rating"] is not None:
+            assert 100 <= x["opp_rating"] <= 4000
+    # posted ratings survive and running elo tracks them loosely
+    mine = [x["my_rating"] for x in pts if x["my_rating"]]
+    assert mine
+    run = [x["running_elo"] for x in pts if x["running_elo"] is not None]
+    assert run and abs(run[-1] - max(mine)) < 400, (run[-1], max(mine))
+    all_est = p["estimates"]["all"]
+    assert all_est["ml_elo"] is not None
+    assert 0 <= all_est["score_pct"] <= 100
+    if all_est["ci95"]:
+        lo, hi = all_est["ci95"]
+        assert lo <= all_est["ml_elo"] <= hi
+    # the fit is over the field excluding our games: n>0 only if opponent
+    # fixture games exist (stub corpus has only self games -> n small)
+    fit = p["accuracy_fit"]
+    assert "n" in fit
+    # all-time peaks: every posted rating seen, window-independent, per class
+    peaks = p["peaks"]
+    assert peaks, "fixture has posted ratings -> peaks must exist"
+    assert peaks["all"]["rating"] == max(mine)
+    for cl, pk in peaks.items():
+        if cl != "all":
+            assert pk["rating"] == max(x["my_rating"] for x in pts
+                                       if x["time_class"] == cl and x["my_rating"])
+
+
+def test_rating_trend_exclude_class(client):
+    """exclude=<class> drops it from points, per-class estimates and peaks."""
+    c, _ = client
+    base = c.get("/dashboard/rating", params={"account": USERNAME}).json()
+    classes = sorted({p["time_class"] for p in base["points"]})
+    assert classes
+    drop = classes[0]
+    p = c.get("/dashboard/rating",
+              params={"account": USERNAME, "exclude": drop}).json()
+    assert all(x["time_class"] != drop for x in p["points"])
+    assert drop not in p["estimates"] and drop not in p["peaks"]
+    if len(classes) == 1:
+        assert not p["points"]
+    else:
+        kept = {x["time_class"] for x in p["points"]}
+        assert kept and drop not in kept
+        for cl in kept:
+            assert p["peaks"][cl]["rating"] == max(
+                x["my_rating"] for x in p["points"]
+                if x["time_class"] == cl and x["my_rating"])
+
+
+def test_rating_trend_matches_python_model(client):
+    """Running Elo must equal a pure-python K=20 pass over the same points."""
+    c, _ = client
+    p = c.get("/dashboard/rating", params={"account": USERNAME}).json()
+    run = None
+    for x in p["points"]:
+        s = {"win": 1.0, "draw": 0.5, "loss": 0.0}[x["result"]]
+        if run is not None and x["opp_rating"]:
+            e = 1.0 / (1.0 + 10.0 ** ((x["opp_rating"] - run) / 400.0))
+            run += 20 * (s - e)
+        if run is None and x["my_rating"]:
+            run = float(x["my_rating"])
+        if run is not None:
+            assert x["running_elo"] == pytest.approx(round(run, 1))

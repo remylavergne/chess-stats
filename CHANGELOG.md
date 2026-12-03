@@ -1,0 +1,298 @@
+# CHANGELOG
+
+Newest first. History before 2026-12-01 predates this changelog (the MVP —
+chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
+coach reports — shipped silently); see FEATURES.md for what exists today.
+
+## 2026-12-03
+- **Move-quality table gets lichess-style rows** — each class row now shows
+  the chess.com badge icon, a split bar sized by White vs Black counts
+  (solid = White, faded = Black), and counts in the badge colour that jump
+  to that side's first move of the class on the eval chart (a matching
+  marker appears on the zero line; moment markers grow instead).
+- **Drill-in-Lichess always puts you at the bottom** — lichess's /paste puts
+  the PGN's White side at the bottom, so moments where you played Black
+  imported with your pieces on top and needed a manual flip. The exported
+  puzzle is now color-swapped (board rank-mirrored, piece colors and castle
+  rights flipped — same game from the other side) exactly when you're Black;
+  verified legality-preserving over the real archive (92/92 positions and
+  engine lines replay identically after the swap).
+- **Moment-dot target flash** — clicking a moment dot on the eval chart now
+  flashes the explanation card it scrolled to in pale green (~2 s fade).
+  With several moments on one page it was easy to lose which card the dot
+  actually targeted.
+- **Default embed model is now `qwen3-embedding:0.6b`** — the fresh-install
+  default now matches the model actually in use (saved Settings win; stored
+  vectors are keyed by model, so switching re-embeds cleanly).
+  README, portfolio page and helper docs now name it consistently.
+- **Database location in Settings** — new card shows where the SQLite file
+  lives (path + size) and lets you move it without a restart: pick a new
+  absolute path, then either **move data here** (consistent `VACUUM INTO`
+  snapshot, game count verified, all endpoints switch over immediately) or
+  **start a new database** (empty file; the old one untouched). The old path
+  gets a `.location` sidecar, so the usual startup `--db` keeps following the
+  data wherever it went — `open_db` resolves it for every consumer (server,
+  Makefile scripts, workers); the previous file is never deleted (your backup).
+  Relocation is blocked while a sync/analysis job is running, and refuses to
+  overwrite an existing file. *Use: relocate the library to a bigger disk, or
+  start a second empty library.*
+- **Account switcher (GitHub-style)** — the backend was already multi-account
+  (every table keyed by `account`/`player.kind='self'`), but the UI never let
+  you see it. New `GET /api/accounts` (library owners + game counts,
+  read-only). The login screen now lists the libraries that exist on the
+  server (tap one instead of typing blind — nothing to overwrite), with the
+  text field demoted to "add another username…". The header shows the current
+  account as a dropdown: switch instantly (all pages re-scope), or step to the
+  login to add someone new. Switching is pure view state — browsing another
+  account writes nothing. Note: auto-sync still follows Settings →
+  `sync_account`; each added library needs a manual ↻ refresh or a
+  `sync_account` change.
+- **"how to read this" everywhere** — every data surface now carries a
+  collapsible explanation panel written from the actual code semantics: games
+  list (accuracy scale + filters), game page (eval chart axes/dots, both
+  accuracy figures, the move-quality taxonomy with its expected-points bands,
+  phases, the debrief's inputs, what makes a "significant moment"), dashboard
+  (page-level filter note, rating chart, radar, accuracy over time, taxonomy,
+  clock buckets, repertoire columns, opening-coach columns, error-over-time
+  stretch chart), drills (what's drilled, the Leitner ladder, mastered, streak
+  rule), patterns (fingerprint strip, cluster rate vs baseline), coach (what
+  the snapshot contains). New `web/src/components/How.tsx` (`How` collapsible +
+  `Def` term/paragraph); open/closed state persists per panel
+  (`chessstats.how.*` localStorage). Fixed the phase caption on the dashboard
+  (piece-count rule, not "~8 moves").
+- **One UI language across every screen** — the segmented-pill filter control
+  and the card style from the games page are now shared components used
+  everywhere. New `web/src/components/Segmented.tsx`: `Segmented` (exclusive
+  picker pill-group) + `ToggleSet` (multi-select tinted chips). Re-skinned:
+  top nav (six outline Buttons → one segmented group; drill-count badge moved
+  inside the drills segment), Dashboard (elo-class picker, the three window +
+  speed chip clusters, the skill-axes multi-toggle, and the turning-point
+  mini-cards), Coach (7/30/90d window chips), Patterns (cluster sample
+  mini-cards). Mini-cards now match the game cards: rounded-xl, hover lift +
+  shadow, `bg-card`. No behavior or state-key changes anywhere.
+- **Game cards redesigned** — the cards felt dated; now they read like stats
+  cards, not text walls: opponent name is the hero line (15px semibold, your
+  color as a round piece pip), accuracy became a 22px right-aligned stat with
+  a tiny `ACCURACY` caption (dim `—` + `pending` when unanalyzed), the 4px
+  result stripe dropped for a colored dot + bold uppercase word, blunders /
+  mistakes / "no errors" are soft tinted chips (`color-mix` on theme colors),
+  🧠/✦ coach badges became quiet ghost chips, and cards lift + shadow on
+  hover. `GameCard` in `web/src/pages/GamesPage.tsx`.
+- **★ favorites** — star any game from its card in the games list or from the
+  game-page header (amber filled star = faved; click again to un-star). New
+  `fav` filter chips + a clickable "N faved" counter in the stats strip
+  (mirrors the unseen pattern). Stored per-account in the new `game_favorite`
+  table (`src/chessstats/db.py` ADDITIVE_TABLES_V1 — auto-created on open, no
+  migration). API: `POST/DELETE /api/games/{id}/favorite?account=…`
+  (idempotent, 404 on unknown account/game), `favorited` flag on `/api/games`
+  rows and on `/api/games/{id}/analysis?account=…`. Client: shared
+  `web/src/components/StarToggle.tsx` (`StarIcon`), optimistic toggles with
+  revert on error in GamesPage + GamePage (GamePage now takes a `user` prop).
+- **Games-list filter bar redesign** — the filter toolbar was a loose pile of
+  seven labelled button rows plus a floating search box. Now one two-row
+  panel: row 1 = search field (embedded 🔍 icon + inline ✕ clear) + "✕ clear
+  all" + live "X of Y games" count; row 2 = segmented pill controls
+  (`Segmented` in `web/src/pages/GamesPage.tsx` — one bordered pill per group,
+  active option raised) with the time-class row merged in as "speed", a
+  vertical separator between speed and the rest, and colored dots on win /
+  loss / draw / flagged / clean. Same localStorage-persisted filter state; no
+  behavior change.
+## 2026-12-02
+- **Drill-in-Lichess PGN carries player names** — the puzzle export from a
+  moment card was missing `White`/`Black` headers, so lichess showed "?"
+  for both; now the game's players (fallback: "White"/"Black").
+- **Time-class badges get colored icons** — every game badge now leads with
+  a two-tone IconPark glyph so the time control reads at a glance: fire
+  red = bullet, bolt amber = blitz, stopwatch blue = rapid, hourglass
+  violet = classical, calendar green = daily. New
+  `web/src/components/TimeClassBadge.tsx` (shared; `tcLabel` moved from
+  GamesPage) used by the games list AND the game-page header
+  (`/api/games/{id}/analysis` now returns `time_class`+`time_control`)
+  AND on every time-class filter chip (Dashboard x3 + elo card, Games
+  page) via `TimeClassIcon`.
+  Dep: `@icon-park/react@1.4.2` (Apache-2.0, tree-shakeable, sideEffects:
+  styles only).
+- **App icon + title** — `web/public/favicon.svg` is a rook whose
+  crenellations are rising stat bars (dark `#262626` rounded tile, white
+  mark; pure rects so it stays crisp at 16px). Replaces the Vite
+  lightning-bolt boilerplate; `index.html` title `web` → `chess-stats` +
+  `theme-color` meta.
+- **Drill board tints the opponent's last move** — the two squares of the
+  move that produced the drill position are highlighted (chessground's
+  `lastMove` highlight, yellow tint) so the threat you must answer is
+  visible at a glance. Server: queue SQL adds
+  `LEFT JOIN move pm ON pm.game_id=m.game_id AND pm.ply=m.ply-1` →
+  `prev_uci` on every item (a bare FEN carries no move history — chess.js
+  can't reconstruct it). Client: `Board` gained an optional `lastMove`
+  prop (set only when provided — chessground's merge clears the key when
+  present-but-false); DrillCard shows it only while armed (not
+  result/busy) so after your drag the tint follows YOUR move, and redo
+  brings the opponent highlight back. Verified end-to-end in WebKit
+  (armed = prev squares, verdict = your squares, redo = prev squares) and
+  `tests/test_drills.py` asserts `prev_uci` on every queue item. Follow-up:
+  the library's yellow tint (rgba(155,199,0,.41)) washes out on dark
+  squares, so the armed state is red instead — `.cg-wrap.opp-move` class
+  (only present while the prop drives the highlight) + an index.css rule
+  `rgba(217,68,53,.55)` (3-class specificity beats the library regardless
+  of import order). Your own post-drag highlight stays yellow, so red =
+  "what the opponent just did", yellow = "what you did".
+- **Centered verdict buttons on the board** — after a grade, a small pill
+  (redo + next drill/skip) floats at the board's centre: the cursor is
+  already there after the drag, so no trip up to the card header. The
+  header buttons stay too ("in case of"). Absolute overlay over the board
+  wrapper (`pointer-events-none` layer, `auto` pill — the board itself
+  stays clickable for a redo); disappears on redo/next. Verified in
+  WebKit: overlay centred within ±4px of the board on both axes for miss
+  ([redo|skip]) and hit ([redo|next drill]), overlay redo re-arms the
+  board, overlay "next drill" advances the card). Follow-up: `z-20` on
+  the overlay layer (chessground pieces sit at z-index 3–9 and were
+  painting over the pill) and coloured buttons — amber redo
+  (`var(--warning)`), green next-drill, `shadow-lg` on the pill.
+- **Drill drop knock removed** — ordinary piece drops are now silent (user
+  request). Kept: the game-end song (soft descending triad when your move
+  ends the position) and the verdict chimes (rising = found it, falling =
+  missed it). `sound.ts` splits them: `playGameOver()` + `playVerdict()`;
+  toggle relabelled "🔊 sounds on/off".
+- **Verdict chime + louder success cue** — the drop knock only said "a piece
+  moved", so grading now fires its own sound (still `sound.ts`, still gated
+  by the same toggle): rising major triad 523/659/784 Hz on a hit, one
+  falling 330→233 Hz tone on a miss. And after a hit the "next drill" button
+  grows (size lg) and turns solid green (`var(--success)`, applied inline —
+  the default variant's `bg-clip-padding`+border out-specified Tailwind
+  classes, and the dev-server CSS scan dropped the arbitrary-`!` utility).
+  Verified by instrumenting `AudioContext.createOscillator` (both chimes'
+  f0 values observed) and reading computed styles on the graded card.
+- **Drills no longer flash the answer** — after a wrong move the engine's
+  arrow and SAN stay hidden; the redo prompt asks you to find it yourself.
+  An explicit "show answer" button (in the verdict row) reveals the
+  translucent suggestion arrow + `engine: <SAN>` text on demand — and the
+  prompt then says so ("Answer shown — redo it from memory…"). A redo
+  resets the reveal: it is always a fresh hidden attempt. A hit still
+  shows the arrow right away. `revealed` state in DrillCard gates
+  `MarkedMove.bestFrom/bestTo` and the SAN span in `DrillsPage.tsx`.
+- **Drill page layout: board-first** — the 7 stat cards up top became a slim
+  left sidebar (`max-w-7xl`, `lg:grid-cols-[minmax(12rem,15rem)_1fr]`): streak
+  + 14-day bars in one card, deck totals (due / never-drilled / one-ply /
+  mastered / session / all-time / hits-misses) as tiny label:value rows in
+  another. The drill board now owns the right column and fills its width,
+  `min(100%, max(34rem, calc(100vh - 19rem)))`: never smaller than the old
+  36rem card, and 544→776px on tall windows (measured at vh 768/1000/1080).
+  On mobile the board renders first, stats below (`order-1/-2`),
+  and the nav header wraps — verified no horizontal overflow at 320/390px.
+- **Move sounds on the drill board** — `web/src/lib/sound.ts` synthesizes a
+  soft two-tone knock on every drop (a heavier one on captures, a small
+  descending triad when your move ends the game) — no audio files in the
+  repo. Fires the instant the piece drops, not after grading; the
+  AudioContext is primed on page mount so the first drag never stutters.
+  "move sounds on/off" button at the page bottom; choice persists in
+  localStorage (`chessstats.drills.sound`). The first take (bandpassed
+  white-noise bursts, instant full gain) sounded like crackling and made
+  the card jump — replaced with ramped sine tones + fixed-height status
+  slot so verdict text never reflows the card mid-drill.
+- **Drill card says your colour** — header chip "♟ you play black/white", and
+  the board's `movable.color` is set to yours: opponent pieces no longer
+  respond to drags at all (before: any piece lifted, verdict was guesswork).
+  `MarkedMove.color` now typed as the registered brush-name union, so
+  passing a hex is a compile error (advisor m02735).
+- **Drill board crash fixed** — after grading a drill, the verdict arrow
+  passed a hex colour where chessground expects a registered brush name;
+  `syncDefs` threw mid-redraw and the NEXT drill's board was dead (pieces
+  picked up but stuck on drop). Verdict value now used as the brush name.
+- **Opening book** — `src/chessstats/book.py`: for every opening line with
+  ≥5 of my games, the first 8 moves are rebuilt from what I ACTUALLY play
+  (modal move per position; the majority branch keeps the line contiguous).
+  If my modal move in a position is a labeled blunder/mistake in ≥50 % of
+  my games there — visits counted ACROSS openings, transpositions share one
+  cell (position reached ≥2 times) — and the engine's first choice differed,
+  the entry becomes
+  a FIX and recommends the engine's move instead. At a ply, the majority
+  branch wins; a FIX only takes the slot on a visit tie (never displacing a
+  bigger majority). Lines with a fix sort first, then worst compliance.
+  `GET /dashboard/book`
+  (account, months, min_games, time_class); card under opening-coach on the
+  Dashboard: move chips, amber `played→instead` for fixes, compliance bar.
+  No new tables — derived per request. `test_opening_book_shape`,
+  `test_book_ply_tie_prefers_fix_but_not_over_majority`.
+- **Depth-1 blindness, first** — the drill queue now puts one-ply-visible
+  misses at the front of the never-drilled tier (57 % of this deck's best
+  moves were `found_at_depth=1`: pure recognition gaps, not calculation):
+  amber "one-ply miss" badge on the card, "one-ply misses" counter in the
+  header, and a `one-ply misses/game` delta in the week-over-week card
+  (`stats.week_over_week` + `drills.stats.depth1`, `GET /drills/stats`).
+- **Error cascades card** — Dashboard: how often one of your errors is followed by
+  another of YOUR errors within the next 2 of your moves (45 %) vs the same
+  rate after a clean move (22 %) → ×2.05. Descriptive, not causal: blends
+  tilt with positions genuinely getting sharper after a blunder.
+  `stats.cascades`, `GET /dashboard/cascades?account&months&time_class`.
+- **Complete-run filter everywhere** — every label-consuming metric
+  (overview, trend, repertoire, error profile, turning points, skill axes,
+  rating trend, week-over-week, cascades, opening coach, drill counts) now
+  joins move_label only from each game's COMPLETE eval_run, so the planned
+  SF-19.1 re-analysis (old labels stay by design) can't double-count
+  anything. Guard test: `test_stale_eval_run_labels_do_not_double_counts`.
+- **Rating leakage card** — Dashboard table: score vs standard Elo
+  expectation per opponent band (rating-difference bands, so a rating climb
+  doesn't smear history). Where points leak: you over-score "vs weaker"
+  (+23.5) and under-score "vs much weaker" (−2.4). `stats.rating_leakage`,
+  `GET /dashboard/rating-leakage` (label-free, no policy param).
+- **Uppercase usernames fixed** — `ChessComAdapter` now builds its httpx
+  client with `follow_redirects=True` (chess.com 301s `Mei` → `mei`; the
+  sync jobs for such accounts died on `raise_for_status` at the 301).
+- **Drill due-badge on the nav tab** — green count of scheduled-now
+  positions (`/drills/stats.due`, 60 s poll, clears on tab entry).
+- **Sync status strip on the games page** — new `GET /sync/status` reports
+  the latest fetch job (auto or manual, when, `new_games` from the ingest
+  cursor — 0 when no new archive months); red "sync failed" carries the
+  job error on hover.
+- **Filters survive a refresh** — games-page filters (time class, result,
+  flag, analysis, debrief, seen, search) and dashboard view filters (time
+  class, months window, elo class, skill axes) persist in localStorage
+  (`usePersistentState`, `web/src/lib/store.ts`). Games "✕ clear" now also
+  resets the time class; the Dashboard got a "✕ reset view" button, shown
+  only when something differs from the defaults.
+- **Drill streak** — `drill_day` per-day tally (graded attempts only, practice
+  replays never count), consecutive-days counter with today-grace in
+  `drills.streak()`, 🔥 card + 14-day bar chart on the Drills page.
+- **Drill mode UX fixes** — board no longer resizes mid-verdict (fixed-width
+  card); only legal moves possible (chessground `movable.dests` fed from
+  chess.js, editor `free:true` removed); button flow skip → redo/next (hit) or
+  redo/skip (miss); **redo = practice replay**: graded, shows verdict, but
+  never moves the SRS schedule (`practice` flag drills.py/api/frontend).
+- **Scheduled auto-sync** — daemon thread fetches your chess.com games while
+  the server runs (Settings → Automatic sync: on/off, interval hours,
+  account); now ENABLED for remylavergne, every 24 h.
+- **Unseen-games view** — games you have not opened since import get a green
+  NEW badge; unseen/opened filter chips + "N unseen" shortcut; opening a game
+  records the visit (`game_visit`, `POST /games/{id}/visit`).
+- **Week-over-week progress** — Dashboard card comparing this 7 days vs the
+  previous 7: accuracy (both scales), errors/game, score %, games; colored
+  deltas (`stats.week_over_week`, `GET /dashboard/progress`).
+- **Opening-line coach** — Dashboard table: for your ≥5-game lines, how often
+  you get wrong there, the move you *repeat* getting wrong, and the engine's
+  instead-move (`stats.opening_coach`, `GET /dashboard/opening-coach`).
+- **Drill mode** — spaced-repetition practice on your own blunders/mistakes:
+  position from the game, you find the engine's move, Stockfish grades the
+  verdict, Leitner SRS schedules the return (10 min → 1 d → 3 d → 7 d → 14 d →
+  30 d = mastered); misses go back to 10 min. Drills tab, engine arrows,
+  due/fresh/upcoming queue.
+- **Lichess accuracy everywhere** — lila's exact accuracy formula
+  (logistic win%, windowed stddev weighting, mean-of-means+harmonic) stored
+  per game (`game_lichess_accuracy`, backfilled for all 525 games), shown in
+  the viewer ("lichess: X%"), games list ("lich" badge + avg), dashboard
+  overview/trend, repertoire; validated against lila's own test goldens.
+  (Motivation: lichess said 91.9 vs our 70.8 on the same game — different
+  yardstick, not a bug; chess.com's own 68.2 confirmed ours.)
+- **Problem-badge alignment** — board coordinates moved onto the squares
+  (`coordinatesOnSquares`), so "problem" letters sit inside their square on
+  every board size.
+- **Same-origin production serving** — FastAPI rewrites `/api/*` like vite's
+  proxy and serves `web/dist` when built; `--host` flag on the API.
+  (`StockfishPool` size + stockfish path now env-configurable:
+  `CHESSSTATS_SF_WORKERS`, `CHESSSTATS_STOCKFISH`.)
+
+## 2026-12-01
+- **Docker image (parked)** — multi-stage Dockerfile (node build → python:3.12-
+  slim + apt stockfish 17.1), docker-compose.yml with `./var` bind mount,
+  .dockerignore, Makefile `docker`/`docker-up` targets. Built and end-to-end
+  verified once; per user, docker is deferred to the end of the project.
+- **Portfolio** — `portfolio/index.html` showcase page + 6-page PDF export.
