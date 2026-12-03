@@ -1,0 +1,134 @@
+"""DB-persisted LLM settings (Settings page) with env + code defaults.
+
+Storage: single-row table app_config(id=1, settings TEXT JSON). One JSON
+column so adding a settings field never needs a migration. Resolution order
+per key: stored row > env (CHESSSTATS_LLM_URL / CHESSSTATS_LLM_MODEL /
+CHESSSTATS_EMBED_URL) > DEFAULTS — so a saved value always wins at call time
+(no restart), env remains the escape hatch, and a fresh DB behaves exactly as
+before this module existed.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+
+DEFAULTS: dict = {
+    "llm_url": "http://localhost:8080/v1",   # any OpenAI-compat endpoint; set in Settings
+    "llm_model": "qwen3.8-flash-next-iq3_s",
+    "api_key": "",                  # sent as Authorization: Bearer <key> when set
+    "api_format": "openai",         # "openai" (chat/completions) | "ollama" (/api/chat)
+    "temperature": 0.4,
+    "max_tokens": 2600,             # default; per-call callers may pass more
+    "timeout": 180,                 # seconds
+    "embed_url": "http://localhost:11434/api/embed",
+    "embed_model": "qwen3-embedding:0.6b",
+    # background sync: fetch+analyze+auto-debrief on a timer (off by default;
+    # the server thread checks these settings every poll, no restart needed)
+    "auto_sync_enabled": False,
+    "auto_sync_interval_hours": 24.0,
+    "sync_account": "",             # chess.com username to sync; empty = skip
+}
+KEYS = frozenset(DEFAULTS)
+_STR_KEYS = ("llm_url", "llm_model", "api_key", "api_format",
+             "embed_url", "embed_model", "sync_account")
+INT_KEYS = ("max_tokens", "timeout")
+
+
+def env_overrides() -> dict:
+    """The env layer: CHESSSTATS_* only override when actually set (an empty
+    CHESSSTATS_EMBED_URL="" is a real override — embeddings disabled)."""
+    out = {}
+    if os.environ.get("CHESSSTATS_LLM_URL") is not None:
+        out["llm_url"] = os.environ["CHESSSTATS_LLM_URL"]
+    if os.environ.get("CHESSSTATS_LLM_MODEL") is not None:
+        out["llm_model"] = os.environ["CHESSSTATS_LLM_MODEL"]
+    if os.environ.get("CHESSSTATS_EMBED_URL") is not None:
+        out["embed_url"] = os.environ["CHESSSTATS_EMBED_URL"]
+    return out
+
+
+def env_defaults() -> dict:
+    """DEFAULTS with the env layer applied (the conn-less resolution used by
+    scripts and tests; == what the pre-settings code resolved at import)."""
+    return {**DEFAULTS, **env_overrides()}
+
+
+def get_settings(conn: sqlite3.Connection) -> dict:
+    """Stored JSON only, unknown keys preserved; {} when no row."""
+    row = conn.execute(
+        "SELECT settings FROM app_config WHERE id=1").fetchone()
+    if not row:
+        return {}
+    try:
+        v = json.loads(row["settings"])
+    except (ValueError, TypeError):
+        return {}
+    return v if isinstance(v, dict) else {}
+
+
+def resolve(conn: sqlite3.Connection | None = None) -> dict:
+    """Effective settings: DEFAULTS < env < stored row (per key). conn=None
+    skips the stored layer (== env_defaults)."""
+    base = env_defaults()
+    if conn is not None:
+        base.update(get_settings(conn))
+    return base
+
+
+def validate(patch: dict) -> dict:
+    """Coerce/validate a patch; ValueError messages become HTTP 422. Empty
+    embed_url is legal (embeddings disabled, like CHESSSTATS_EMBED_URL="");
+    empty llm_url is not — every chat call would fail."""
+    out = {}
+    for key, val in patch.items():
+        if key not in KEYS:
+            raise ValueError(f"unknown key: {key}")
+        if key in _STR_KEYS:
+            if not isinstance(val, str):
+                raise ValueError(f"{key} must be a string")
+            val = val.strip()
+            if key == "llm_url" and not val:
+                raise ValueError("llm_url must not be empty")
+            if key == "api_format" and val not in ("openai", "ollama"):
+                raise ValueError('api_format must be "openai" or "ollama"')
+        elif key == "temperature":
+            try:
+                val = float(val)
+            except (TypeError, ValueError):
+                raise ValueError("temperature must be a number")
+            if not 0.0 <= val <= 2.0:
+                raise ValueError("temperature must be between 0 and 2")
+        elif key == "auto_sync_enabled":
+            if not isinstance(val, bool):
+                raise ValueError("auto_sync_enabled must be a boolean")
+        elif key == "auto_sync_interval_hours":
+            try:
+                val = float(val)
+            except (TypeError, ValueError):
+                raise ValueError("auto_sync_interval_hours must be a number")
+            if not 1.0 <= val <= 168.0:
+                raise ValueError("auto_sync_interval_hours must be between 1 and 168")
+        elif key in INT_KEYS:
+            try:
+                val = int(val)
+            except (TypeError, ValueError):
+                raise ValueError(f"{key} must be an integer")
+            lo, hi = ((64, 32000) if key == "max_tokens" else (5, 600))
+            if not lo <= val <= hi:
+                raise ValueError(f"{key} must be between {lo} and {hi}")
+        out[key] = val
+    return out
+
+
+def save_settings(conn: sqlite3.Connection, patch: dict) -> dict:
+    """Validate, merge over the stored JSON, commit; returns the merged
+    stored row (not the resolved view)."""
+    clean = validate(patch)
+    merged = {**get_settings(conn), **clean}
+    conn.execute(
+        "INSERT INTO app_config (id, settings) VALUES (1,?)"
+        " ON CONFLICT(id) DO UPDATE SET settings=excluded.settings",
+        (json.dumps(merged),))
+    conn.commit()
+    return merged

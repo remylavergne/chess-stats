@@ -1,0 +1,170 @@
+"""chess.com adapter tests — run against REAL captured payloads
+(design/fixtures/, remylavergne, 2026-11-30). Offline; no network."""
+import pathlib
+
+import pytest
+
+from chessstats.core.contracts import GameResult, Rules, TimeClass  # noqa: E402
+from chessstats.sources.chesscom import (  # noqa: E402
+    ChessComAdapter,
+    UnsupportedGame,
+    _clk_to_ms,
+)
+
+FIXTURES = pathlib.Path(__file__).resolve().parents[1] / "design" / "fixtures"
+
+
+@pytest.fixture(scope="module")
+def adapter():
+    return ChessComAdapter()
+
+
+@pytest.fixture(scope="module")
+def june(adapter):
+    return adapter.parse_archive((FIXTURES / "archive_2026_06.json").read_bytes())
+
+
+# ---------------------------------------------------------------- clock units
+
+@pytest.mark.parametrize("raw,ms", [
+    ("0:09:59.8", 599800),
+    ("0:01:59", 119000),
+    ("2:00:00", 7200000),
+    ("0:00:00", 0),
+    ("garbage", None),
+    ("12.3", None),          # bare seconds don't occur; refuse to guess
+])
+def test_clk_to_ms(raw, ms):
+    assert _clk_to_ms(raw) == ms
+
+
+# ------------------------------------------------------- real-payload parsing
+
+def test_archive_all_games_parse(adapter, june):
+    assert len(june) == 58  # exact count from the captured month
+
+
+def test_rapid_game_shape(june):
+    g = next(x for x in june if x.time_control == "600")
+    assert g.rules is Rules.CHESS
+    assert g.time_class is TimeClass.RAPID
+    assert g.start_utc_ms % 1000 == 0          # seconds -> ms, no drift
+    assert g.end_utc_ms > g.start_utc_ms
+    assert g.result is GameResult.WHITE        # 'win' for white in fixture
+    assert g.white.username == "remylavergne"
+    assert g.white.rating == 288
+    assert len(g.moves) == 77                  # matches python-chess plies
+    assert g.moves[0].san == "e4" and g.moves[0].uci == "e2e4"
+    assert g.moves[0].clock.remaining_ms == 599800
+    assert all(m.clock is not None for m in g.moves)
+
+
+def test_daily_game_clocks(june):
+    g = next(x for x in june if x.time_class is TimeClass.DAILY)
+    assert len(g.moves) == 25
+    assert any(m.clock and m.clock.remaining_ms > 3_600_000 for m in g.moves)  # hours left
+
+
+def test_time_class_split(june):
+    counts = {}
+    for g in june:
+        counts[g.time_class] = counts.get(g.time_class, 0) + 1
+    assert counts[TimeClass.RAPID] == 55
+    assert counts[TimeClass.DAILY] == 3
+
+
+def test_rated_flag(june):
+    assert any(g.rated is True and g.rated is not None for g in june)
+    assert any(g.rated is False for g in june)
+
+
+def test_variant_game_no_moves(adapter):
+    # chess960: python-chess cannot replay 960 castling -> adapter returns the
+    # game with NO moves; analysis layer must see it and skip explicitly.
+    games = adapter.parse_archive((FIXTURES / "archive_2025_11.json").read_bytes())
+    g960 = next(g for g in games if g.rules is Rules.CHESS960)
+    assert g960.moves == []
+    assert g960.pgn                          # PGN still archived/normalizable
+
+
+def test_unknown_rules_rejected(adapter):
+    payload = {
+        "games": [{
+            "uuid": "x", "pgn": "", "rules": "crazyhouse",
+            "white": {"username": "a"}, "black": {"username": "b"},
+            "start_time": 0, "end_time": 1,
+        }]
+    }
+    with pytest.raises(UnsupportedGame):
+        adapter.parse_archive(__import__("json").dumps(payload).encode())
+
+
+def test_inventory_ids_are_months(adapter, monkeypatch):
+    class Resp:
+        content = (FIXTURES / "archives_index.json").read_bytes()
+        def json(self):
+            import json
+            return json.loads(self.content)
+        def raise_for_status(self):
+            pass
+
+    class FakeClient:
+        def get(self, url, headers=None):
+            return Resp()
+
+    a = ChessComAdapter(client=FakeClient())
+    inv = a.list_inventory("remylavergne", None)
+    assert len(inv) == 13
+    assert inv[0].source_game_id == "2025/11"
+
+
+def test_every_fixture_month_normalizes(adapter):
+    """Whole corpus regression: 525 games, no exceptions."""
+    total, with_moves = 0, 0
+    zero_move: list = []
+    for f in sorted(FIXTURES.glob("archive_*.json")):
+        games = adapter.parse_archive(f.read_bytes())
+        total += len(games)
+        for g in games:
+            if g.moves:
+                with_moves += 1
+            else:
+                zero_move.append(g)
+    assert total == 525
+    # 3 zero-move games expected: 1 chess960 (unreplayable) + 2 real PGNs
+    # where the opponent resigned seconds in, BEFORE the first move.
+    assert len(zero_move) == 3
+    assert sum(1 for g in zero_move if g.rules is Rules.CHESS960) == 1
+    assert all(g.result is not GameResult.UNKNOWN for g in zero_move)
+    assert with_moves == 522
+
+# ------------------------------------------------------------ redirect fix
+
+def test_uppercase_username_follows_301():
+    """chess.com 301s /pub/player/Mei → /pub/player/mei; the default client
+    must follow, not raise_for_status on the redirect (job 10/11 regression)."""
+    import httpx
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.path.endswith("/Mei/games/archives"):
+            return httpx.Response(
+                301, headers={"location": str(request.url).replace("/Mei/", "/mei/")})
+        return httpx.Response(200, json={"archives": [
+            "https://api.chess.com/pub/player/mei/games/2026/11"]})
+
+    a = ChessComAdapter(client=httpx.Client(
+        transport=httpx.MockTransport(handler), timeout=5.0,
+        follow_redirects=True))
+    inv = a.list_inventory("Mei", None)
+    assert [e.source_game_id for e in inv] == ["2026/11"]
+    assert seen == ["https://api.chess.com/pub/player/Mei/games/archives",
+                    "https://api.chess.com/pub/player/mei/games/archives"]
+
+
+def test_default_client_follows_redirects():
+    """Pins the fix itself: the client the adapter builds on its own must
+    follow chess.com's 301 (jobs 10/11 failed exactly here)."""
+    assert ChessComAdapter()._client.follow_redirects is True

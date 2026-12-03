@@ -1,0 +1,8 @@
+services:
+  chessstats:
+    build: .
+    ports: ["8000:8000"]
+    volumes:
+      - ./var:/app/var          # keep the existing dev DB + settings row
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # for Ollama on the host (Linux)

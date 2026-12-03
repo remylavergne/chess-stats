@@ -1,0 +1,196 @@
+# FEATURES
+
+Catalog of everything the app does today, with the use case each one serves.
+Dates refer to when it shipped (see CHANGELOG.md).
+
+## Reading the data (2026-12-03)
+- **"how to read this" panels** — every data surface (games list, game page:
+  eval chart, accuracy cards, move-quality/phase tables, moments, debrief;
+  dashboard charts and tables; drills; patterns; coach) has a collapsible
+  panel spelling out where each number comes from, what it counts, and the
+  thresholds behind it (label bands, clock buckets, phase piece counts, the
+  SRS ladder…). Open/closed state is remembered per panel. *Use: never guess
+  what a metric means — the definition is one click under it.*
+
+## Accounts — several libraries, one app (2026-12-03)
+- **Login picker** — the login screen lists every library that exists on the
+  server (name + game count); tap one to enter it, or use "add another
+  username…" to start a new one. *Use: open the app in any browser without
+  retyping or risking someone else's data — nothing is overwritten.*
+- **Header switcher** — the current account is a dropdown in the header:
+  jump instantly to another library (games, dashboard, drills, coach all
+  re-scope), or step to the login to add someone new. Each username's games,
+  favorites, visits, drills, debriefs and reports stay fully separate.
+  *Use: family members or second accounts share one server, one DB.*
+  Note: auto-sync follows the single `sync_account` in Settings; a newly
+  added library gets its games with a manual ↻ refresh first.
+
+## Games page — your library
+- **Time-class icon badges** (2026-12-02) — every game badge (list + game
+  header) AND every time-class filter chip leads with a colored icon:
+  🔥 bullet, ⚡ blitz, ⏱ rapid, ⏳ classical, 📅 daily.
+  *Use: sort the room by speed without reading text.*
+- **Game list** — every imported game: result dot + label, opponent + rating
+  as the hero line, opening ECO/name, clock, a big accuracy stat (with lich
+  figure and tinted `??`/`?!` chips below it), 🧠 debrief / ✦ coached-moments
+  chips. *Use: find a game, see at a glance how it went.*
+- **NEW badge + unseen filter** (2026-12-02) — games imported but never opened
+  by you get a green `new`; chips filter all/unseen/opened, the stats strip
+  shows a clickable "N unseen". *Use: after the nightly auto-sync, see exactly
+  what's fresh since your last visit.*
+- **★ favorites** (2026-12-03) — star any game from its list card or the game
+  page header; amber star = faved. A `fav` chip filters the list to starred
+  games and a clickable "N faved" counter sits in the stats strip. Per-account,
+  stored in `game_favorite`; survives refresh and restart. *Use: keep your
+  classic wins and the games your coach keeps mentioning one click away.*
+- **Filtering** — by time class, result, flagged-for-fair-play, analyzed vs
+  pending, debriefed, seen, favorites; search box; pagination; "✕ clear" resets
+  all. All filters survive a page refresh. *Use: "show me my unanalyzed blitz
+  losses" — tomorrow they're still set.*
+- **Sync status strip** (2026-12-02) — under the stats: when the last sync ran
+  (manual or automatic), how many games it added, or a red "sync failed"
+  (hover = the error). *Use: see the nightly pull happened without digging
+  through Settings.*
+- **"lich" badge + avg lich** (2026-12-02) — lichess-scale accuracy per game
+  and on average. *Use: numbers comparable with lichess' own study page.*
+- **Shared UI language** (2026-12-03) — one look on every screen: segmented
+  pill pickers for all filter groups (speed, window, class), tinted soft chips
+  for statuses/errors, rounded cards with hover lift everywhere (game cards,
+  turning points, pattern samples). *Use: filters feel the same wherever you
+  are.*
+
+## Game viewer — deep review of one game
+- **Move-by-move analysis** — every ply labeled (brilliant → blunder) with
+  win-chance bar, engine best-move arrows, clock per move. *Use: replay the
+  game and see where and why it was decided.*
+- **Move-quality summary** (2026-12-03) — per-class rows with badge icons,
+  a White-vs-Black split bar, and counts you click to mark that side's
+  first move of the class on the eval chart. *Use: see who out-played whom
+  per class, then jump straight to where it started.*
+- **Problem badges** — "problem" letters pinned on the board squares where
+  your errors happened, jumping between moments.
+- **AI debrief + coached moments** — per-game narrative and per-moment
+  explanations from the local LLM. Clicking a moment dot on the eval chart
+  scrolls to that moment's card and flashes it pale green so you see
+  exactly which explanation was targeted. *Use: prose "what was the idea
+  here".*
+- **Drill in Lichess** (2026-12-02) — every moment card exports the position
+  + engine line as a lichess puzzle import (cc2l handoff). The puzzle is
+  always oriented with **your pieces at the bottom**: play the moment as
+  Black and it's color-swapped (same position mirrored), so no manual board
+  flip on lichess.
+- **Both accuracy scales** (2026-12-02) — chess.com-style and lichess-style
+  for each side on the same game. *Use: settle the "why does lichess say 91"
+  question with one glance.*
+- **Opponent profile links** — jump to chess.com/lichess profile.
+
+## Dashboard — the numbers
+- **Overview stats** — games, score, accuracy (both scales), errors/game.
+- **This week vs last** (2026-12-02) — colored deltas for accuracy, lichess
+  accuracy, errors/game, one-ply misses/game, score, games, with the exact
+  windows compared.
+  *Use: "am I actually improving?" without squinting at trend lines.*
+- **Error cascades — my errors cluster** (2026-12-02) — % of your errors followed
+  by another of your errors within your next 2 moves, vs the same rate after a
+  clean move (45 % vs 22 % → ×2). Descriptive: partly tilt, partly the position
+  getting sharper — either way, the move after an error is where to slow down.
+- **Rating leakage** (2026-12-02) — score vs standard Elo expectation per
+  opponent band (rating *gap*, so a rating climb doesn't smear history).
+  *Use: see whether points leak to games you should convert.*
+- **Rating** — posted rating vs the app's own Elo model ("real elo" trend).
+- **Skill profile + monthly skill trend** — per-axis (openings, tactics-ish
+  error types…) radar/axes and month-over-month movement.
+- **Accuracy over time** + **move-quality distribution** + **error rate under
+  clock pressure** + **big errors by game phase** + **avg win-chance loss
+  across the game**. *Use: diagnose WHEN errors happen (time trouble,
+  endgame…).*
+- **Turning points** — your costliest single moves across games.
+- **Repertoire** — as played: white/black openings, counts, both accuracies.
+- **Opening coach** (2026-12-02) — for lines you've played ≥5 times: % of
+  games you err in, the move you *repeat* getting wrong, the engine's
+  instead-move, avg cost. *Use: fix the one recurring mistake per opening.*
+- **Opening book — what I actually play** (2026-12-02) — your first 8 moves
+  rebuilt per line from your own games (modal move per position), lines with
+  a fix first, then worst compliance. Where a position you reached at least
+  twice — counted across ALL your openings, transpositions share one cell —
+  is played the same way in over half those games and that move is a
+  blunder/mistake, the entry flips to the engine's move (amber
+  `played→instead`). *Use: memorize the moves you already own — and repair
+  the holes before studying new lines.*
+- **Time-class filter** (bullet/blitz/rapid/all) across the page, plus
+  months-window and elo-class selectors — all persist across refreshes, with
+  a "✕ reset view" button back to defaults. (2026-12-02)
+
+## Drills — spaced repetition on YOUR mistakes (2026-12-02)
+- **Deck** — your own blunders/mistakes whose engine-best move is known
+  (2500+ positions): the exact position from the game, you play the best
+  move, Stockfish grades the attempt, and a Leitner schedule returns each
+  position after 10 min → 1 d → 3 d → 7 d → 14 d → 30 d (mastered); misses
+  restart at 10 min. Queue shows due / never-drilled / upcoming — and
+  **one-ply misses first** (2026-12-02): spots where the engine's move was a
+  one-ply sight you simply didn't see (57 % of the deck, amber "one-ply
+  miss" badge + header counter) go to the front of the never-drilled tier —
+  highest-ROI reps. *Use: fix blindness before depth.*
+- **Session UX** — skip; after a verdict: redo (free practice replay that
+  doesn't touch the schedule) or next, offered as buttons at the *centre of
+  the board* so you don't have to move the mouse after the drag. The same
+  buttons also sit in the card header. The squares of the opponent's move
+  that set up the position are tinted **red** while you decide (yours go
+  yellow after the drag) — the last move is what the answer has to
+  respond to. A wrong move does NOT reveal the
+  answer — no arrow, no SAN — so redo is a real recall attempt; "show
+  answer" reveals the green arrow + engine SAN when you give up. A hit
+  shows the arrow right away.
+- **Sounds** (2026-12-02) — ordinary piece drops are silent (user request);
+  a move that ends the position still gets the soft game-end song. When the
+  grade lands, a chime: rising triad = you found it, one falling tone =
+  miss. "🔊 sounds on/off" button at the page bottom, remembered across
+  visits. After a hit the "next drill" button turns solid green and
+  grows — hard to miss. *Use: instant feedback while drilling.*
+- **"you play white/black" chip** (2026-12-02) — the card header names your
+  colour, and on the board only your own pieces can be lifted (opponent
+  pieces never respond to drags). *Use: no more clicking around to find
+  your side.*
+- **🔥 Streak + 14-day chart** — consecutive days with ≥1 graded drill (today
+  stays open until you drill, so it never guilt-trips mid-day), "N today
+  (M hits)", best streak. *Use: one visible habit to keep alive.*
+- **Due badge on the nav tab** (2026-12-02) — the drills tab shows a green
+  count of positions scheduled right now (60 s poll, clears when you enter
+  the tab). *Use: know when a session is waiting without opening it.*
+
+## Patterns — timeless weaknesses
+- **Habit clusters** — k-means over your error positions: recurring
+  situation types (pawn structure / piece config) ranked by error rate vs
+  your baseline, with example boards.
+- **Pattern report** — LLM narrative of your timeless problem themes,
+  regenerate on demand. *Use: "what kind of position always hurts me".*
+
+## Coach — the time axis
+- **Periodic report** (7/30/90 days; chosen window persists across refreshes)
+  — results, rating, accuracy, worst moves in the window, narrated by the LLM
+  from the stored stats snapshot. *Use: monthly review, what changed lately
+  (Patterns covers the timeless).*
+
+## Settings
+- **LLM config** — model, endpoint, embedding URL, test button.
+- **Database location** (2026-12-03) — shows the live SQLite path + size; move
+  the whole library to a new path (verified copy, instant switch, startup
+  follows via a `.location` redirect) or start an empty database there. The
+  old file is kept as a backup; blocked mid-job. *Use: move data to another
+  disk without touching the command line.*
+- **Automatic sync** (2026-12-02) — on/off, interval hours, account: while
+  the server runs, new chess.com games get imported, analyzed, and labeled in
+  the background. *Use: wake up to a fresh library; NEW badges show additions.*
+
+## Background pipeline (no UI, feeds everything)
+- **Sync + import** — chess.com archive fetch, PGN import, dedup; `/refresh`
+  button; every fetch job records its new-game count (feeds the games-page
+  strip). Uppercase-username 301s are followed (fixed 2026-12-02).
+- **Stockfish analysis** — depth-16 multipv-3 eval runs, keyed by engine
+  version (SF19 locally, 17.1 in the parked image); brilliant-move detection
+  via deeper multipv pass.
+- **Labeling** — chess.com-style accuracy bands per move (`chesscom_like_v2`
+  policy); **lichess accuracy** (lila formula, exact) in parallel.
+- **Fair-play flag** — marks games with source fair-play signals.
+- **Same-origin serving** — the API can serve the built SPA itself
+  (`web/dist` + `/api` rewrite); dev flow uses vite on :5173.

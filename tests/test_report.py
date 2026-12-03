@@ -1,0 +1,112 @@
+"""Coach report: payload assembly is pure SQL; the LLM call is stubbed.
+One live test against the configured local model (skipped if the server is
+down) proves the OpenAI-compat client works end to end."""
+import json
+import urllib.request
+
+import pytest
+
+from chessstats import llm_config, report
+from chessstats.db import open_db
+
+from test_api import USERNAME, StubAdapter, FAST_STANDARD, FAST_BRILLIANT, _wait_job
+
+
+def _llm_up() -> bool:
+    try:
+        with urllib.request.urlopen(llm_config.env_defaults()["llm_url"] + "/models", timeout=2):
+            return True
+    except Exception:
+        return False
+
+
+needs_llm = pytest.mark.skipif(not _llm_up(), reason="llm server not reachable")
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    db = tmp_path_factory.mktemp("report") / "rep.db"
+    from chessstats.api import create_app
+    app = create_app(db, adapter_factory=StubAdapter,
+                     standard_params=FAST_STANDARD,
+                     brilliant_params=FAST_BRILLIANT,
+                     fit_habits=False)
+    c = TestClient(app)
+    r = c.post("/refresh", json={"username": USERNAME, "analyze": True})
+    job = _wait_job(c, r.json()["job_id"])
+    assert job["status"] == "complete", job["error"]
+    return c, db
+
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+
+def test_build_payload_shapes(client):
+    _, db = client
+    conn = open_db(db)
+    p = report.build_payload(conn, USERNAME, "chesscom_like_v2", days=36500)
+    assert p["window"] and p["window"]["games"] > 0
+    assert sum(p["window"]["wdl"].values()) == p["window"]["games"]
+    assert 0 <= p["window"]["accuracy"] <= 100
+    assert p["all_time"]["games"] == p["window"]["games"]
+    # worst patterns sorted worst-first; big_rate descending
+    rates = [w["big_rate"] for w in p["worst_patterns"]]
+    assert rates == sorted(rates, reverse=True)
+    for w in p["worst_patterns"]:
+        if w["example"]:
+            assert len(w["example"]["fen"].split("/")) == 8
+    # window evidence: worst self blunders/mistakes with engine alternative
+    assert p["window_blunders"]
+    for b in p["window_blunders"]:
+        assert b["label"] in ("blunder", "mistake")
+        assert 0 <= b["wc_loss_pct"] <= 100
+    conn.close()
+
+
+def test_generate_stores_and_serves(client, monkeypatch):
+    c, _ = client
+    monkeypatch.setattr(report, "chat", lambda msgs, **kw:
+                        "Tactics cost games.\n## Form\nyou played 3 games. FAKE-NUMBER")
+    r = c.post("/report", json={"account": USERNAME, "days": 36500})
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    assert rep["title"] == "Tactics cost games."
+    assert rep["report_md"].startswith("## Form")
+    # stats_payload is audit-grade: stored with the prose
+    got = c.get("/report/latest").json()
+    assert got["id"] == rep["id"] and got["report_md"] == rep["report_md"]
+    assert got["title"] == "Tactics cost games."
+    payload = json.loads(
+        _row(client[1], "SELECT stats_payload FROM coach_report WHERE id=?", rep["id"]))
+    assert payload["window"]["games"] > 0
+    # D-19: the model only saw stats, and its output is kept verbatim
+    assert "FAKE-NUMBER" in got["report_md"]
+
+
+def _row(db, q, *args):
+    conn = open_db(db)
+    try:
+        return conn.execute(q, args).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_report_no_games_404(client, monkeypatch):
+    c, _ = client
+    monkeypatch.setattr(report, "chat", lambda msgs, **kw: "x")
+    assert c.post("/report", json={"account": "nobody"}).status_code == 404
+    # LLM unreachable -> 502, never a crashed job
+    def boom(*a, **k):
+        raise OSError("connection refused")
+    monkeypatch.setattr(report, "chat", boom)
+    r = c.post("/report", json={"account": USERNAME, "days": 36500})
+    assert r.status_code == 502
+
+
+@needs_llm
+def test_live_report(client):
+    c, _ = client
+    r = c.post("/report", json={"account": USERNAME, "days": 36500})
+    assert r.status_code == 200, r.text
+    md = r.json()["report_md"]
+    assert len(md) > 200 and "#" in md

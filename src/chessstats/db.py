@@ -1,0 +1,201 @@
+"""Database bootstrap: apply schema, pragmas, schema_version check."""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import chess
+
+SCHEMA_PATH = Path(__file__).resolve().parents[2] / "design" / "schema.sql"
+
+PRAGMAS = (
+    "PRAGMA journal_mode = WAL;",
+    "PRAGMA foreign_keys = ON;",
+    "PRAGMA synchronous = NORMAL;",
+)
+
+
+def open_db(path: str | Path, *, create: bool = True,
+            check_same_thread: bool = True) -> sqlite3.Connection:
+    """Open (and migrate if empty) the SQLite database. Follows any
+    .location redirect first, so scripts and workers pointed at a location
+    the library has left still reach the live file (see relocation in
+    /settings/db)."""
+    path = resolve_db_location(path)
+    conn = sqlite3.connect(str(path), check_same_thread=check_same_thread)
+    conn.row_factory = sqlite3.Row
+    for p in PRAGMAS:
+        conn.execute(p)
+    current = conn.execute(
+        "SELECT MAX(version) FROM schema_version"
+    ).fetchone()[0] if _has_schema(conn) else None
+    if current is None:
+        if not create:
+            raise RuntimeError(f"no schema in {path}")
+        conn.executescript(SCHEMA_PATH.read_text())
+    elif current != 1:
+        raise RuntimeError(f"unsupported schema_version {current}")
+    _ensure_columns(conn)
+    _ensure_tables(conn)
+    return conn
+
+
+def location_file(path: str | Path) -> Path:
+    """Sidecar that records where a database lives when it has been moved
+    (the app keeps a redirect at every location it has occupied, so the
+    startup --db default keeps finding the current file)."""
+    return Path(str(path) + ".location")
+
+
+def resolve_db_location(start: str | Path) -> Path:
+    """Follow .location redirects from the startup path to the database the
+    server should actually open."""
+    p = Path(start)
+    seen = set()
+    for _ in range(16):
+        rp = p.resolve()
+        if rp in seen:
+            raise RuntimeError(f"database location cycle at {rp}")
+        seen.add(rp)
+        loc = location_file(p)
+        if loc.is_file():
+            nxt = loc.read_text().strip()
+            if nxt and Path(nxt) != p:
+                p = Path(nxt)
+                continue
+        return rp
+    raise RuntimeError(f"database location redirect chain too long from {start}")
+
+
+ADDITIVE_V1 = {  # column -> table; safe in-place additions under schema v1
+    "game": ["start_fen TEXT"],
+    "coach_report": ["title TEXT"],
+    # vectors are keyed by (model, describe() version): a richer descriptor is a
+    # different text, so old rows are stale and re-embed. Default 0 = pre-version
+    "position_embedding": ["dver INTEGER NOT NULL DEFAULT 0"],
+}
+
+# tables added to v1 after first release: dev DBs keep their data, fresh
+# DBs get them from schema.sql and this is a no-op
+ADDITIVE_TABLES_V1 = {
+    "game_coach": """
+CREATE TABLE IF NOT EXISTS game_coach (
+    game_id       INTEGER PRIMARY KEY REFERENCES game(id),
+    model         TEXT NOT NULL,
+    title         TEXT,
+    body_md       TEXT NOT NULL,
+    stats_payload TEXT NOT NULL,
+    updated_utc   INTEGER NOT NULL
+);""",
+    "moment_coach": """
+CREATE TABLE IF NOT EXISTS moment_coach (
+    game_id       INTEGER NOT NULL REFERENCES game(id),
+    ply           INTEGER NOT NULL,
+    model         TEXT NOT NULL,
+    title         TEXT,
+    body_md       TEXT NOT NULL,
+    stats_payload TEXT NOT NULL,
+    updated_utc   INTEGER NOT NULL,
+    PRIMARY KEY (game_id, ply)
+);""",
+    "coach_request": """
+CREATE TABLE IF NOT EXISTS coach_request (
+    game_id       INTEGER PRIMARY KEY REFERENCES game(id),
+    status        TEXT NOT NULL CHECK (status IN ('queued','running','done','failed')),
+    error         TEXT,
+    requested_utc INTEGER NOT NULL,
+    updated_utc   INTEGER NOT NULL
+);""",
+    "habit_coach": """
+CREATE TABLE IF NOT EXISTS habit_coach (
+    player_id     INTEGER PRIMARY KEY REFERENCES player(id),
+    model         TEXT NOT NULL,
+    title         TEXT,
+    body_md       TEXT NOT NULL,
+    stats_payload TEXT NOT NULL,
+    fit_utc       INTEGER NOT NULL,
+    updated_utc   INTEGER NOT NULL
+);""",
+    "game_lichess_accuracy": """
+CREATE TABLE IF NOT EXISTS game_lichess_accuracy (
+    game_id      INTEGER PRIMARY KEY REFERENCES game(id),
+    eval_run_id  INTEGER NOT NULL REFERENCES eval_run(id),
+    white        REAL,
+    black        REAL,
+    computed_utc INTEGER NOT NULL
+);""",
+    "app_config": """
+CREATE TABLE IF NOT EXISTS app_config (
+    id       INTEGER PRIMARY KEY CHECK (id = 1),
+    settings TEXT NOT NULL
+);""",
+    "drill_state": """
+CREATE TABLE IF NOT EXISTS drill_state (
+    move_id      INTEGER PRIMARY KEY REFERENCES move(id),
+    due_utc      INTEGER NOT NULL,
+    lapses       INTEGER NOT NULL DEFAULT 0,
+    successes    INTEGER NOT NULL DEFAULT 0,
+    interval_min INTEGER NOT NULL DEFAULT 0,
+    last_utc     INTEGER,
+    last_result  TEXT
+);""",
+    "drill_day": """
+CREATE TABLE IF NOT EXISTS drill_day (
+    day   TEXT NOT NULL PRIMARY KEY,          -- local YYYY-MM-DD
+    drills INTEGER NOT NULL DEFAULT 0,        -- graded attempts (practice excluded)
+    hits   INTEGER NOT NULL DEFAULT 0
+);""",
+    "game_visit": """
+CREATE TABLE IF NOT EXISTS game_visit (
+    game_id    INTEGER NOT NULL REFERENCES game(id),
+    player_id  INTEGER NOT NULL REFERENCES player(id),
+    opened_utc INTEGER NOT NULL,
+    PRIMARY KEY (game_id, player_id)
+);""",
+    "game_favorite": """
+CREATE TABLE IF NOT EXISTS game_favorite (
+    game_id       INTEGER NOT NULL REFERENCES game(id),
+    player_id     INTEGER NOT NULL REFERENCES player(id),
+    favorited_utc INTEGER NOT NULL,
+    PRIMARY KEY (game_id, player_id)
+);""",
+}
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """Backfill columns added to v1 after first release (dev DBs keep their
+    data; fresh DBs get them from schema.sql and this is a no-op)."""
+    for table, cols in ADDITIVE_V1.items():
+        have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if not have:
+            continue
+        added = False
+        for col in cols:
+            if col.split()[0] not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
+                added = True
+        if added and table == "game":
+            conn.execute(
+                """UPDATE game SET start_fen = (
+                       SELECT p.fen FROM move m JOIN position p
+                         ON p.id = m.played_position_id
+                       WHERE m.game_id = game.id AND m.ply = 0)
+                   WHERE start_fen IS NULL""")
+            conn.execute(
+                "UPDATE game SET start_fen = NULL WHERE start_fen = ?",
+                (chess.STARTING_FEN,))
+        conn.commit()
+
+
+def _ensure_tables(conn: sqlite3.Connection) -> None:
+    """Create tables added to v1 after first release (idempotent)."""
+    for ddl in ADDITIVE_TABLES_V1.values():
+        conn.executescript(ddl)
+    conn.commit()
+
+
+def _has_schema(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_version'"
+    ).fetchone()
+    return row is not None

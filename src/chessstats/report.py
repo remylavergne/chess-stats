@@ -1,0 +1,204 @@
+"""Phase 4 (D-14): LLM coach report over the deterministic aggregates.
+
+Boundary (D-19): the LLM never judges individual moves and never sees raw
+engine data — it gets the SAME numbers the dashboard shows (SQL aggregates +
+cluster stats) and narrates them. Every claim it may make is backed by the
+stats_payload, which is stored next to the prose for audit.
+
+Chat transport: OpenAI-completions compatible server (local llama.cpp/strata
+instance) or Ollama-native /api/chat. Endpoint, model, key, temperature,
+max_tokens and timeout come from llm_config: stored Settings row > env
+(CHESSSTATS_LLM_URL / CHESSSTATS_LLM_MODEL) > defaults — resolved per call,
+so a Settings change takes effect without restarting the server.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import urllib.request
+
+from . import llm_config
+
+SYSTEM = """You are a chess coach writing a period report for the player who \
+owns this local database. You ONLY get deterministic statistics from an engine \
+analysis pipeline covering one time window (plus the previous window for \
+comparison); you must not invent games, moves, or numbers.
+
+Output format (exact):
+- First line: a verdict title, <= 8 words, no markdown (e.g. "Tactics cost you \
+points you were winning").
+- Then markdown sections, in order: "## Form" (results, rating, accuracy vs \
+the previous window), "## What to fix" (ordered by the data, max 3, each cited \
+with a game id + SAN + the engine alternative when given), "## What is working", \
+"## Training focus for this period" (max 2 concrete items).
+- 300-450 words. Second person. Win-chance numbers are percentages. No praise \
+padding; no generic advice the stats do not support. Reference games by id and \
+moves by SAN when citing examples."""
+
+
+def chat(messages: list[dict], conn: sqlite3.Connection | None = None,
+         url: str | None = None, model: str | None = None,
+         temperature: float | None = None, timeout: int | None = None,
+         max_tokens: int | None = None) -> str:
+    """One completion. Unspecified knobs come from llm_config: the stored
+    Settings row when `conn` is given (the production path — changes apply
+    immediately), otherwise env + defaults. Explicit kwargs override both."""
+    cfg = llm_config.resolve(conn)
+    url = cfg["llm_url"] if url is None else url
+    model = cfg["llm_model"] if model is None else model
+    temperature = cfg["temperature"] if temperature is None else temperature
+    timeout = cfg["timeout"] if timeout is None else timeout
+    max_tokens = cfg["max_tokens"] if max_tokens is None else max_tokens
+    base = url.rstrip("/")
+    headers = {"content-type": "application/json"}
+    if cfg.get("api_format") == "ollama":
+        # Ollama-native: {base}/api/chat. Tolerate a base that was entered
+        # with a trailing /v1 (the OpenAI-shim spelling).
+        if base.endswith("/v1"):
+            base = base[:-3].rstrip("/")
+        body = {"model": model, "messages": messages, "stream": False,
+                "options": {"temperature": temperature,
+                            "num_predict": max_tokens}}
+        path = "/api/chat"
+    else:
+        body = {"model": model, "messages": messages,
+                "temperature": temperature, "max_tokens": max_tokens}
+        path = "/chat/completions"
+    if cfg.get("api_key"):
+        headers["Authorization"] = f"Bearer {cfg['api_key']}"
+    req = urllib.request.Request(f"{base}{path}",
+                                 data=json.dumps(body).encode(), headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.load(resp)
+    return data["choices"][0]["message"]["content"] if path == "/chat/completions" \
+        else data["message"]["content"]
+
+
+def _window_stats(conn, account: str, policy: str, since_ms: int, until_ms: int):
+    from . import stats
+    trend = stats.accuracy_trend(conn, account, policy=policy, months=0)
+    in_w = [t for t in trend if since_ms <= t["start_utc"] < until_ms]
+    if not in_w:
+        return None
+    acc = sum(t["accuracy"] * t["plies"] for t in in_w) / sum(t["plies"] for t in in_w)
+    big = sum(t["blunders"] + t["mistakes"] for t in in_w)
+    wdl = {"win": 0, "draw": 0, "loss": 0}
+    for t in in_w:
+        wdl[t["result"]] += 1
+    games = {}  # dedup by game
+    for t in in_w:
+        games[t["game_id"]] = t
+    # latest game's rating, matching overview semantics; max() across mixed
+    # time classes invents rating "jumps"
+    latest = max(in_w, key=lambda t: t["start_utc"])
+    return {"games": len(games), "wdl": wdl, "accuracy": round(acc, 1),
+            "big_errors_per_game": round(big / len(games), 2),
+            "rating": latest["rating"]}
+
+
+def _window_blunders(conn, account: str, policy: str, since_ms: int,
+                     until_ms: int, limit: int = 6) -> list[dict]:
+    """The window's worst self-moves with the engine alternative — the
+    concrete evidence the report must cite (same facts as the moment cards)."""
+    from .stats import _self_player, _policy
+    me, pol = _self_player(conn, account), _policy(conn, policy)
+    out = []
+    for r in conn.execute(
+            """SELECT g.id AS game, m.ply, m.san, ml.label, ml.wc_loss,
+                      ml.reason
+               FROM move m
+               JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+               JOIN game g ON g.id=m.game_id
+               JOIN game_player gp ON gp.game_id=g.id AND gp.color=
+                    CASE WHEN m.ply%2=0 THEN 'white' ELSE 'black' END
+               WHERE gp.player_id=? AND g.start_utc>=? AND g.start_utc<?
+                 AND ml.label IN ('blunder','mistake')
+               ORDER BY ml.wc_loss DESC LIMIT ?""", (pol, me, since_ms, until_ms, limit)):
+        reason = {}
+        try:
+            reason = json.loads(r["reason"] or "{}")
+        except (TypeError, ValueError):
+            pass
+        out.append({"game": r["game"], "ply": r["ply"], "san": r["san"],
+                    "label": r["label"],
+                    "wc_loss_pct": round((r["wc_loss"] or 0) * 100, 1),
+                    "engine_best_san": reason.get("engine_best_san")})
+    return out
+
+
+def build_payload(conn: sqlite3.Connection, account: str, policy: str,
+                  days: int = 30) -> dict:
+    from . import habit, stats
+    now_ms = int(time.time() * 1000)
+    since_ms = now_ms - days * 86400_000
+    prior_ms = since_ms - days * 86400_000
+
+    payload: dict = {"account": account, "window_days": days,
+                     "generated_utc": now_ms}
+    cur_w = _window_stats(conn, account, policy, since_ms, now_ms)
+    payload["window"] = cur_w
+    payload["prev_window"] = (_window_stats(conn, account, policy, prior_ms, since_ms)
+                              if cur_w else None)
+    payload["all_time"] = stats.overview(conn, account, policy=policy)
+    # clusters worst-first with one sample each (the "what to fix" evidence)
+    hs = habit.habits(conn, account, policy, big_only=True)
+    payload["worst_patterns"] = [
+        {k: h[k] for k in ("tagline", "positions", "moves", "big", "big_rate")}
+        | {"example": h["samples"][0] if h["samples"] else None}
+        for h in hs[:4]]
+    payload["best_patterns"] = [
+        {k: h[k] for k in ("tagline", "positions", "moves", "big", "big_rate")}
+        for h in hs[-2:]]
+    rep = stats.repertoire(conn, account, policy=policy, limit=40)
+    played = [r for r in rep if r["games"] >= 3]
+    payload["openings_worst"] = [
+        {k: r[k] for k in ("eco", "name", "games", "score_pct",
+                           "errors_per_game", "accuracy")}
+        for r in sorted(played, key=lambda r: -r["errors_per_game"])[:5]]
+    payload["openings_best"] = [
+        {k: r[k] for k in ("eco", "name", "games", "score_pct",
+                           "errors_per_game", "accuracy")}
+        for r in sorted(played, key=lambda r: r["errors_per_game"])[:3]]
+    ep = stats.error_profile(conn, account, policy=policy)
+    payload["by_phase"] = ep["by_phase"]
+    payload["by_clock"] = ep["by_clock"]
+    payload["window_blunders"] = _window_blunders(conn, account, policy,
+                                                  since_ms, now_ms)
+    return payload
+
+
+def generate_report(conn: sqlite3.Connection, account: str, policy: str,
+                    days: int = 30) -> dict:
+    payload = build_payload(conn, account, policy, days=days)
+    if not payload["window"]:
+        raise LookupError(f"no games for {account} in the last {days} days")
+    user = json.dumps(payload, ensure_ascii=False)
+    # generous: the reasoning model spends tokens on chain-of-thought;
+    # 2600 truncated the report mid-sentence
+    md = chat([{"role": "system", "content": SYSTEM},
+               {"role": "user", "content": user}], conn=conn,
+              max_tokens=3400).strip()
+    model = llm_config.resolve(conn)["llm_model"]
+    if not md:
+        raise RuntimeError("empty report from model")
+    # first line is the verdict title (coach.py convention); tolerate models
+    # that ignore the two-part shape
+    head, _, rest = md.partition("\n")
+    title, body = (head.strip() or None), (rest.strip() or md)
+    now_ms = int(time.time() * 1000)
+    cur = conn.execute(
+        "INSERT INTO coach_report (period_start_utc, period_end_utc, model,"
+        " title, stats_payload, report_md, created_utc) VALUES (?,?,?,?,?,?,?)",
+        (payload["generated_utc"] - days * 86400_000, payload["generated_utc"],
+         model, title, json.dumps(payload), body, now_ms))
+    conn.commit()
+    return {"id": cur.lastrowid, "model": model, "created_utc": now_ms,
+            "title": title, "report_md": body}
+
+
+def latest_report(conn: sqlite3.Connection) -> dict | None:
+    r = conn.execute(
+        "SELECT id, period_start_utc, period_end_utc, model, title, report_md,"
+        " created_utc FROM coach_report ORDER BY id DESC LIMIT 1").fetchone()
+    return dict(r) if r else None

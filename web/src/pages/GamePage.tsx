@@ -1,0 +1,272 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  api, clockText, type Analysis, type GameDebrief, type MomentEntry,
+} from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { TimeClassBadge } from "@/components/TimeClassBadge";
+import { StarIcon } from "@/components/StarToggle";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Md } from "@/components/markdown";
+import { EvalChart } from "@/components/viewer/EvalChart";
+import { MomentCard } from "@/components/viewer/MomentCard";
+import { StatsCard } from "@/components/viewer/StatsCard";
+import { Def, How } from "@/components/How";
+import { resultGlyph } from "@/components/viewer/bits";
+import { FairPlayDot } from "@/components/viewer/FairPlayDot";
+import { gamePgn } from "@/lib/pgn";
+
+/** Public player page for the scraped source (pgn imports have none). */
+function profileUrl(source: string, name: string): string | null {
+  if (source === "chesscom") return `https://www.chess.com/member/${encodeURIComponent(name)}`;
+  if (source === "lichess") return `https://lichess.org/@/${encodeURIComponent(name)}`;
+  return null;
+}
+
+/** chess.com-style header card for one side */
+function PlayerCard({ a, color, linked }: {
+  a: Analysis; color: "white" | "black"; linked?: boolean;
+}) {
+  const p = a.players[color];
+  const glyph = resultGlyph(a.result, color);
+  const clock = (() => {
+    for (let i = a.moves.length - 1; i >= 0; i--) {
+      if (a.moves[i].ply % 2 === (color === "white" ? 0 : 1) && a.moves[i].clock_ms != null)
+        return a.moves[i].clock_ms;
+    }
+    return null;
+  })();
+  return (
+    <div className="flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2">
+      <span className={`inline-block size-4 rounded-sm ring-1 ring-black/20 ${color === "white" ? "bg-white" : "bg-zinc-900"}`} />
+      <div className="min-w-0">
+        <div className="truncate text-sm font-semibold">
+          {p?.name && linked && profileUrl(a.source, p.name) ? (
+            <a href={profileUrl(a.source, p.name)!} target="_blank" rel="noopener noreferrer"
+               title="open online profile"
+               className="hover:underline decoration-dotted underline-offset-2">
+              {p.name} ↗
+            </a>
+          ) : (p?.name ?? color)}
+          {a.fair_play?.side === color && (
+            <span className="ml-1.5 align-middle"><FairPlayDot fp={a.fair_play} /></span>
+          )}
+        </div>
+        <div className="text-xs text-muted-foreground tabular-nums">
+          {p?.rating ?? "—"}{clock != null && <> · {clockText(clock)} left</>}
+        </div>
+      </div>
+      <span className="ml-auto text-lg" aria-hidden>{glyph}</span>
+    </div>
+  );
+}
+
+export function GamePage({ gameId, user, onBack }: { gameId: number; user: string; onBack: () => void }) {
+  const [a, setA] = useState<Analysis | null>(null);
+  const [debrief, setDebrief] = useState<GameDebrief | null>(null);
+  const [moments, setMoments] = useState<Record<number, MomentEntry>>({});
+  const [status, setStatus] = useState<Analysis["moment_status"]>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [activePly, setActivePly] = useState<number | null>(null);
+  const poll = useRef<number | null>(null);
+
+  useEffect(() => {
+    setA(null); setErr(null); setActivePly(null);
+    api.analysis(gameId, user).then((data) => {
+      setA(data);
+      setDebrief(data.debrief);
+      setMoments(data.moment_coach);
+      setStatus(data.moment_status);
+    }).catch((e) => setErr(String(e)));
+  }, [gameId, user]);
+
+  // poll while a moment job (manual or the auto-coach worker) is running;
+  // each tick also picks up the debrief the worker writes first
+  useEffect(() => {
+    if (status !== "queued" && status !== "running") return;
+    poll.current = window.setInterval(async () => {
+      try {
+        const r = await api.moments(gameId);
+        setMoments(r.moments);
+        setStatus(r.status);
+        // the auto-coach worker writes the debrief before the moments: pick
+        // it up as soon as it lands instead of waiting for a page reload
+        const cd = await api.coachCached(gameId);
+        if (cd) setDebrief((d) => d ?? cd);
+      } catch { /* transient */ }
+    }, 2000);
+    return () => { if (poll.current) window.clearInterval(poll.current); };
+  }, [status, gameId, a]);
+
+  const moveByPly = useMemo(
+    () => new Map((a?.moves ?? []).map((m) => [m.ply, m])), [a]);
+
+  function openInLichess() {
+    if (!a) return;
+    // same fragment handoff the chess-to-lichess extension listens for: the
+    // receiving script fills lichess's import form and ticks computer analysis
+    window.open(`https://lichess.org/paste#cc2l=${encodeURIComponent(gamePgn(a))}`,
+      "_blank", "noopener");
+  }
+
+  async function generateMoments() {
+    try {
+      const r = await api.momentsGenerate(gameId);
+      setStatus((r.status as Analysis["moment_status"]) ?? "queued");
+    } catch (e) { setErr(String(e)); }
+  }
+
+  function focusMoment(ply: number) {
+    setActivePly(ply);
+    const el = document.getElementById(`moment-${ply}`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    // flash the card pale green so it's obvious which explanation the dot
+    // targeted; removing + reflowing + re-adding restarts the animation
+    // even when the same dot is clicked twice
+    if (el) {
+      el.classList.remove("moment-flash");
+      void el.offsetWidth;
+      el.classList.add("moment-flash");
+    }
+  }
+
+  // jump to a move chosen from the move-quality table: mark it on the chart
+  // (the chart sits right above the table, so no scroll needed) and flash
+  // the marker by bumping its radius via activePly
+  function jumpToMove(ply: number) {
+    setActivePly(ply);
+  }
+
+  if (err) return <div className="p-8 text-destructive">{err} <Button onClick={onBack}>back</Button></div>;
+  if (!a) return <div className="p-8 text-muted-foreground">loading game…</div>;
+
+  const sortedMoments = [...a.moments].sort((x, y) => x.ply - y.ply);
+  const running = status === "queued" || status === "running";
+
+  return (
+    <div className="mx-auto max-w-4xl p-4 flex flex-col gap-4">
+      {/* header */}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" variant="ghost" onClick={onBack}>← games</Button>
+        <h1 className="text-lg font-semibold">Game #{a.game_id}</h1>
+        <TimeClassBadge timeClass={a.time_class} timeControl={a.time_control} />
+        {a.opening && <Badge variant="secondary">{a.opening.eco} · {a.opening.name}</Badge>}
+        {a.termination && <span className="text-xs text-muted-foreground">{a.termination}</span>}
+        <Button size="sm" variant="ghost" className="ml-auto"
+                title={a.favorited ? "unfavorite" : "favorite"}
+                aria-pressed={a.favorited}
+                onClick={async () => {
+                  setA((prev) => prev && { ...prev, favorited: !prev.favorited });
+                  try {
+                    a.favorited ? await api.unfavorite(gameId, user) : await api.favorite(gameId, user);
+                  } catch {
+                    setA((prev) => prev && { ...prev, favorited: !prev.favorited });
+                  }
+                }}>
+          <StarIcon on={!!a.favorited} size={16} />
+        </Button>
+        <Button size="sm" variant="outline" onClick={openInLichess}
+                title="opens lichess.org/paste with this game (auto-import + analysis via the chess-to-lichess extension)">
+          Open in Lichess ↗
+        </Button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <PlayerCard a={a} color={a.owner_color === "black" ? "black" : "white"} />
+        <PlayerCard a={a} color={a.owner_color === "black" ? "white" : "black"} linked />
+      </div>
+
+      {/* the eval chart */}
+      {a.moves.length > 0 ? (
+        <EvalChart a={a} moments={a.moments} activePly={activePly} onMoment={focusMoment} />
+      ) : (
+        <Card><CardContent className="pt-4 text-sm text-muted-foreground italic">no moves in this game</CardContent></Card>
+      )}
+
+      {/* coach's take */}
+      <Card>
+        <CardHeader className="pb-2 flex-row items-center gap-2">
+          <CardTitle className="text-sm">Coach's take</CardTitle>
+          {debrief && <span className="text-[11px] text-muted-foreground">{debrief.model} · {new Date(debrief.updated_utc).toLocaleDateString()}</span>}
+          <div className="ml-auto flex gap-2">
+            {debrief && (
+              <Button size="sm" variant="outline" onClick={async () => {
+                const d = await api.coach(gameId, true); setDebrief(d);
+              }}>↻ redo</Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent>
+          {debrief ? (
+            <>
+              {debrief.title && <h2 className="text-base font-semibold mb-1">{debrief.title}</h2>}
+              <Md md={debrief.body_md} />
+            </>
+          ) : running ? (
+            <p className="text-sm text-muted-foreground animate-pulse">
+              the coach is writing this game's debrief…
+            </p>
+          ) : (
+            <div className="flex items-center gap-3">
+              <p className="text-sm text-muted-foreground">No game-level debrief yet.</p>
+              <Button size="sm" onClick={async () => setDebrief(await api.coach(gameId, false))}>Generate</Button>
+            </div>
+          )}
+          <div className="mt-3">
+            <How storeKey="chessstats.how.debrief">
+              <Def term="what the coach sees">the local engine pass only: your errors with their
+                win-chance swings, the moment list, phase and clock stats. No LLM ever looks at raw play
+                outside this summary; the writing itself is done by the model configured in Settings.</Def>
+              <Def term="model · date">which local model wrote it and when. ↻ redo re-runs it (the model is
+                creative — wording changes between runs, the underlying numbers don't).</Def>
+            </How>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* quality stats */}
+      <h2 className="text-base font-semibold pt-2">Move quality</h2>
+      <StatsCard a={a} onJump={jumpToMove} />
+
+      {/* significant moments */}
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-base font-semibold">Significant moments ({sortedMoments.length})</h2>
+        {running && <span className="text-sm text-muted-foreground animate-pulse">coach is writing the explanations… ({Object.keys(moments).length}/{sortedMoments.length})</span>}
+        {status === "failed" && <span className="text-sm text-destructive">generation failed — retry</span>}
+        {!running && sortedMoments.length > 0 && Object.keys(moments).length < sortedMoments.length && (
+          <Button size="sm" onClick={generateMoments}>Explain all moments</Button>
+        )}
+        {status === "done" && Object.keys(moments).length > 0 && (
+          <Button size="sm" variant="outline" onClick={generateMoments}>↻ redo all</Button>
+        )}
+      </div>
+      {sortedMoments.length === 0 && a.moves.length > 0 && (
+        <div className="text-sm text-muted-foreground">no significant moments flagged in this game.</div>
+      )}
+      <How storeKey="chessstats.how.moments">
+        <Def term="what makes a moment">every blunder, every brilliant move, and every missed win —
+          you were winning (≥65%) and threw away ≥6 points of win chance without blundering. If the list
+          is long, the worst mistakes fill the remaining slots (max 12), so the games' real turning
+          points always make it.</Def>
+        <Def term="win X → Y%">your winning probability before and after the move, straight from the
+          engine evaluation. The board shows your move in its label colour and the engine's best move as
+          a green arrow.</Def>
+        <Def term="explanations">written by the local coach model on request (Explain all moments); they
+          are stored per game, ↻ redo regenerates them.</Def>
+      </How>
+      <div className="flex flex-col gap-4">
+        {sortedMoments.map((m) => {
+          const mv = moveByPly.get(m.ply);
+          if (!mv) return null;
+          return (
+            <MomentCard key={m.ply} mark={m} move={mv}
+                        entry={moments[m.ply] ?? null}
+                        ownerColor={a.owner_color}
+                        players={a.players}
+                        onExplain={generateMoments} />
+          );
+        })}
+      </div>
+    </div>
+  );
+}

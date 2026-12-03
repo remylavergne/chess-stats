@@ -1,0 +1,17 @@
+[project]
+name = "chess-stats"
+version = "0.1.0"
+description = "Local personal chess coach: own your game history, engine-classify every move, analyze how you play."
+requires-python = ">=3.12"
+dependencies = [
+    "python-chess>=1.11",
+    "httpx>=0.29",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+api = ["fastapi>=0.115", "uvicorn>=0.30"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

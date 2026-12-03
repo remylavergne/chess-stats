@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chess-stats — project portfolio</title>
+<style>
+  :root {
+    --bg: #0b1220; --surface: #111a2e; --surface2: #16213a;
+    --fg: #e8edf7; --muted: #94a3b8; --accent: #34d399; --border: #243049;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px 80px; }
+  header { padding: 72px 0 40px; border-bottom: 1px solid var(--border); }
+  h1 { font-size: 40px; margin: 0 0 8px; letter-spacing: -0.02em; }
+  .tagline { color: var(--muted); font-size: 19px; max-width: 60ch; }
+  .badges { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .badge { background: var(--surface2); border: 1px solid var(--border); border-radius: 999px;
+           padding: 4px 14px; font-size: 13px; color: var(--muted); }
+  .badge b { color: var(--fg); font-weight: 600; }
+  h2 { font-size: 26px; margin: 56px 0 12px; letter-spacing: -0.01em; }
+  h2 .n { color: var(--accent); font-weight: 700; margin-right: 10px; }
+  p.lead { color: var(--muted); max-width: 70ch; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+           gap: 12px; margin: 24px 0; }
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+          padding: 16px 18px; }
+  .stat .v { font-size: 26px; font-weight: 700; color: var(--accent); }
+  .stat .k { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  figure { margin: 28px 0; }
+  figure img { width: 100%; border: 1px solid var(--border); border-radius: 12px;
+               box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  ul.principles { list-style: none; padding: 0; margin: 0; }
+  ul.principles li { background: var(--surface); border: 1px solid var(--border);
+                     border-radius: 12px; padding: 14px 18px; margin-bottom: 10px; }
+  ul.principles li b { color: var(--accent); }
+  .arch { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+          padding: 20px; font-family: ui-monospace, monospace; font-size: 14px;
+          color: var(--muted); overflow-x: auto; white-space: pre; }
+  .arch b { color: var(--fg); }
+  .arch i { color: var(--accent); font-style: normal; }
+  table { border-collapse: collapse; width: 100%; margin: 20px 0; font-size: 15px; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; }
+  td.num { font-variant-numeric: tabular-nums; }
+  footer { margin-top: 72px; padding-top: 24px; border-top: 1px solid var(--border);
+           color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>♞ chess-stats</h1>
+  <p class="tagline">A local, self-hosted chess coach: own your full game history,
+  classify every move with Stockfish, then analyze <em>how you play</em> — habits,
+  repertoire fit, weakness ranking. chess.com's paywalled analysis is the entry
+  feature; behavioral insight is the product.</p>
+  <div class="badges">
+    <span class="badge"><b>Python 3.12</b> · FastAPI</span>
+    <span class="badge"><b>React</b> · Vite · TS · Chessground</span>
+    <span class="badge"><b>Stockfish 19</b> UCI pool</span>
+    <span class="badge"><b>SQLite</b> WAL</span>
+    <span class="badge"><b>Ollama</b> LLM + qwen3-embedding</span>
+    <span class="badge"><b>Docker</b> one image, one port</span>
+  </div>
+</header>
+
+<h2><span class="n">01</span>The numbers</h2>
+<p class="lead">Everything below was computed on this machine, for one account —
+no cloud, no third party ever sees the data.</p>
+<div class="stats">
+  <div class="stat"><div class="v">525</div><div class="k">games ingested</div></div>
+  <div class="stat"><div class="v">103,123</div><div class="k">positions engine-evaluated</div></div>
+  <div class="stat"><div class="v">66,754</div><div class="k">moves labeled (chess.com-like policy)</div></div>
+  <div class="stat"><div class="v">522</div><div class="k">opening assignments</div></div>
+  <div class="stat"><div class="v">28</div><div class="k">habit clusters (embeddings)</div></div>
+  <div class="stat"><div class="v">283</div><div class="k">AI game debriefs</div></div>
+</div>
+
+<table>
+  <tr><th>Snapshot (Nov 2025 → Nov 2026)</th><th>value</th></tr>
+  <tr><td>score rate</td><td class="num">52.3% · 268W 12D 244L</td></tr>
+  <tr><td>average accuracy (white / black)</td><td class="num">63.5 / 62.7</td></tr>
+  <tr><td>big errors per game</td><td class="num">5.35</td></tr>
+  <tr><td>move distribution</td><td class="num">4,745 best · 5,081 excellent · 2,586 good · 1,744 inaccuracy · 1,314 mistake · 1,216 blunder</td></tr>
+</table>
+
+<h2><span class="n">02</span>What it looks like</h2>
+
+<figure>
+  <img src="shots/games.png" alt="Games list with filters and per-game accuracy">
+  <figcaption>Games list — filters by time class, result, opponent flag, analysis status and coach coverage; every row carries rating, result and accuracy.</figcaption>
+</figure>
+
+<figure>
+  <img src="shots/analysis.png" alt="Single game analysis with evaluation graph and move markers">
+  <figcaption>Game analysis — evaluation graph with move-quality markers, clock usage, opening identification (A40 English Defense here), click any marker to jump to its explanation.</figcaption>
+</figure>
+
+<figure>
+  <img src="shots/dashboard.png" alt="Dashboard with rating trend, accuracy and error charts">
+  <figcaption>Dashboard — rating trend, accuracy over time, error-type mix, turning points and repertoire performance, all computed by plain SQL over local data.</figcaption>
+</figure>
+
+<figure>
+  <img src="shots/patterns.png" alt="Patterns page with embedding-derived habit clusters">
+  <figcaption>Patterns — positions are embedded (qwen3-embedding) and clustered into 28 recurring "habits": situations you keep meeting, ranked by how often you mishandle them.</figcaption>
+</figure>
+
+<figure>
+  <img src="shots/coach.png" alt="Coach debrief written by a local LLM from deterministic stats">
+  <figcaption>Coach — a local LLM writes per-game debriefs and significant-moment reports. It never judges moves: deterministic engine stats go in, prose comes out.</figcaption>
+</figure>
+
+<h2><span class="n">03</span>Architecture</h2>
+<div class="arch">chess.com API ──▶ <b>adapter</b> (source-agnostic) ──▶ <b>SQLite</b> (WAL, single source of truth)
+                                   │
+                 <b>Stockfish pool</b> (12 UCI workers, position-keyed eval cache)
+                                   │
+                 <b>label policy</b> (pure function: chess.com-like move classes)
+                                   │
+        ┌──────────┬───────────────┼────────────────┐
+   <b>stats API</b>  <b>embeddings</b>   <b>habit clusters</b>   <b>LLM coach</b>
+   (plain SQL)  (Ollama qwen)    (MiniBatchKMeans)  (debriefs, reports)</div>
+<p class="lead">Refresh is incremental: the position-keyed evaluation cache means
+re-analysis only touches new games (~200 plies/game, ~1s of engine work per
+new game on 12 cores). Every derived row carries provenance — engine version,
+policy, params hash — so engines and policies coexist and reports stay
+reproducible.</p>
+
+<ul class="principles">
+  <li><b>Plugins, not coupling</b> — chess.com is just a source adapter; the canonical model is source-agnostic. GameSource / EvalProvider / LabelPolicy / CoachSynthesizer are contracts.</li>
+  <li><b>Engine cost is sacred</b> — evaluation (expensive, cached) is separated from labeling (pure function, instantly re-runnable for a new policy).</li>
+  <li><b>The LLM never judges moves</b> — deterministic stats go in, prose comes out. No hallucinated blunders.</li>
+  <li><b>Own your data</b> — one SQLite file, bind-mounted, survives every redeploy; the same DB ran on the dev machine and inside the container unchanged.</li>
+</ul>
+
+<h2><span class="n">04</span>Ship it: one image</h2>
+<p class="lead">A multi-stage Dockerfile builds the React bundle (node:22-alpine) and
+drops it, the FastAPI app and a Stockfish binary into one slim image.
+<code>docker compose up</code> = the whole app on a single port: the API serves the
+built SPA same-origin (an ASGI middleware mirrors vite's dev-proxy path rewrite,
+so dev and prod use identical fetch paths) and talks to its own Stockfish. The
+data directory stays bind-mounted — zero migration.</p>
+
+<h2><span class="n">05</span>Codebase at a glance</h2>
+<table>
+  <tr><th></th><th>value</th></tr>
+  <tr><td>backend</td><td class="num">20 Python modules, ~5,200 lines — API, ingest, analysis, labeling, openings, habits, coach, LLM plumbing</td></tr>
+  <tr><td>frontend</td><td class="num">25 TSX components, ~1,800 lines — React + shadcn/ui + Chessground + Recharts</td></tr>
+  <tr><td>API surface</td><td class="num">26 JSON endpoints (games, dashboard, patterns, coach, settings, jobs)</td></tr>
+  <tr><td>tests</td><td class="num">95 passing pytest cases across ingest, analysis, labeling, stats, API</td></tr>
+</table>
+
+<footer>
+  chess-stats · December 2026 · runs fully offline on one machine —
+  browser → single origin → FastAPI → Stockfish + SQLite + Ollama.
+</footer>
+
+</div>
+</body>
+</html>
