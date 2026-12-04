@@ -3,7 +3,6 @@ import { api, type GameRow, type GamesStats, type SyncStatus } from "@/lib/api";
 import { Close, Search } from "@icon-park/react";
 import { Segmented, type SegOpt } from "@/components/Segmented";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
@@ -65,12 +64,9 @@ function GameCard({ g, onOpen, onFav }: {
                    hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/5 hover:border-primary/40">
         {/* meta strip: speed, date, freshness —— result */}
         <div className="flex items-center gap-2">
+          <SiteIcon site={g.source} className="size-4" />
           <TimeClassBadge timeClass={g.time_class} timeControl={g.time_control}
                           className="text-[10px] px-1.5 py-0" />
-          {g.source === "lichess" && (
-            <Badge variant="outline" className="text-[10px] px-1.5 py-0"
-                   title="imported from lichess">lichess</Badge>
-          )}
           <span className="text-[11px] text-muted-foreground tabular-nums">{when(g.start_utc)}</span>
           {g.last_opened_utc == null && (
             <span title="you have not opened this game yet"

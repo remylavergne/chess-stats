@@ -62,9 +62,9 @@ Dates refer to when it shipped (see CHANGELOG.md).
   search box; pagination; "✕ clear" resets
   all. All filters survive a page refresh. *Use: "show me my unanalyzed blitz
   losses" — tomorrow they're still set.*
-- **Source chip** (2026-12-04) — lichess games carry a small `lichess` chip
-  on their card; chess.com games stay unbadged (the majority). *Use: know
-  where a game came from without opening it.*
+- **Site logo** (2026-12-04) — every game card and the game page header show
+  where the game came from: green pawn = chess.com, knight = lichess. *Use:
+  know a game's platform without opening it.*
 - **Sync status strip** (2026-12-02) — under the stats: when the last sync ran
   (manual or automatic), how many games it added, or a red "sync failed"
   (hover = the error). *Use: see the nightly pull happened without digging
