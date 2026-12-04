@@ -15,7 +15,9 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   and engine analysis stay forever; the game page regenerates deleted text on
   demand, and the next refresh re-embeds every position back inside the
   window (older ones stay un-embedded while the toggle is on, so Patterns
-  describes recent history). "Run sweep now" does the same on the spot
+  describes recent history); vectors left over from an old embedding
+  model (dead weight after a settings switch) are swept too.
+  "Run sweep now" does the same on the spot
   (confirm dialog counts what's due for each enabled half; blocked while a
   sync job runs).
 - **Ask the coach — chat about a game** — a conversation thread on every

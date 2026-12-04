@@ -1157,14 +1157,16 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 "embeddings_enabled": cfg["purge_embeddings_enabled"],
                 "last_run_utc": purge.last_purge_utc(conn),
                 "games_due": purge.count_with_notes(conn, days),
-                "embed_positions_due": purge.count_embeddings_due(conn, days)}
+                "embed_positions_due": purge.count_embeddings_due(conn, days),
+                "stale_vectors_due": purge.count_stale_vectors(conn)}
 
     @app.post("/settings/purge/run")
     def purge_run(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
         """One retention sweep NOW (the toggles run it daily; this runs it
         now) — exactly the enabled halves: old games' generated coach text
         (debrief, moment explanations, chat thread), and/or the cached
-        position embeddings of positions seen only in past-window games.
+        position embeddings of positions seen only in past-window games
+        — plus any vectors left by a superseded embedding model.
         Games, moves and engine analysis are never touched; text
         regenerates on demand and a refresh re-embeds positions back
         inside the window. VACUUM after: deletes free pages inside the
@@ -1495,7 +1497,8 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                             r = purge.purge(sconn, cfg["purge_older_than_days"],
                                             notes=cfg["purge_enabled"],
                                             embeddings=cfg["purge_embeddings_enabled"])
-                            if r["games"] or r["positions"]:
+                            if (r["games"] or r["positions"]
+                                    or r["stale_vectors"]):
                                 purge.vacuum(sconn)
                         except sqlite3.OperationalError:
                             pass    # DB busy (a job writes): tomorrow's poll retries

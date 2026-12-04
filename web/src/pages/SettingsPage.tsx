@@ -136,10 +136,11 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
   async function runNow() {
     const due = (enabled && st && st.games_due) || 0;
     const dueEmb = (embeddings && st && st.embed_positions_due) || 0;
-    if (due > 0 || dueEmb > 0) {
+    const dueStale = (embeddings && st && st.stale_vectors_due) || 0;
+    if (due > 0 || dueEmb > 0 || dueStale > 0) {
       const parts: string[] = [];
       if (due > 0) parts.push(`the AI coach text (moment explanations, debrief, chat) of ${due} game${due === 1 ? "" : "s"}`);
-      if (dueEmb > 0) parts.push(`${dueEmb.toLocaleString()} cached position embeddings`);
+      if (dueEmb + dueStale > 0) parts.push(`${(dueEmb + dueStale).toLocaleString()} cached position embeddings${dueStale > 0 ? ` (including ${dueStale.toLocaleString()} rows of superseded embedding models)` : ""}`);
       if (!window.confirm(`Delete ${parts.join(" and ")} older than ${st!.days} days? ` +
         `The games themselves stay, and both caches regenerate: text on the ` +
         `game page, embeddings on the next refresh.`)) {
@@ -152,6 +153,7 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
       const bits: string[] = [];
       if (r.games) bits.push(`coach notes on ${r.games} game${r.games === 1 ? "" : "s"}`);
       if (r.positions) bits.push(`embeddings of ${r.positions.toLocaleString()} position${r.positions === 1 ? "" : "s"}`);
+      if (r.stale_vectors) bits.push(`${r.stale_vectors.toLocaleString()} superseded-model vector row${r.stale_vectors === 1 ? "" : "s"}`);
       setMsg(bits.length
         ? `cleared ${bits.join(" + ")}` +
           (r.freed_bytes != null
@@ -213,8 +215,9 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
               The Patterns page cache — by far the heaviest table. Only
               positions seen exclusively in older games go; the next
               refresh re-embeds anything inside the window (Patterns then
-              describes recent history). {st != null &&
-                `${st.embed_positions_due.toLocaleString()} position(s) due.`}
+              describes recent history). Vectors of superseded embedding
+              models are always swept too. {st != null &&
+                `${(st.embed_positions_due + st.stale_vectors_due).toLocaleString()} row(s) due.`}
             </span>
           </span>
         </label>
