@@ -17,11 +17,12 @@ function uciSq(line: string | null): [Key, Key] | null {
 }
 
 /** One significant moment: static board + arrows + LLM explanation. */
-export function MomentCard({ mark, move, entry, ownerColor, players, onExplain }: {
+export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, onAsk }: {
   mark: MomentMark; move: Move; entry: MomentEntry | null;
   ownerColor: "white" | "black" | null;
   players: Analysis["players"] | undefined;
   onExplain: (ply: number) => void;
+  onAsk: (ply: number, seed: string) => void;
 }) {
   const mover: "white" | "black" = move.ply % 2 === 0 ? "white" : "black";
   // always view from the account's side (own pieces at the bottom) so
@@ -94,6 +95,13 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain }
                           title="open the engine line as a lichess drill">
                     Drill in Lichess
                   </Button>
+                  <Button size="sm" variant="outline"
+                          title="jump to the chat with this move as the question's focus"
+                          onClick={() => onAsk(mark.ply,
+                            `why was ply ${mark.ply} (${moveNo(move.ply)}${move.san}) a ` +
+                            `${LABELS[move.label]?.name ?? move.label}?`)}>
+                    Ask the coach
+                  </Button>
                   {move.pattern && <span className="self-center text-xs text-muted-foreground">recurring pattern: {move.pattern[1]}</span>}
                   <span className="ml-auto self-center text-[11px] text-muted-foreground">
                     ⟳ {new Date(entry.updated_utc).toLocaleString()} · {entry.model}
@@ -103,7 +111,16 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain }
             ) : (
               <div className="flex h-full flex-col justify-center gap-2 text-sm text-muted-foreground">
                 <p>No explanation yet for this moment.</p>
-                <Button size="sm" onClick={() => onExplain(mark.ply)}>Coach this game's moments</Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => onExplain(mark.ply)}>Coach this game's moments</Button>
+                  <Button size="sm" variant="outline"
+                          title="jump to the chat with this move as the question's focus"
+                          onClick={() => onAsk(mark.ply,
+                            `why was ply ${mark.ply} (${moveNo(move.ply)}${move.san}) a ` +
+                            `${LABELS[move.label]?.name ?? move.label}?`)}>
+                    Ask the coach
+                  </Button>
+                </div>
               </div>
             )}
           </div>

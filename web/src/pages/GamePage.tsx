@@ -139,6 +139,16 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
     setActivePly(ply);
   }
 
+  // "Ask the coach" on a moment card: focus that ply, prefill the chat
+  // question and scroll to the chat card (the tick re-fires even when the
+  // same moment is clicked twice)
+  const [chatSeed, setChatSeed] = useState<{ ply: number; text: string; tick: number } | null>(null);
+  function askAbout(ply: number, text: string) {
+    setActivePly(ply);
+    setChatSeed({ ply, text, tick: Date.now() });
+    document.getElementById("game-chat")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
   if (err) return <div className="p-8 text-destructive">{err} <Button onClick={onBack}>back</Button></div>;
   if (!a) return <div className="p-8 text-muted-foreground">loading game…</div>;
 
@@ -273,7 +283,8 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
                         entry={moments[m.ply] ?? null}
                         ownerColor={a.owner_color}
                         players={a.players}
-                        onExplain={generateMoments} />
+                        onExplain={generateMoments}
+                        onAsk={askAbout} />
           );
         })}
       </div>
@@ -281,7 +292,8 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
       {/* conversational coach: one thread per game, scoped to the move the
           chart marker / move-table jump last selected (activePly) */}
       {a.moves.length > 0 && (
-        <GameChat gameId={gameId} user={user} focusPly={activePly} moves={a.moves} />
+        <GameChat gameId={gameId} user={user} focusPly={activePly} moves={a.moves}
+                  seed={chatSeed} />
       )}
     </div>
   );
