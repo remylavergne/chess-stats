@@ -5,6 +5,11 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-04
+- **Drill verdict buttons made unmissable** — the redo / next-drill / skip
+  pair that appears over the board center after a move was tiny `sm` outline
+  buttons on a near-transparent card; they're now `lg` (44 px tall, 16 px
+  semibold text), filled with warning/success color washes, in a stronger
+  card with bigger padding and shadow.
 - **Lichess import — a second game source** — link a lichess username to
   your session and ↻ refresh pulls its games into the same library, fully
   analyzed (labels, debriefs, drills, patterns, both accuracy scales) like

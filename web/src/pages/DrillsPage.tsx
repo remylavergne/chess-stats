@@ -202,15 +202,21 @@ function DrillCard({ user, item, onDone, onExit }: {
               stay, belt-and-braces) */}
           {result && (
             <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
-              <div className="pointer-events-auto flex gap-2 rounded-lg border bg-[var(--card)]/95 px-3 py-2 shadow-lg">
-                <Button size="sm" variant="outline" onClick={redo}
-                        style={{ color: "var(--warning)", borderColor: "color-mix(in oklab, var(--warning) 45%, transparent)" }}
+              <div className="pointer-events-auto flex gap-3 rounded-xl border bg-[var(--card)]/95 px-4 py-3 shadow-2xl">
+                <Button size="lg" variant="outline" onClick={redo}
+                        className="h-11 px-6 text-base font-semibold"
+                        style={{ backgroundColor: "color-mix(in oklab, var(--warning) 16%, var(--background))",
+                                 color: "var(--warning)",
+                                 borderColor: "color-mix(in oklab, var(--warning) 60%, transparent)" }}
                         title="try the position again (practice, schedule unchanged)">
                   redo
                 </Button>
-                <Button size="sm" variant={hit ? "default" : "outline"}
+                <Button size="lg" variant={hit ? "default" : "outline"}
                         onClick={onExit}
-                        style={hit ? { backgroundColor: "var(--success)", color: "#fff", borderColor: "transparent" } : undefined}>
+                        className="h-11 px-6 text-base font-semibold"
+                        style={hit ? { backgroundColor: "var(--success)", color: "#fff", borderColor: "transparent" }
+                                   : { backgroundColor: "color-mix(in oklab, var(--foreground) 8%, var(--background))",
+                                      borderColor: "color-mix(in oklab, var(--foreground) 35%, transparent)" }}>
                   {hit ? "next drill" : "skip"}
                 </Button>
               </div>
