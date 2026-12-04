@@ -322,7 +322,8 @@ CREATE TABLE IF NOT EXISTS purge_run (
     run_utc      INTEGER NOT NULL,
     days         INTEGER NOT NULL,
     games_purged INTEGER NOT NULL,           -- games whose coach notes were cleared
-    embed_positions_purged INTEGER NOT NULL DEFAULT 0
+    embed_positions_purged INTEGER NOT NULL DEFAULT 0,
+    stale_vectors_purged INTEGER NOT NULL DEFAULT 0
 );
 
 -- Latest debrief-job per game: the GET /games/{id}/moments fast path reads

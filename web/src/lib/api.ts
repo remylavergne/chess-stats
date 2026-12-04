@@ -292,9 +292,11 @@ export interface PurgeStatus {
   days: number; enabled: boolean; embeddings_enabled: boolean;
   last_run_utc: number | null;
   games_due: number; embed_positions_due: number;
+  stale_vectors_due: number;
 }
 export interface PurgeResult {
-  games: number; positions?: number; cutoff?: number; freed_bytes?: number;
+  games: number; positions?: number; stale_vectors?: number;
+  cutoff?: number; freed_bytes?: number;
   vacuum_error?: string;
 }
 export interface SettingsResponse {

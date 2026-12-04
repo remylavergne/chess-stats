@@ -58,6 +58,12 @@ def _seed(conn):
            " VALUES (?,'m',x'00000000',1)", (pid,))
     ex("INSERT INTO drill_state(move_id,due_utc,last_utc,last_result)"
        " VALUES (1,?,?,'miss')", (OLD, OLD))
+    # vectors: current model 'm' on all 3 positions + a superseded model
+    # ('gone') on positions 1 and 3 — only 'm' is ever read by the app
+    llm_config.save_settings(conn, {"embed_model": "m"})
+    for pid in (1, 3):
+        ex("INSERT INTO position_embedding(position_id,model,vector,dim)"
+           " VALUES (?, 'gone', x'00000000', 1)", (pid,))
     # the generated text (regeneratable):
     for gid, chat in ((1, "old chat"), (2, "young chat")):
         ex("INSERT INTO game_chat(game_id,role,content,focus_ply,created_utc)"
@@ -101,19 +107,20 @@ def test_text_sweep_keeps_everything_else(tmp_path):
     # young game's chat untouched
     assert conn.execute("SELECT COUNT(*) FROM game_chat WHERE game_id=2"
                         ).fetchone()[0] == 1
-    # the library itself is intact — including every embedding
+    # the library itself is intact — including every embedding (stale
+    # model rows too: with embeddings off they wait for that half)
     assert _n(conn, "game") == 2
     assert _n(conn, "move") == 4
     assert _n(conn, "move_label") == 4
     assert _n(conn, "position") == 3
-    assert _n(conn, "position_embedding") == 3
+    assert _n(conn, "position_embedding") == 5
     assert _n(conn, "analysis_state") == 1
     assert _n(conn, "drill_state") == 1
     # ledger row records the sweep
-    run = conn.execute("SELECT days, games_purged, embed_positions_purged"
-                       " FROM purge_run").fetchone()
-    assert (run["days"], run["games_purged"], run["embed_positions_purged"]) \
-        == (180, 1, 0)
+    run = conn.execute("SELECT days, games_purged, embed_positions_purged,"
+                       " stale_vectors_purged FROM purge_run").fetchone()
+    assert (run["days"], run["games_purged"], run["embed_positions_purged"],
+            run["stale_vectors_purged"]) == (180, 1, 0, 0)
 
 
 def test_embedding_sweep_drops_only_past_window_positions(tmp_path):
@@ -121,10 +128,15 @@ def test_embedding_sweep_drops_only_past_window_positions(tmp_path):
     # position 3 belongs only to the old game → due; 1/2 are shared with
     # the young game → must keep their vectors
     assert purge.count_embeddings_due(conn, 180, now_ms=NOW) == 1
+    assert purge.count_stale_vectors(conn) == 2      # 'gone' model rows 1,3
     res = purge.purge(conn, 180, notes=False, embeddings=True, now_ms=NOW)
     assert res["games"] == 0 and res["positions"] == 1
-    assert not _has_emb(conn, 3)          # old-only position: vector dropped
+    assert res["stale_vectors"] == 1                 # pid 3's rows went with
+    assert not _has_emb(conn, 3)                     # the position itself
     assert _has_emb(conn, 1) and _has_emb(conn, 2)   # shared: kept
+    # the superseded model's leftovers go too, window independent
+    assert conn.execute("SELECT COUNT(*) FROM position_embedding"
+                        " WHERE model='gone'").fetchone()[0] == 0
     # notes=False must NOT touch the text (it stays until its toggle runs)
     assert _n(conn, "moment_coach") == 2
     assert _n(conn, "game_coach") == 1
@@ -133,9 +145,10 @@ def test_embedding_sweep_drops_only_past_window_positions(tmp_path):
     # positions, moves, evals all stay
     assert _n(conn, "position") == 3
     assert _n(conn, "move_label") == 4
-    run = conn.execute("SELECT games_purged, embed_positions_purged"
-                       " FROM purge_run").fetchone()
-    assert (run["games_purged"], run["embed_positions_purged"]) == (0, 1)
+    run = conn.execute("SELECT games_purged, embed_positions_purged,"
+                       " stale_vectors_purged FROM purge_run").fetchone()
+    assert (run["games_purged"], run["embed_positions_purged"],
+            run["stale_vectors_purged"]) == (0, 1, 1)
 
 
 def test_noop_when_nothing_due(tmp_path):
@@ -144,11 +157,13 @@ def test_noop_when_nothing_due(tmp_path):
     assert purge.count_embeddings_due(conn, 3650, now_ms=NOW) == 0
     r = purge.purge(conn, 3650, embeddings=True, now_ms=NOW)
     assert r["games"] == 0 and r["positions"] == 0
+    assert r["stale_vectors"] == 2     # the only thing due: 'gone' rows
     assert _n(conn, "game_chat") == 2
     assert _n(conn, "moment_coach") == 2
-    assert _n(conn, "position_embedding") == 3
+    assert _n(conn, "position_embedding") == 3   # current model kept
     assert purge.last_purge_utc(conn) == NOW       # no-op is still logged
-    assert purge.purge(conn, 0, now_ms=NOW) == {"games": 0, "positions": 0}
+    assert purge.purge(conn, 0, now_ms=NOW) == {"games": 0, "positions": 0,
+                                                "stale_vectors": 0}
     assert _n(conn, "purge_run") == 1
 
 
@@ -223,12 +238,14 @@ def test_purge_endpoints(tmp_path):
     assert st["embeddings_enabled"] is True
     assert st["last_run_utc"] is None
     assert st["games_due"] == 1 and st["embed_positions_due"] == 1
+    assert st["stale_vectors_due"] == 2
 
     r = c.post("/api/settings/purge/run")
     assert r.status_code == 200
     body = r.json()
     assert body["games"] == 1 and body["positions"] == 1
-    assert "freed_bytes" in body
+    assert body["stale_vectors"] == 1              # pid 1's 'gone' row (pid
+    assert "freed_bytes" in body                   # 3's went with its pid)
     assert c.get("/api/settings/purge").json()["last_run_utc"] is not None
     assert c.get("/api/settings/purge").json()["games_due"] == 0
     # the sweep cleared only regeneratable halves
@@ -261,5 +278,5 @@ def test_manual_run_respects_the_toggles(tmp_path):
     assert body["games"] == 0 and body["positions"] == 0
     conn = open_db(db)
     assert _n(conn, "moment_coach") == 2
-    assert _n(conn, "position_embedding") == 3
-    conn.close()
+    assert _n(conn, "position_embedding") == 5     # even stale rows kept:
+    conn.close()                                   # embeddings half is off

@@ -8,7 +8,10 @@ file small:
 - position embeddings (position_embedding): the biggest table by far, the
   Patterns page cache — gated by purge_embeddings_enabled. Only positions
   whose every referencing game is past the window go, so young games keep
-  every vector they share with old ones.
+  every vector they share with old ones. Vectors left over from a
+  SUPERSEDED embedding model (a settings switch; habit filters every read
+  on the current model) are dead weight under any window — the embeddings
+  half also drops them; switching back re-embeds on the next refresh.
 
 The library itself is never touched: games, moves, labels, engine evals
 and positions stay forever. Both caches come back on their own:
@@ -23,8 +26,9 @@ so toggles take effect without a restart). A manual run is POST
 /settings/purge/run. Every run is logged in purge_run (one row per run,
 including the daily no-op — the `job` kind CHECK has no 'purge' and
 widening it is not worth it for a once-a-day sweep). games_purged counts
-games whose NOTES were purged and embed_positions_purged the positions
-whose vectors were dropped; no game is ever deleted.
+games whose NOTES were purged, embed_positions_purged the positions whose
+vectors were dropped, stale_vectors_purged the leftover rows of superseded
+embedding models; no game is ever deleted.
 """
 from __future__ import annotations
 
@@ -72,16 +76,30 @@ def retention_cut(conn: sqlite3.Connection) -> "int | None":
     return int(time.time() * 1000) - cfg["purge_older_than_days"] * DAY_MS
 
 
+def count_stale_vectors(conn: sqlite3.Connection) -> int:
+    """Embedding rows keyed to a model the app no longer uses — never read
+    again (every cache lookup filters on the current embed_model), dead
+    weight until a sweep drops them."""
+    cur = llm_config.resolve(conn)["embed_model"]
+    if not cur:
+        return 0
+    return conn.execute("SELECT COUNT(*) FROM position_embedding"
+                        " WHERE model<>?", (cur,)).fetchone()[0]
+
+
 def purge(conn: sqlite3.Connection, days: int, *, notes: bool = True,
           embeddings: bool = False,
           now_ms: int | None = None) -> dict:
     """With `notes`: delete coach text (debrief + moment explanations +
     chat thread) of every game older than `days`. With `embeddings`: also
     drop the cached vectors of positions seen only in past-window games.
-    Returns {games, positions, cutoff}. days<=0 = no-op (no row). Games,
-    moves, labels and engine data are never deleted."""
+    Vectors of a superseded embedding model are also dropped with the
+    embeddings half (window independent — no code path reads them once
+    embed_model moved on). Returns {games, positions, stale_vectors,
+    cutoff}. days<=0 = no-op (no row). Games, moves, labels and engine
+    data are never deleted."""
     if days <= 0:
-        return {"games": 0, "positions": 0}
+        return {"games": 0, "positions": 0, "stale_vectors": 0}
     now = now_ms if now_ms is not None else int(time.time() * 1000)
     cutoff = now - days * DAY_MS
     gids: list[int] = []
@@ -92,6 +110,7 @@ def purge(conn: sqlite3.Connection, days: int, *, notes: bool = True,
                   AND ({_HAS_NOTES})""",
             (cutoff,))]
     n_pos = 0
+    n_stale = 0
     if gids:
         def _in(sql: str, ids: list[int]) -> None:
             for i in range(0, len(ids), _CHUNK):
@@ -111,11 +130,17 @@ def purge(conn: sqlite3.Connection, days: int, *, notes: bool = True,
             conn.execute(
                 f"DELETE FROM position_embedding WHERE position_id IN ({marks})",
                 chunk)
+        cur_model = llm_config.resolve(conn)["embed_model"]
+        if cur_model:
+            n_stale = conn.execute("DELETE FROM position_embedding"
+                                   " WHERE model<>?", (cur_model,)).rowcount
     conn.execute("INSERT INTO purge_run(run_utc, days, games_purged,"
-                 " embed_positions_purged) VALUES (?,?,?,?)",
-                 (now, days, len(gids), n_pos))
+                 " embed_positions_purged, stale_vectors_purged)"
+                 " VALUES (?,?,?,?,?)",
+                 (now, days, len(gids), n_pos, n_stale))
     conn.commit()
-    return {"games": len(gids), "positions": n_pos, "cutoff": cutoff}
+    return {"games": len(gids), "positions": n_pos,
+            "stale_vectors": n_stale, "cutoff": cutoff}
 
 
 def vacuum(conn: sqlite3.Connection) -> None:
