@@ -314,14 +314,14 @@ CREATE TABLE IF NOT EXISTS game_chat (
 );
 CREATE INDEX IF NOT EXISTS game_chat_game ON game_chat(game_id, id);
 
--- Storage retention ledger: one row per purge sweep (including the daily
+-- Coach-note retention ledger: one row per sweep (including the daily
 -- no-ops), so the autosync loop's day clock survives restarts and Settings
 -- can show the last sweep. See src/chessstats/purge.py.
 CREATE TABLE IF NOT EXISTS purge_run (
     id           INTEGER PRIMARY KEY,
     run_utc      INTEGER NOT NULL,
     days         INTEGER NOT NULL,
-    games_purged INTEGER NOT NULL
+    games_purged INTEGER NOT NULL            -- games whose coach notes were cleared
 );
 
 -- Latest debrief-job per game: the GET /games/{id}/moments fast path reads

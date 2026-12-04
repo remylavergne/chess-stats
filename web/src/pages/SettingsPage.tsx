@@ -111,10 +111,10 @@ function DbCard() {
   );
 }
 
-/** Game retention: the server sweeps games older than the window once a
- * day (when enabled) — moves, labels, debriefs, moment explanations and
- * each game's coach chat go with them, and VACUUM returns the pages to
- * the filesystem. "Run now" does the same on the spot. */
+/** Coach-note retention: the server sweeps generated LLM text (moment
+ * explanations, debrief, coach chat) off games older than the window once
+ * a day when enabled — games and engine analysis stay forever. "Run now"
+ * does the same on the spot. */
 function StorageCard({ days, enabled, onDays, onEnabled }: {
   days: number; enabled: boolean;
   onDays: (v: number) => void; onEnabled: (v: boolean) => void;
@@ -131,20 +131,21 @@ function StorageCard({ days, enabled, onDays, onEnabled }: {
 
   async function runNow() {
     if (st && st.games_due > 0 && !window.confirm(
-      `Delete ${st.games_due} game${st.games_due === 1 ? "" : "s"} older than ` +
-      `${st.days} days — moves, analysis, coach notes and chat threads included? ` +
-      `This cannot be undone.`)) {
+      `Delete the AI coach text (moment explanations, debrief, chat) of ` +
+      `${st.games_due} game${st.games_due === 1 ? "" : "s"} older than ` +
+      `${st.days} days? The games themselves stay; the text can be ` +
+      `regenerated on the game page.`)) {
       return;
     }
     setBusy(true); setErr(null); setMsg(null);
     try {
       const r = await api.purgeRun();
       setMsg(r.games
-        ? `purged ${r.games} game${r.games === 1 ? "" : "s"}` +
+        ? `cleared coach notes on ${r.games} game${r.games === 1 ? "" : "s"}` +
           (r.freed_bytes != null
             ? ` — ${(r.freed_bytes / 1048576).toFixed(0)} MB back on disk`
             : "") + (r.vacuum_error ? ` (compact deferred: ${r.vacuum_error})` : "")
-        : "nothing older than the window");
+        : "no coach notes older than the window");
       setSt(await api.purgeStatus());
     } catch (e) {
       setErr(String(e instanceof Error ? e.message : e));
@@ -156,13 +157,13 @@ function StorageCard({ days, enabled, onDays, onEnabled }: {
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">Storage — game retention</CardTitle>
+        <CardTitle className="text-base">Storage — AI coach text</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={enabled}
                  onChange={(e) => onEnabled(e.target.checked)} />
-          <span className="text-sm font-medium">Delete games older than…</span>
+          <span className="text-sm font-medium">Delete AI analysis of games older than…</span>
         </label>
         <label className="flex flex-col gap-1">
           <Select value={String(days)}
@@ -178,25 +179,21 @@ function StorageCard({ days, enabled, onDays, onEnabled }: {
             </SelectContent>
           </Select>
           <span className="text-xs text-muted-foreground">
-            Games keep their analysis, debrief, moment explanations and
-            coach chat only inside the window — everything older is deleted
-            (stats of deleted games leave the charts too). The server sweeps
-            once a day; Save first to activate. Off by default.
+            Games, moves and engine analysis stay forever. Only the
+            generated text — moment explanations, the debrief, and each
+            game&rsquo;s coach chat — is deleted past the window; the game
+            page can regenerate it on demand. The server sweeps once a day;
+            Save first to activate. Off by default.
           </span>
         </label>
-        <p className="text-xs text-warning">
-          Source caveat: chess.com&rsquo;s monthly archives stay public, so a
-          later sync refetches purged games when the window is still shorter
-          than your history. Deleting frees the database, not the record.
-        </p>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={runNow} disabled={busy}>
             {busy ? "sweeping…" : "Run sweep now"}
           </Button>
           {st && (
             <span className="text-xs text-muted-foreground">
-              {st.games_due} game{st.games_due === 1 ? "" : "s"} older than{" "}
-              {st.days} days
+              {st.games_due} game{st.games_due === 1 ? "" : "s"} with coach
+              notes older than {st.days} days
               {st.last_run_utc
                 ? ` · last sweep ${new Date(st.last_run_utc).toLocaleString()}`
                 : " · never swept"}

@@ -1154,14 +1154,18 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         return {"days": cfg["purge_older_than_days"],
                 "enabled": cfg["purge_enabled"],
                 "last_run_utc": purge.last_purge_utc(conn),
-                "games_due": purge.count_older(conn, cfg["purge_older_than_days"])}
+                "games_due": purge.count_with_notes(conn,
+                                                    cfg["purge_older_than_days"])}
 
     @app.post("/settings/purge/run")
     def purge_run(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-        """One retention sweep NOW (the toggle runs it daily; this runs it
-        now). VACUUM after: deletes free pages inside the file, VACUUM
-        returns them to the filesystem. Blocked while a sync/analysis job
-        runs — the sweep would fight the writer and VACUUM would stall it."""
+        """One coach-note retention sweep NOW (the toggle runs it daily;
+        this runs it now): old games keep their records + engine analysis,
+        only their generated coach text (debrief, moment explanations, chat
+        thread) is deleted and regeneratable. VACUUM after: deletes free
+        pages inside the file, VACUUM returns them to the filesystem.
+        Blocked while a sync/analysis job runs — the sweep would fight the
+        writer and VACUUM would stall it."""
         running = conn.execute(
             "SELECT id FROM job WHERE status IN ('queued','running') "
             "ORDER BY id DESC LIMIT 1").fetchone()

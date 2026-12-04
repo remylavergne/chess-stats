@@ -29,8 +29,9 @@ DEFAULTS: dict = {
     "auto_sync_interval_hours": 24.0,
     "sync_account": "",             # session handle (chess.com OR lichess
                                     # username); syncs every linked account
-    # storage: delete games (and their chat/debrief/labels) older than the
-    # window. Off by default — deleting history is opt-in (see purge.py)
+    # storage: delete generated coach text (moment explanations, debrief,
+    # chat thread) of games older than the window. Games + engine analysis
+    # are never touched. Off by default — deleting is opt-in (see purge.py)
     "purge_enabled": False,
     "purge_older_than_days": 180,   # 30..3650
 }
