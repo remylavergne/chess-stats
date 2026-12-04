@@ -5,6 +5,24 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-04
+- **Settings — per account, with both usernames** — the Settings page now
+  opens with a card for the signed-in session: its chess.com and lichess
+  handles, each with game counts, plus link (a lichess or chess.com
+  username) and unlink right there — no more separate place to manage the
+  lichess handle. Model, language and auto-sync settings are stored **per
+  account**: each session gets its own coach model and its own sync
+  schedule (no more single global "sync account" — every session on the
+  server syncs on its own timer), and the interface + coach language
+  follows the signed-in account (the login screen and a never-synced handle
+  fall back to the server-wide default). Embeddings and storage retention
+  stay server-wide on purpose — one shared position-vector space and one
+  database file. *Use: each account keeps its own setup; add a lichess
+  handle from Settings and it feeds the same library.*
+- **Fix — "Drill in Lichess" mirrored the board** — importing a moment as a
+  lichess drill color-swapped the whole position when you played Black, so
+  pieces sat on mirrored squares with the wrong colors. The position now
+  imports exactly as played (lichess puzzle mode already flips the board to
+  the side to move).
 - **Language — interface & coach in French** — one switch in Settings
   ("Interface & coach: English / Français") moves the whole app to French:
   every page, table, badge and "how to read this" panel, and every coach

@@ -247,7 +247,11 @@ def ask(conn: sqlite3.Connection, game_id: int, account: str,
     history = conn.execute(
         "SELECT role, content FROM game_chat WHERE game_id=? ORDER BY id DESC "
         "LIMIT ?", (game_id, HISTORY_TURNS)).fetchall()
-    lang = llm_config.current_language(conn)
+    # the fallback language (the question itself may be written in the other
+    # language — CHAT_LANGUAGE_RULE says to follow the player's message) is
+    # the SESSION's language, not the global one
+    me = stats._self_player(conn, account)
+    lang = llm_config.current_language(conn, me)
     messages = [{"role": "system",
                  "content": CHAT_SYSTEM + "\n\n" + CHAT_LANGUAGE_RULE[lang]},
                 {"role": "user",
@@ -260,9 +264,9 @@ def ask(conn: sqlite3.Connection, game_id: int, account: str,
                   "content": r["content"]}
                  for r in reversed(history)]
 
-    reply = chat(messages, conn=conn, max_tokens=1400)
+    reply = chat(messages, conn=conn, max_tokens=1400, self_player_id=me)
     text = coach._strip_fences(reply or "")
-    model = llm_config.resolve(conn)["llm_model"]
+    model = llm_config.resolve(conn, me)["llm_model"]
     digest = json.dumps({"focus_ply": focus_ply,
                          "player_keys": sorted(player_ctx)},
                         separators=(",", ":"))

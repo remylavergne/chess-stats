@@ -57,50 +57,22 @@ export function gamePgn(a: Analysis): string {
   return `${head.join("\n")}\n\n${wrap(sanTokens(played, a.start_fen))} ${RESULT[a.result ?? ""] ?? "*"}\n`;
 }
 
-/** color-swap a FEN: rank-mirror the board AND swap piece colors — the same
- * game from the other side (files preserved, kingside castling stays
- * kingside; turn, castle rights and the ep square flip with it). */
-function flipFen(fen: string): string {
-  const fields = fen.split(" ");
-  const [board, turn, castle = "-", ep = "-"] = fields;
-  const swapped = board.split("/").reverse().join("/")
-    .replace(/[a-zA-Z]/g, (p) => p === p.toLowerCase() ? p.toUpperCase() : p.toLowerCase());
-  // emit castle rights in canonical "KQkq" order (lichess/chess.js validate it)
-  const cast = "KQkq".split("")
-    .filter((c) => castle.includes(/[A-Z]/.test(c) ? c.toLowerCase() : c.toUpperCase()))
-    .join("");
-  // stored position FENs omit the half/full counters — keep them omitted, so
-  // sanTokens falls back to ply-based numbering exactly like the unflipped path
-  return [
-    swapped,
-    turn === "w" ? "b" : "w",
-    cast || "-",
-    ep === "-" ? "-" : `${ep[0]}${9 - Number(ep[1])}`,
-    ...fields.slice(4),
-  ].join(" ");
-}
-
-/** UCI token in the rank-mirrored position ('g8f6' -> 'g1f3'). */
-const flipToken = (tok: string) =>
-  tok.length >= 4 ? `${tok[0]}${9 - Number(tok[1])}${tok[2]}${9 - Number(tok[3])}${tok.slice(4)}` : tok;
-
 /**
  * Drill PGN for one moment: position BEFORE the moment's move, continuation =
  * the engine line (FEN header + moves; imports fine through lichess /paste).
  * null when the engine line can't be replayed from the position.
- * lichess /paste always puts the PGN's White at the bottom, so when the
- * account played Black the whole puzzle is color-swapped (same game from the
- * other side) and the account's pieces import at the bottom as White.
+ * The position is imported EXACTLY as played — lichess's puzzle mode orients
+ * the board to the side to move on its own, so no color-swap is needed (and
+ * the old rank-mirror turned the game into a mirrored board with swapped
+ * piece colors).
  */
 export function momentPuzzlePgn(beforeFen: string, bestLineUci: string | null, ply: number,
-  players?: Analysis["players"], youColor?: "white" | "black" | null): string | null {
+  players?: Analysis["players"]): string | null {
   if (!bestLineUci) return null;
-  const flip = youColor === "black";
-  const fen = flip ? flipFen(beforeFen) : beforeFen;
+  const fen = beforeFen;
   const c = new Chess(fen);
   const sans: { ply: number; san: string }[] = [];
-  for (const raw of bestLineUci.split(" ").slice(0, 4)) {
-    const tok = flip ? flipToken(raw) : raw;
+  for (const tok of bestLineUci.split(" ").slice(0, 4)) {
     if (tok.length < 4) break;
     try {
       const mv = c.move({
@@ -111,12 +83,10 @@ export function momentPuzzlePgn(beforeFen: string, bestLineUci: string | null, p
     } catch { break; }
   }
   if (!sans.length) return null;
-  const white = flip ? players?.black?.name : players?.white?.name;
-  const black = flip ? players?.white?.name : players?.black?.name;
   return [
     `[Event "ChessStats drill"]`,
-    `[White "${white ?? "White"}"]`,
-    `[Black "${black ?? "Black"}"]`,
+    `[White "${players?.white?.name ?? "White"}"]`,
+    `[Black "${players?.black?.name ?? "Black"}"]`,
     `[SetUp "1"]`,
     `[FEN "${fen}"]`,
     `[Result "*"]`,

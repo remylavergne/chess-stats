@@ -40,11 +40,14 @@ moves by SAN when citing examples."""
 def chat(messages: list[dict], conn: sqlite3.Connection | None = None,
          url: str | None = None, model: str | None = None,
          temperature: float | None = None, timeout: int | None = None,
-         max_tokens: int | None = None) -> str:
+         max_tokens: int | None = None,
+         self_player_id: int | None = None) -> str:
     """One completion. Unspecified knobs come from llm_config: the stored
     Settings row when `conn` is given (the production path — changes apply
-    immediately), otherwise env + defaults. Explicit kwargs override both."""
-    cfg = llm_config.resolve(conn)
+    immediately), plus that session's overrides when `self_player_id` names
+    the account the text is FOR; otherwise env + defaults. Explicit kwargs
+    override both."""
+    cfg = llm_config.resolve(conn, self_player_id)
     url = cfg["llm_url"] if url is None else url
     model = cfg["llm_model"] if model is None else model
     temperature = cfg["temperature"] if temperature is None else temperature
@@ -173,15 +176,17 @@ def generate_report(conn: sqlite3.Connection, account: str, policy: str,
     payload = build_payload(conn, account, policy, days=days)
     if not payload["window"]:
         raise LookupError(f"no games for {account} in the last {days} days")
-    lang = llm_config.current_language(conn)
+    from .stats import _self_player
+    me = _self_player(conn, account)
+    lang = llm_config.current_language(conn, me)
     user = json.dumps(payload, ensure_ascii=False)
     # generous: the reasoning model spends tokens on chain-of-thought;
     # 2600 truncated the report mid-sentence
     md = chat([{"role": "system",
                 "content": SYSTEM + llm_config.language_instruction(lang)},
                {"role": "user", "content": user}], conn=conn,
-              max_tokens=3400).strip()
-    model = llm_config.resolve(conn)["llm_model"]
+              max_tokens=3400, self_player_id=me).strip()
+    model = llm_config.resolve(conn, me)["llm_model"]
     if not md:
         raise RuntimeError("empty report from model")
     # first line is the verdict title (coach.py convention); tolerate models
@@ -189,21 +194,37 @@ def generate_report(conn: sqlite3.Connection, account: str, policy: str,
     head, _, rest = md.partition("\n")
     title, body = (head.strip() or None), (rest.strip() or md)
     now_ms = int(time.time() * 1000)
-    cur = conn.execute(
+    conn.execute(
         "INSERT INTO coach_report (period_start_utc, period_end_utc, model,"
-        " title, stats_payload, report_md, lang, created_utc)"
-        " VALUES (?,?,?,?,?,?,?,?)",
+        " title, stats_payload, report_md, lang, player_id, created_utc)"
+        " VALUES (?,?,?,?,?,?,?,?,?)",
         (payload["generated_utc"] - days * 86400_000, payload["generated_utc"],
-         model, title, json.dumps(payload), body, lang, now_ms))
+         model, title, json.dumps(payload), body, lang, me, now_ms))
     conn.commit()
-    return {"id": cur.lastrowid, "model": model, "created_utc": now_ms,
+    return {"id": conn.execute("SELECT last_insert_rowid() AS i").fetchone()["i"],
+            "model": model, "created_utc": now_ms,
             "title": title, "report_md": body}
 
 
-def latest_report(conn: sqlite3.Connection) -> dict | None:
-    r = conn.execute(
-        "SELECT id, period_start_utc, period_end_utc, model, title, report_md,"
-        " created_utc FROM coach_report WHERE lang=?"
-        " ORDER BY id DESC LIMIT 1",
-        (llm_config.current_language(conn),)).fetchone()
+def latest_report(conn: sqlite3.Connection,
+                  account: str | None = None) -> dict | None:
+    """Newest report in the effective language. With an account: only rows
+    generated for that session (pre-scoping rows, player_id NULL, stay
+    visible); without: any session's — the unauthenticated pre-login view."""
+    from .stats import _self_player
+    me = _self_player(conn, account) if account else None
+    lang = llm_config.current_language(conn, me)
+    if account:
+        r = conn.execute(
+            "SELECT id, period_start_utc, period_end_utc, model, title,"
+            " report_md, created_utc FROM coach_report WHERE lang=?"
+            " AND (player_id=? OR player_id IS NULL)"
+            " ORDER BY id DESC LIMIT 1",
+            (lang, me)).fetchone()
+    else:
+        r = conn.execute(
+            "SELECT id, period_start_utc, period_end_utc, model, title,"
+            " report_md, created_utc FROM coach_report WHERE lang=?"
+            " ORDER BY id DESC LIMIT 1",
+            (lang,)).fetchone()
     return dict(r) if r else None

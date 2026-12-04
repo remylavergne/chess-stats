@@ -271,6 +271,9 @@ CREATE TABLE coach_report (
     stats_payload TEXT NOT NULL,             -- JSON: the deterministic stats fed in
     report_md     TEXT NOT NULL,             -- LLM prose (Markdown)
     lang          TEXT NOT NULL DEFAULT 'en',-- language the prose was written in
+    player_id     INTEGER REFERENCES player(id),
+                                -- session the report was generated FOR;
+                                -- NULL on pre-scoping rows (visible to all)
     created_utc   INTEGER NOT NULL
 );
 
@@ -362,6 +365,16 @@ CREATE TABLE IF NOT EXISTS habit_coach (
 CREATE TABLE IF NOT EXISTS app_config (
     id       INTEGER PRIMARY KEY CHECK (id = 1),
     settings TEXT NOT NULL
+);
+
+-- Per-session settings overrides (Settings page, account-scoped cards):
+-- same JSON shape as app_config, but only the fields the player changed
+-- for this session. Resolution per key: session row > global row > env >
+-- DEFAULTS (chessstats.llm_config). The app_config row stays the fallback
+-- for the login screen (language) and for sessions that override nothing.
+CREATE TABLE IF NOT EXISTS account_config (
+    self_player_id INTEGER PRIMARY KEY REFERENCES player(id),
+    settings       TEXT NOT NULL
 );
 
 -- ------------------------------------------------------------------- pipeline

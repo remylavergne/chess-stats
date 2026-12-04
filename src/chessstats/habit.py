@@ -535,7 +535,7 @@ def cached_habit_report(conn: sqlite3.Connection, account: str) -> dict | None:
                   hc.body_md AS body_md, hc.fit_utc AS fit_utc,
                   hc.updated_utc AS updated_utc
            FROM habit_coach hc WHERE hc.player_id=? AND hc.lang=?""",
-        (me, llm_config.current_language(conn))).fetchone()
+        (me, llm_config.current_language(conn, me))).fetchone()
     if not r:
         return None
     fit = conn.execute(
@@ -656,7 +656,7 @@ def habit_report(conn: sqlite3.Connection, account: str,
     from .stats import _self_player
     me = _self_player(conn, account)
     payload = pattern_payload(conn, account, policy)
-    lang = llm_config.current_language(conn)
+    lang = llm_config.current_language(conn, me)
     if not force:
         cached = cached_habit_report(conn, account)
         if cached and not cached["stale"]:
@@ -666,8 +666,8 @@ def habit_report(conn: sqlite3.Connection, account: str,
                    "content": PATTERN_SYSTEM
                                + llm_config.language_instruction(lang)},
                   {"role": "user", "content": user}],
-                 conn=conn, timeout=300, max_tokens=3400)
-    model = llm_config.resolve(conn)["llm_model"]
+                 conn=conn, timeout=300, max_tokens=3400, self_player_id=me)
+    model = llm_config.resolve(conn, me)["llm_model"]
     text = _strip_fences(reply)
     lines = text.strip().split("\n", 1)
     title = (lines[0].strip().lstrip("#").strip() or "Pattern report") if lines else "Pattern report"

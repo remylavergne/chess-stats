@@ -73,7 +73,7 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
   const whoName = isYou ? t("you") : (players?.[mover]?.name ?? t(mover));
 
   function importPuzzle() {
-    const pgn = momentPuzzlePgn(move.eval.before_fen, move.best_line, move.ply, players, ownerColor);
+    const pgn = momentPuzzlePgn(move.eval.before_fen, move.best_line, move.ply, players);
     if (!pgn) return;
     // cc2l fragment handoff (chess-to-lichess extension): imports with
     // computer analysis already requested

@@ -23,12 +23,11 @@ DEFAULTS: dict = {
     "timeout": 180,                 # seconds
     "embed_url": "http://localhost:11434/api/embed",
     "embed_model": "qwen3-embedding:0.6b",
-    # background sync: fetch+analyze+auto-debrief on a timer (off by default;
-    # the server thread checks these settings every poll, no restart needed)
+    # background sync: fetch+analyze+auto-debrief on a timer (per SESSION:
+    # each self player's effective settings decide whether its accounts
+    # sync; the server thread polls every account, no restart needed)
     "auto_sync_enabled": False,
     "auto_sync_interval_hours": 24.0,
-    "sync_account": "",             # session handle (chess.com OR lichess
-                                    # username); syncs every linked account
     # storage: delete generated coach text (moment explanations, debrief,
     # chat thread) of games older than the window. Games + engine analysis
     # are never touched. Off by default — deleting is opt-in (see purge.py)
@@ -46,7 +45,7 @@ DEFAULTS: dict = {
 }
 KEYS = frozenset(DEFAULTS)
 _STR_KEYS = ("llm_url", "llm_model", "api_key", "api_format",
-             "embed_url", "embed_model", "sync_account", "language")
+             "embed_url", "embed_model", "language")
 INT_KEYS = ("max_tokens", "timeout")
 
 
@@ -69,10 +68,7 @@ def env_defaults() -> dict:
     return {**DEFAULTS, **env_overrides()}
 
 
-def get_settings(conn: sqlite3.Connection) -> dict:
-    """Stored JSON only, unknown keys preserved; {} when no row."""
-    row = conn.execute(
-        "SELECT settings FROM app_config WHERE id=1").fetchone()
+def _loads(row) -> dict:
     if not row:
         return {}
     try:
@@ -82,13 +78,43 @@ def get_settings(conn: sqlite3.Connection) -> dict:
     return v if isinstance(v, dict) else {}
 
 
-def resolve(conn: sqlite3.Connection | None = None) -> dict:
-    """Effective settings: DEFAULTS < env < stored row (per key). conn=None
-    skips the stored layer (== env_defaults)."""
+# keys the Settings page stores per SESSION (account_config): everything
+# that generates per-account text or syncs that account's games. Embeddings
+# stay global: position_embedding/cluster caches key the shared vector space
+# by ONE embed model. Storage (purge_*) and the database location stay
+# global too — they act on the whole server's disk, not one player's data.
+ACCOUNT_KEYS = frozenset({
+    "llm_url", "llm_model", "api_key", "api_format", "temperature",
+    "max_tokens", "timeout", "language",
+    "auto_sync_enabled", "auto_sync_interval_hours",
+})
+
+
+def get_settings(conn: sqlite3.Connection) -> dict:
+    """Stored JSON only, unknown keys preserved; {} when no row."""
+    return _loads(conn.execute(
+        "SELECT settings FROM app_config WHERE id=1").fetchone())
+
+
+def get_account_settings(conn: sqlite3.Connection, self_player_id: int) -> dict:
+    """Per-session overrides (account_config); {} when no row."""
+    return _loads(conn.execute(
+        "SELECT settings FROM account_config WHERE self_player_id=?",
+        (self_player_id,)).fetchone())
+
+
+def resolve(conn: sqlite3.Connection | None = None,
+            self_player_id: int | None = None) -> dict:
+    """Effective settings: DEFAULTS < env < global row < session row (per
+    key). conn=None skips the stored layers (== env_defaults);
+    self_player_id=None skips the session layer. Keys retired from DEFAULTS
+    but still sitting in a stored JSON blob are dropped from the answer."""
     base = env_defaults()
     if conn is not None:
         base.update(get_settings(conn))
-    return base
+        if self_player_id is not None:
+            base.update(get_account_settings(conn, self_player_id))
+    return {k: v for k, v in base.items() if k in KEYS}
 
 
 # appended to the end of every system prompt whose output is shown to the
@@ -111,11 +137,13 @@ def language_instruction(language: str) -> str:
     return "" if language == "en" else "\n\n" + FR_INSTRUCTION
 
 
-def current_language(conn: sqlite3.Connection | None = None) -> str:
-    """Coach-text language: the effective "language" setting, coerced to
-    "en"/"fr". conn=None (scripts/tests without a DB row) falls back to the
-    env+defaults layer."""
-    lang = (resolve(conn) if conn is not None else env_defaults())["language"]
+def current_language(conn: sqlite3.Connection | None = None,
+                     self_player_id: int | None = None) -> str:
+    """Coach-text language: the effective "language" setting for a session
+    (falling back to the global row), coerced to "en"/"fr". conn=None
+    (scripts/tests without a DB row) falls back to the env+defaults layer."""
+    lang = (resolve(conn, self_player_id) if conn is not None
+            else env_defaults())["language"]
     return lang if lang in ("en", "fr") else "en"
 
 
@@ -183,5 +211,24 @@ def save_settings(conn: sqlite3.Connection, patch: dict) -> dict:
         "INSERT INTO app_config (id, settings) VALUES (1,?)"
         " ON CONFLICT(id) DO UPDATE SET settings=excluded.settings",
         (json.dumps(merged),))
+    conn.commit()
+    return merged
+
+
+def save_account_settings(conn: sqlite3.Connection, self_player_id: int,
+                          patch: dict) -> dict:
+    """Per-session overrides: validate (and reject keys that are not
+    account-scoped — storage and the db location act on the whole server),
+    merge over the session's stored JSON, commit; returns the merged row."""
+    for key in patch:
+        if key not in ACCOUNT_KEYS:
+            raise ValueError(f"{key} is not an account-scoped setting")
+    clean = validate(patch)
+    merged = {**get_account_settings(conn, self_player_id), **clean}
+    conn.execute(
+        "INSERT INTO account_config (self_player_id, settings) VALUES (?,?)"
+        " ON CONFLICT(self_player_id)"
+        " DO UPDATE SET settings=excluded.settings",
+        (self_player_id, json.dumps(merged)))
     conn.commit()
     return merged

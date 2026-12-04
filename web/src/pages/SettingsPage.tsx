@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import {
-  api, type DbLocation, type LlmSettings, type PurgeStatus, type SettingsTestResult,
+  api, type Account, type DbLocation, type LlmSettings, type PurgeStatus, type SettingsTestResult,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Segmented } from "@/components/Segmented";
+import { SiteIcon, type Site } from "@/components/SiteIcon";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -49,12 +50,8 @@ registerFr({
   "Interval (hours)": "Intervalle (heures)",
   "1–168. Timer restarts on every sync, manual ↻ included.":
     "1–168. Le minuteur repart à chaque synchronisation, ↻ manuel compris.",
-  Username: "Utilisateur",
-  "chess.com or lichess username": "utilisateur chess.com ou lichess",
-  "One handle is enough — it syncs every account linked to that session. Empty = auto-sync stays off even when the box is checked.":
-    "Un seul pseudo suffit — il synchronise tous les comptes liés à cette session. Vide = synchronisation automatique désactivée même si la case est cochée.",
-  "The server checks every minute and runs the same fetch + engine analysis as the ↻ refresh button. Takes effect without a restart.":
-    "Le serveur vérifie chaque minute et lance la même récupération + analyse moteur que le bouton de rafraîchissement ↻. Effectif sans redémarrage.",
+  "The server checks every minute and runs the same fetch + engine analysis as the ↻ refresh button. Takes effect without a restart. Applies to this session only — each account syncs on its own schedule.":
+    "Le serveur vérifie chaque minute et lance la même récupération + analyse moteur que le bouton de rafraîchissement ↻. Effectif sans redémarrage. Ne s’applique qu’à cette session — chaque compte se synchronise à son propre rythme.",
   "saving…": "enregistrement…",
   saved: "enregistré",
   "Test connection": "Tester la connexion",
@@ -70,8 +67,28 @@ registerFr({
   // language card
   "Language": "Langue",
   "Interface & coach: English / Français": "Interface & coach : English / Français",
-  "One switch for both: menus, buttons and explainer panels, and the language the coach writes in (debriefs, moment explanations, reports, chat). Text generated earlier stays in the language it was written in — switching regenerates it on the next visit to a game. Chat replies follow the language you write in first.":
-    "Un seul réglage pour les deux : menus, boutons et panneaux explicatifs, et la langue dans laquelle le coach écrit (bilans, explications de moment, rapports, chat). Les textes déjà générés restent dans leur langue — en changer les régénère à la prochaine visite d’une partie. Le chat répond d’abord dans la langue où vous écrivez.",
+  "One switch for both: menus, buttons and explainer panels, and the language the coach writes in (debriefs, moment explanations, reports, chat). Text generated earlier stays in the language it was written in — switching regenerates it on the next visit to a game. Chat replies follow the language you write in first. This choice belongs to the signed-in account; each other session keeps its own.":
+    "Un seul réglage pour les deux : menus, boutons et panneaux explicatifs, et la langue dans laquelle le coach écrit (bilans, explications de moment, rapports, chat). Les textes déjà générés restent dans leur langue — en changer les régénère à la prochaine visite d’une partie. Le chat répond d’abord dans la langue où vous écrivez. Ce choix appartient au compte connecté ; chaque autre session garde le sien.",
+  // account card
+  "This account": "Ce compte",
+  "{user} — the handle you signed in with. Either linked handle opens the same library.":
+    "{user} — le pseudo avec lequel vous êtes connecté. Les deux pseudos liés ouvrent la même bibliothèque.",
+  "chess.com handle": "pseudo chess.com",
+  "lichess handle": "pseudo lichess",
+  "not linked": "non lié",
+  "linked {games} game{plural}": "lié · {games} partie{plural}",
+  "Unlinking removes the login handle; the imported games stay with the session.":
+    "Délier retire le pseudo de connexion ; les parties importées restent dans la session.",
+  "unlink": "délier",
+  "link a lichess username…": "lier un pseudo lichess…",
+  "lichess username for this session": "pseudo lichess de cette session",
+  "link a chess.com username…": "lier un pseudo chess.com…",
+  "chess.com username for this session": "pseudo chess.com de cette session",
+  "checking…": "vérification…",
+  link: "lier",
+  cancel: "annuler",
+  "Model, language and sync settings below belong to the signed-in account — each session has its own. Embeddings and storage are server-wide (one shared model and database).":
+    "Les réglages du modèle, de la langue et de la synchronisation ci-dessous appartiennent au compte connecté — chaque session a les siens. Les plongements et le stockage sont communs au serveur (un seul modèle et une seule base).",
   Database: "Base de données",
   "loading…": "chargement…",
   "New path": "Nouveau chemin",
@@ -355,7 +372,140 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
   );
 }
 
-export function SettingsPage() {
+/** The signed-in session: both handles (chess.com / lichess) it logs in
+ * under, and the only place to link or unlink one. Games belong to the
+ * session, not the handle — unlinking keeps everything already imported. */
+function AccountCard({ user, onAccounts }:
+  { user: string; onAccounts: (a: Account[]) => void }) {
+  const t = useT();
+  const [acc, setAcc] = useState<Account | null>(null);
+  const [linkSource, setLinkSource] = useState<Site | null>(null);
+  const [linkName, setLinkName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAcc(null); setLinkSource(null); setLinkName(""); setErr(null);
+    api.accounts()
+      .then((list) => {
+        setAcc(list.find((a) => a.username === user
+                             || a.chesscom_username === user
+                             || a.lichess_username === user) ?? null);
+        onAccounts(list);
+      })
+      .catch((e) => setErr(String(e instanceof Error ? e.message : e)));
+  }, [user, onAccounts]);
+
+  async function link() {
+    if (!linkName.trim() || busy || !linkSource) return;
+    setBusy(true); setErr(null);
+    try {
+      await api.linkSession(user, linkName.trim(), linkSource);
+      setLinkSource(null); setLinkName("");
+      const list = await api.accounts();
+      setAcc(list.find((a) => a.username === user
+                           || a.chesscom_username === user
+                           || a.lichess_username === user) ?? null);
+      onAccounts(list);
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unlink(source: Site) {
+    if (!acc) return;
+    if (!window.confirm(t("Unlinking removes the login handle; the imported games stay with the session.")))
+      return;
+    setBusy(true); setErr(null);
+    try {
+      await api.unlinkSource(acc.self_player_id, source);
+      const list = await api.accounts();
+      setAcc(list.find((a) => a.username === user
+                           || a.chesscom_username === user
+                           || a.lichess_username === user) ?? null);
+      onAccounts(list);
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const row = (source: Site, name: string | null, games: number) => (
+    <div className="flex items-center gap-2 text-sm">
+      <SiteIcon site={source} />
+      <span className="text-xs text-muted-foreground w-24">
+        {t(source === "chesscom" ? "chess.com handle" : "lichess handle")}
+      </span>
+      {name ? (
+        <>
+          <span className="font-medium">{name}</span>
+          <span className="text-xs text-muted-foreground">
+            {t("linked {games} game{plural}",
+               { games: games.toLocaleString(), plural: games === 1 ? "" : "s" })}
+          </span>
+          {acc && (
+            <Button variant="ghost" size="sm" className="ml-auto h-6 text-xs"
+                    disabled={busy} onClick={() => unlink(source)}>
+              {t("unlink")}
+            </Button>
+          )}
+        </>
+      ) : linkSource === source ? (
+        <>
+          <Input value={linkName} onChange={(e) => setLinkName(e.target.value)}
+                 placeholder={t(source === "chesscom"
+                   ? "chess.com username for this session"
+                   : "lichess username for this session")}
+                 className="h-7 w-52" autoFocus />
+          <Button variant="outline" size="sm" className="h-6 text-xs"
+                  disabled={busy || !linkName.trim()} onClick={link}>
+            {busy ? t("checking…") : t("link")}
+          </Button>
+          <Button variant="ghost" size="sm" className="h-6 text-xs"
+                  disabled={busy} onClick={() => { setLinkSource(null); setLinkName(""); }}>
+            {t("cancel")}
+          </Button>
+        </>
+      ) : (
+        <>
+          <span className="text-xs text-muted-foreground">{t("not linked")}</span>
+          <Button variant="ghost" size="sm" className="ml-auto h-6 text-xs"
+                  disabled={busy} onClick={() => setLinkSource(source)}>
+            {t(source === "chesscom" ? "link a chess.com username…"
+                                    : "link a lichess username…")}
+          </Button>
+        </>
+      )}
+    </div>
+  );
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">{t("This account")}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <p className="text-sm text-muted-foreground">
+          {t("{user} — the handle you signed in with. Either linked handle opens the same library.",
+             { user })}
+        </p>
+        {acc ? (
+          <div className="flex flex-col gap-2">
+            {row("chesscom", acc.chesscom_username, acc.chesscom_games)}
+            {row("lichess", acc.lichess_username, acc.lichess_games)}
+          </div>
+        ) : t("loading…")}
+        {err && <p className="text-sm text-destructive">{err}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function SettingsPage({ user, onAccounts }:
+  { user: string; onAccounts: (a: Account[]) => void }) {
   const t = useT();
   const { lang, setLang } = useLang();
   const [s, setS] = useState<LlmSettings | null>(null);
@@ -367,11 +517,13 @@ export function SettingsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [test, setTest] = useState<SettingsTestResult | null>(null);
 
+  // ?account=: the effective settings of the SIGNED-IN session (account row
+  // over the server-wide row) — the page edits the account it shows
   useEffect(() => {
-    api.settings().then((r) => {
+    api.settings(user).then((r) => {
       setS(r.settings); setEnv(r.env); setDefaults(r.defaults);
     }).catch((e) => setErr(String(e instanceof Error ? e.message : e)));
-  }, []);
+  }, [user]);
 
   const set = <K extends keyof LlmSettings>(k: K, v: LlmSettings[K]) =>
     setS((prev) => (prev ? { ...prev, [k]: v } : prev));
@@ -381,7 +533,7 @@ export function SettingsPage() {
   async function saveLanguage(next: LlmSettings["language"]) {
     setErr(null); setMsg(null);
     try {
-      const r = await api.saveSettings({ language: next });
+      const r = await api.saveSettings({ language: next }, user);
       setS((prev) => (prev ? { ...prev, language: r.settings.language } : prev));
       setLang(r.settings.language);
     } catch (e) {
@@ -393,7 +545,7 @@ export function SettingsPage() {
     if (!s) return;
     setBusy(true); setErr(null); setMsg(null);
     try {
-      const r = await api.saveSettings(s);
+      const r = await api.saveSettings(s, user);
       setS(r.settings);
       setMsg(t("saved"));
     } catch (e) {
@@ -406,7 +558,7 @@ export function SettingsPage() {
   async function runTest() {
     setTesting(true); setErr(null); setTest(null);
     try {
-      setTest(await api.testSettings());
+      setTest(await api.testSettings(user));
     } catch (e) {
       setErr(String(e instanceof Error ? e.message : e));
     } finally {
@@ -434,7 +586,12 @@ export function SettingsPage() {
         <p className="text-sm text-muted-foreground mt-1">
           {t("Which model writes the coach debriefs, moment explanations and reports, and which model embeds positions for the Patterns page. Saved in the database and used on the next call — no restart. Resolution per field: saved value > environment variable (CHESSSTATS_LLM_URL / _LLM_MODEL / _EMBED_URL) > built-in default.")}
         </p>
+        <p className="text-sm text-muted-foreground mt-1">
+          {t("Model, language and sync settings below belong to the signed-in account — each session has its own. Embeddings and storage are server-wide (one shared model and database).")}
+        </p>
       </div>
+
+      <AccountCard user={user} onAccounts={onAccounts} />
 
       <Card>
         <CardHeader className="pb-2">
@@ -448,7 +605,7 @@ export function SettingsPage() {
                        { v: "fr", label: "Français", title: t("Interface & coach: English / Français") },
                      ]} />
           <p className="text-xs text-muted-foreground">
-            {t("One switch for both: menus, buttons and explainer panels, and the language the coach writes in (debriefs, moment explanations, reports, chat). Text generated earlier stays in the language it was written in — switching regenerates it on the next visit to a game. Chat replies follow the language you write in first.")}
+            {t("One switch for both: menus, buttons and explainer panels, and the language the coach writes in (debriefs, moment explanations, reports, chat). Text generated earlier stays in the language it was written in — switching regenerates it on the next visit to a game. Chat replies follow the language you write in first. This choice belongs to the signed-in account; each other session keeps its own.")}
           </p>
         </CardContent>
       </Card>
@@ -525,17 +682,12 @@ export function SettingsPage() {
                    onChange={(e) => set("auto_sync_enabled", e.target.checked)} />
             <span className="text-sm font-medium">{t("Fetch + analyze new games automatically")}</span>
           </label>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label={t("Interval (hours)")} type="number" value={String(s.auto_sync_interval_hours)}
-                   placeholder={String(defaults?.auto_sync_interval_hours)}
-                   onChange={(v) => set("auto_sync_interval_hours", Number(v))}
-                   hint={t("1–168. Timer restarts on every sync, manual ↻ included.")} />
-            <Field label={t("Username")} value={s.sync_account} placeholder={t("chess.com or lichess username")}
-                   onChange={(v) => set("sync_account", v)}
-                   hint={t("One handle is enough — it syncs every account linked to that session. Empty = auto-sync stays off even when the box is checked.")} />
-          </div>
+          <Field label={t("Interval (hours)")} type="number" value={String(s.auto_sync_interval_hours)}
+                 placeholder={String(defaults?.auto_sync_interval_hours)}
+                 onChange={(v) => set("auto_sync_interval_hours", Number(v))}
+                 hint={t("1–168. Timer restarts on every sync, manual ↻ included.")} />
           <p className="text-xs text-muted-foreground">
-            {t("The server checks every minute and runs the same fetch + engine analysis as the ↻ refresh button. Takes effect without a restart.")}
+            {t("The server checks every minute and runs the same fetch + engine analysis as the ↻ refresh button. Takes effect without a restart. Applies to this session only — each account syncs on its own schedule.")}
           </p>
         </CardContent>
       </Card>

@@ -199,3 +199,77 @@ def test_language_roundtrip_and_validation(app):
     conn = open_db(db)
     assert llm_config.current_language(conn) == "fr"
     conn.close()
+
+
+def _seed_sessions(db):
+    """two sessions with account rows, as a sync or /sessions link would make"""
+    conn = open_db(db)
+    try:
+        for name in ("alice", "bob"):
+            cur = conn.execute(
+                "INSERT INTO player(name,kind,source,source_username)"
+                " VALUES (?,'self','chesscom',?)", (name, name))
+            conn.execute(
+                "INSERT INTO account(source,username,self_player_id,added_utc)"
+                " VALUES ('chesscom',?,?,?)", (name, cur.lastrowid, 0))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_settings_per_account_layers(app):
+    """?account= edits/resolves that session's layer over the global one;
+    account keys are isolated, global keys (embeddings) stay shared."""
+    c, db = app
+    _seed_sessions(db)
+
+    # global default for reference
+    assert c.get("/settings").json()["settings"]["llm_model"] \
+        == llm_config.env_defaults()["llm_model"]
+
+    r = c.post("/settings", params={"account": "alice"},
+               json={"settings": {"llm_model": "alice-m", "language": "fr"}})
+    assert r.status_code == 200
+    s = r.json()["settings"]
+    assert s["llm_model"] == "alice-m" and s["language"] == "fr"
+
+    # isolation: bob and the global layer keep the defaults
+    assert c.get("/settings", params={"account": "bob"}).json()["settings"] \
+        ["llm_model"] != "alice-m"
+    assert c.get("/settings", params={"account": "bob"}).json()["settings"] \
+        ["language"] == "en"
+    assert c.get("/settings").json()["settings"]["llm_model"] \
+        != "alice-m"
+
+    # a global-only key posted through an account lands in the GLOBAL row
+    r = c.post("/settings", params={"account": "alice"},
+               json={"settings": {"embed_url": "http://shared/api/embed"}})
+    assert r.status_code == 200
+    assert c.get("/settings").json()["settings"]["embed_url"] \
+        == "http://shared/api/embed"
+    assert c.get("/settings", params={"account": "bob"}).json()["settings"] \
+        ["embed_url"] == "http://shared/api/embed"
+
+    # merge, not replace: setting model alone keeps alice's language
+    c.post("/settings", params={"account": "alice"},
+           json={"settings": {"llm_model": "alice-m2"}})
+    s = c.get("/settings", params={"account": "alice"}).json()["settings"]
+    assert s["llm_model"] == "alice-m2" and s["language"] == "fr"
+
+    conn = open_db(db)
+    assert llm_config.current_language(conn) == "en"   # global untouched
+    pid = conn.execute("SELECT self_player_id AS p FROM account"
+                       " WHERE username='alice'").fetchone()["p"]
+    assert llm_config.current_language(conn, pid) == "fr"
+    conn.close()
+
+
+def test_settings_unknown_account_falls_back_to_global(app):
+    """a handle with no session yet reads/writes the global layer, never 404"""
+    c, _ = app
+    s = c.get("/settings", params={"account": "ghost"}).json()["settings"]
+    assert s == c.get("/settings").json()["settings"]
+    r = c.post("/settings", params={"account": "ghost"},
+               json={"settings": {"language": "fr"}})
+    assert r.status_code == 200
+    assert c.get("/settings").json()["settings"]["language"] == "fr"
