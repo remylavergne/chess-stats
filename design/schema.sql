@@ -299,6 +299,21 @@ CREATE TABLE IF NOT EXISTS moment_coach (
     PRIMARY KEY (game_id, ply)
 );
 
+-- Per-game coach chat thread (conversational GM coach; every fact the model
+-- sees comes from the deterministic pipeline — D-19). One row per turn;
+-- focus_ply records the move the turn was about (NULL = whole game),
+-- facts_pack a JSON audit digest of the context the coach turn used.
+CREATE TABLE IF NOT EXISTS game_chat (
+    id          INTEGER PRIMARY KEY,
+    game_id     INTEGER NOT NULL REFERENCES game(id),
+    role        TEXT NOT NULL CHECK (role IN ('user','coach')),
+    content     TEXT NOT NULL,
+    focus_ply   INTEGER,
+    facts_pack  TEXT,
+    created_utc INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS game_chat_game ON game_chat(game_id, id);
+
 -- Latest debrief-job per game: the GET /games/{id}/moments fast path reads
 -- status from here instead of scanning the job table.
 CREATE TABLE IF NOT EXISTS coach_request (

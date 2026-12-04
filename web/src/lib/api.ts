@@ -67,6 +67,10 @@ export interface MomentsResponse {
   game_id: number; moments: Record<number, MomentEntry>;
   status: "queued" | "running" | "done" | "failed" | null; error: string | null;
 }
+export interface ChatTurn {
+  id: number; role: "user" | "coach"; content: string;
+  focus_ply: number | null; created_utc: number;
+}
 export interface GameRow {
   id: number; source: string; source_game_id: string; rules: string;
   time_class: string; time_control: string | null; start_utc: number | null;
@@ -389,6 +393,18 @@ export const api = {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ regenerate }),
     }),
+  chatThread: (id: number, account: string) =>
+    j<{ game_id: number; messages: ChatTurn[] }>(
+      `/api/games/${id}/chat?${new URLSearchParams({ account })}`),
+  chatAsk: (id: number, account: string, question: string, focusPly: number | null) =>
+    j<{ game_id: number; reply: string; focus_ply: number | null; model: string }>(
+      `/api/games/${id}/chat`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ account, question, focus_ply: focusPly }),
+      }),
+  chatClear: (id: number, account: string) =>
+    j<{ ok: boolean }>(`/api/games/${id}/chat?${new URLSearchParams({ account })}`,
+      { method: "DELETE" }),
   reportLatest: () =>
     j<Report | null>("/api/report/latest"),
   reportGenerate: (account: string, days = 30) =>

@@ -92,6 +92,17 @@ Dates refer to when it shipped (see CHANGELOG.md).
   scrolls to that moment's card and flashes it pale green so you see
   exactly which explanation was targeted. *Use: prose "what was the idea
   here".*
+- **Ask the coach (chat)** (2026-12-04) — a conversation about the game on
+  its page, scoped to whatever move you're looking at (the moment dot /
+  table jump you last clicked rides along with every question). The model
+  only sees the app's final facts — labels, win chances, engine lines —
+  plus your global file: profile stats, error profile, your record in this
+  opening, habit clusters and past costliest decisions, so answers can
+  cite the pattern you repeat across games. One thread per game, persisted
+  server-side (each turn remembers its ply); reload keeps it, "clear
+  thread" resets. Quick chips offer the obvious questions about the
+  focused move. *Use: "why was this a blunder — and is it the same mistake
+  I always make?"*
 - **Drill in Lichess** (2026-12-02) — every moment card exports the position
   + engine line as a lichess puzzle import (cc2l handoff). The puzzle is
   always oriented with **your pieces at the bottom**: play the moment as

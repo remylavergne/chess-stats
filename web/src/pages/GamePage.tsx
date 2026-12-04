@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Md } from "@/components/markdown";
 import { EvalChart } from "@/components/viewer/EvalChart";
 import { MomentCard } from "@/components/viewer/MomentCard";
+import { GameChat } from "@/components/viewer/GameChat";
 import { StatsCard } from "@/components/viewer/StatsCard";
 import { Def, How } from "@/components/How";
 import { resultGlyph } from "@/components/viewer/bits";
@@ -276,6 +277,12 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
           );
         })}
       </div>
+
+      {/* conversational coach: one thread per game, scoped to the move the
+          chart marker / move-table jump last selected (activePly) */}
+      {a.moves.length > 0 && (
+        <GameChat gameId={gameId} user={user} focusPly={activePly} moves={a.moves} />
+      )}
     </div>
   );
 }

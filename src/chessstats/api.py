@@ -33,6 +33,7 @@ from . import coach
 from . import drills
 from . import book as bookmod
 from . import fairplay
+from . import gamechat
 from . import habit
 from . import lichess_acc
 from . import llm_config
@@ -64,6 +65,12 @@ class ReportBody(BaseModel):
 
 class CoachBody(BaseModel):
     regenerate: bool = False
+
+
+class ChatBody(BaseModel):
+    account: str
+    question: str
+    focus_ply: int | None = None
 
 
 class DrillAttempt(BaseModel):
@@ -858,6 +865,39 @@ def create_app(db_path: str | Path = DEFAULT_DB,
 
         threading.Thread(target=_run, daemon=True).start()
         return {"game_id": game_id, "status": "queued"}
+
+    # ---------------------------------------------------- game chat (coach)
+
+    @app.get("/games/{game_id}/chat")
+    def chat_thread(game_id: int, account: str,
+                    conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        if not conn.execute("SELECT 1 FROM game WHERE id=?", (game_id,)).fetchone():
+            raise HTTPException(404, "game not found")
+        return {"game_id": game_id, "messages": gamechat.thread(conn, game_id)}
+
+    @app.post("/games/{game_id}/chat")
+    def chat_ask(game_id: int, body: ChatBody,
+                 conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """One conversational turn; the pack (game facts + the player's
+        global profile) is rebuilt fresh every call (no cache, no streaming —
+        one LLM call per message)."""
+        if not conn.execute("SELECT 1 FROM game WHERE id=?", (game_id,)).fetchone():
+            raise HTTPException(404, "game not found")
+        if not body.question.strip():
+            raise HTTPException(422, "empty question")
+        try:
+            return gamechat.ask(conn, game_id, body.account,
+                                body.question.strip(), focus_ply=body.focus_ply)
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        except Exception as e:                   # LLM server down etc.
+            raise HTTPException(502, f"chat failed: {e!r}")
+
+    @app.delete("/games/{game_id}/chat")
+    def chat_clear(game_id: int, account: str,
+                   conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        gamechat.clear(conn, game_id)
+        return {"ok": True}
 
     # --------------------------------------------------------------- dashboard
 

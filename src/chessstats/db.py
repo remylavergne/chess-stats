@@ -176,6 +176,17 @@ CREATE TABLE IF NOT EXISTS game_visit (
     opened_utc INTEGER NOT NULL,
     PRIMARY KEY (game_id, player_id)
 );""",
+    "game_chat": """
+CREATE TABLE IF NOT EXISTS game_chat (
+    id          INTEGER PRIMARY KEY,
+    game_id     INTEGER NOT NULL REFERENCES game(id),
+    role        TEXT NOT NULL CHECK (role IN ('user','coach')),
+    content     TEXT NOT NULL,
+    focus_ply   INTEGER,                    -- move the turn was about (NULL = whole game)
+    facts_pack  TEXT,                       -- JSON: audit digest of the context the coach turn used
+    created_utc INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS game_chat_game ON game_chat(game_id, id);""",
     "game_favorite": """
 CREATE TABLE IF NOT EXISTS game_favorite (
     game_id       INTEGER NOT NULL REFERENCES game(id),
