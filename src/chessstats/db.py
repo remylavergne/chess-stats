@@ -192,7 +192,7 @@ CREATE TABLE IF NOT EXISTS purge_run (
     id           INTEGER PRIMARY KEY,
     run_utc      INTEGER NOT NULL,
     days         INTEGER NOT NULL,           -- retention window the run used
-    games_purged INTEGER NOT NULL
+    games_purged INTEGER NOT NULL            -- games whose coach notes were cleared
 );""",
     "game_favorite": """
 CREATE TABLE IF NOT EXISTS game_favorite (
