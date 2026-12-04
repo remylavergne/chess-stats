@@ -5,6 +5,11 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-04
+- **Drill card stops jumping when the verdict lands** — the header's skip
+  button grew `sm`→`lg` the moment a verdict appeared (and gained a letter),
+  shoving the board ~8 px down. Header buttons now keep a pinned size and a
+  min-width that fits the widest label; the big verdict buttons stay only in
+  the board-center overlay, which floats and costs no layout.
 - **Drill verdict buttons made unmissable** — the redo / next-drill / skip
   pair that appears over the board center after a move was tiny `sm` outline
   buttons on a near-transparent card; they're now `lg` (44 px tall, 16 px
