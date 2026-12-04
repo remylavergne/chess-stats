@@ -5,14 +5,19 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-04
-- **Storage — AI coach text** — Settings can now delete the generated coach
-  text (per-moment explanations, the debrief, and each game's coach chat) of
-  games older than a chosen window (1 month…3 years, off by default): once a
-  day the server sweeps the text off every game past it, then VACUUMs the
-  database so the space actually returns to disk. The games themselves, their
-  moves, labels and engine analysis stay forever — and the game page
-  regenerates any deleted text on demand. "Run sweep now" does the same on
-  the spot (confirm dialog counts what's due; blocked while a sync job runs).
+- **Storage — retention** — Settings can now shed what the server regenerates
+  itself from games older than a chosen window (1 month…3 years, both halves
+  off by default): the generated coach text (per-moment explanations, the
+  debrief, each game's coach chat) and/or the cached position embeddings (the
+  Patterns page cache — by far the heaviest table, ~77 % of the database).
+  Once a day the server sweeps what's enabled past the window, then VACUUMs
+  the database so the space actually returns to disk. Games, moves, labels
+  and engine analysis stay forever; the game page regenerates deleted text on
+  demand, and the next refresh re-embeds every position back inside the
+  window (older ones stay un-embedded while the toggle is on, so Patterns
+  describes recent history). "Run sweep now" does the same on the spot
+  (confirm dialog counts what's due for each enabled half; blocked while a
+  sync job runs).
 - **Ask the coach — chat about a game** — a conversation thread on every
   game page. Click a moment dot (or a move in the quality table) and ask
   about exactly that move: the question carries the focused ply, and the

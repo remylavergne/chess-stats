@@ -111,13 +111,17 @@ function DbCard() {
   );
 }
 
-/** Coach-note retention: the server sweeps generated LLM text (moment
- * explanations, debrief, coach chat) off games older than the window once
- * a day when enabled — games and engine analysis stay forever. "Run now"
- * does the same on the spot. */
-function StorageCard({ days, enabled, onDays, onEnabled }: {
-  days: number; enabled: boolean;
+/** Storage retention: the server sweeps regeneratable caches off games
+ * older than the window once a day when enabled — generated LLM text
+ * (moment explanations, debrief, coach chat) and/or the cached position
+ * embeddings (the Patterns page cache, by far the biggest table). Games,
+ * moves and engine analysis always stay. "Run now" does the same on the
+ * spot; disabled halves are left alone. */
+function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
+                       onEmbeddings }: {
+  days: number; enabled: boolean; embeddings: boolean;
   onDays: (v: number) => void; onEnabled: (v: boolean) => void;
+  onEmbeddings: (v: boolean) => void;
 }) {
   const [st, setSt] = useState<PurgeStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -130,22 +134,30 @@ function StorageCard({ days, enabled, onDays, onEnabled }: {
   }, [days]);
 
   async function runNow() {
-    if (st && st.games_due > 0 && !window.confirm(
-      `Delete the AI coach text (moment explanations, debrief, chat) of ` +
-      `${st.games_due} game${st.games_due === 1 ? "" : "s"} older than ` +
-      `${st.days} days? The games themselves stay; the text can be ` +
-      `regenerated on the game page.`)) {
-      return;
+    const due = (enabled && st && st.games_due) || 0;
+    const dueEmb = (embeddings && st && st.embed_positions_due) || 0;
+    if (due > 0 || dueEmb > 0) {
+      const parts: string[] = [];
+      if (due > 0) parts.push(`the AI coach text (moment explanations, debrief, chat) of ${due} game${due === 1 ? "" : "s"}`);
+      if (dueEmb > 0) parts.push(`${dueEmb.toLocaleString()} cached position embeddings`);
+      if (!window.confirm(`Delete ${parts.join(" and ")} older than ${st!.days} days? ` +
+        `The games themselves stay, and both caches regenerate: text on the ` +
+        `game page, embeddings on the next refresh.`)) {
+        return;
+      }
     }
     setBusy(true); setErr(null); setMsg(null);
     try {
       const r = await api.purgeRun();
-      setMsg(r.games
-        ? `cleared coach notes on ${r.games} game${r.games === 1 ? "" : "s"}` +
+      const bits: string[] = [];
+      if (r.games) bits.push(`coach notes on ${r.games} game${r.games === 1 ? "" : "s"}`);
+      if (r.positions) bits.push(`embeddings of ${r.positions.toLocaleString()} position${r.positions === 1 ? "" : "s"}`);
+      setMsg(bits.length
+        ? `cleared ${bits.join(" + ")}` +
           (r.freed_bytes != null
             ? ` — ${(r.freed_bytes / 1048576).toFixed(0)} MB back on disk`
             : "") + (r.vacuum_error ? ` (compact deferred: ${r.vacuum_error})` : "")
-        : "no coach notes older than the window");
+        : "nothing older than the window to clear");
       setSt(await api.purgeStatus());
     } catch (e) {
       setErr(String(e instanceof Error ? e.message : e));
@@ -157,14 +169,9 @@ function StorageCard({ days, enabled, onDays, onEnabled }: {
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">Storage — AI coach text</CardTitle>
+        <CardTitle className="text-base">Storage — retention</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={enabled}
-                 onChange={(e) => onEnabled(e.target.checked)} />
-          <span className="text-sm font-medium">Delete AI analysis of games older than…</span>
-        </label>
         <label className="flex flex-col gap-1">
           <Select value={String(days)}
                   onValueChange={(v) => onDays(Number(v))}>
@@ -179,24 +186,45 @@ function StorageCard({ days, enabled, onDays, onEnabled }: {
             </SelectContent>
           </Select>
           <span className="text-xs text-muted-foreground">
-            Games, moves and engine analysis stay forever. Only the
-            generated text — moment explanations, the debrief, and each
-            game&rsquo;s coach chat — is deleted past the window; the game
-            page can regenerate it on demand. The server sweeps once a day;
-            Save first to activate. Off by default.
+            Games, moves and engine analysis always stay — only what the
+            server regenerates itself is shed past this window. The sweep
+            runs once a day; Save first to activate. Off by default.
+          </span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1" checked={enabled}
+                 onChange={(e) => onEnabled(e.target.checked)} />
+          <span className="text-sm">
+            <span className="font-medium">Delete AI coach text</span>
+            <span className="block text-xs text-muted-foreground">
+              Moment explanations, the debrief and each game&rsquo;s coach
+              chat of older games. The game page regenerates them on
+              demand. {st != null &&
+                `${st.games_due.toLocaleString()} game(s) due.`}
+            </span>
+          </span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1" checked={embeddings}
+                 onChange={(e) => onEmbeddings(e.target.checked)} />
+          <span className="text-sm">
+            <span className="font-medium">Delete position embeddings</span>
+            <span className="block text-xs text-muted-foreground">
+              The Patterns page cache — by far the heaviest table. Only
+              positions seen exclusively in older games go; the next
+              refresh re-embeds anything inside the window (Patterns then
+              describes recent history). {st != null &&
+                `${st.embed_positions_due.toLocaleString()} position(s) due.`}
+            </span>
           </span>
         </label>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={runNow} disabled={busy}>
             {busy ? "sweeping…" : "Run sweep now"}
           </Button>
-          {st && (
+          {st?.last_run_utc && (
             <span className="text-xs text-muted-foreground">
-              {st.games_due} game{st.games_due === 1 ? "" : "s"} with coach
-              notes older than {st.days} days
-              {st.last_run_utc
-                ? ` · last sweep ${new Date(st.last_run_utc).toLocaleString()}`
-                : " · never swept"}
+              last sweep {new Date(st.last_run_utc).toLocaleString()}
             </span>
           )}
         </div>
@@ -368,8 +396,10 @@ export function SettingsPage() {
       </Card>
 
       <StorageCard days={s.purge_older_than_days} enabled={s.purge_enabled}
+                   embeddings={s.purge_embeddings_enabled}
                    onDays={(v) => set("purge_older_than_days", v)}
-                   onEnabled={(v) => set("purge_enabled", v)} />
+                   onEnabled={(v) => set("purge_enabled", v)}
+                   onEmbeddings={(v) => set("purge_embeddings_enabled", v)} />
 
       <DbCard />
 

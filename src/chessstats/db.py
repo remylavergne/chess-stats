@@ -97,6 +97,8 @@ ADDITIVE_V1 = {  # column -> table; safe in-place additions under schema v1
     # multi-source sessions: every account row of one session points at the
     # session's canonical self player (the handle created first)
     "account": ["self_player_id INTEGER REFERENCES player(id)"],
+    # the storage sweep also counts the embedded positions it drops
+    "purge_run": ["embed_positions_purged INTEGER NOT NULL DEFAULT 0"],
 }
 
 # tables added to v1 after first release: dev DBs keep their data, fresh
@@ -192,7 +194,8 @@ CREATE TABLE IF NOT EXISTS purge_run (
     id           INTEGER PRIMARY KEY,
     run_utc      INTEGER NOT NULL,
     days         INTEGER NOT NULL,           -- retention window the run used
-    games_purged INTEGER NOT NULL            -- games whose coach notes were cleared
+    games_purged INTEGER NOT NULL,           -- games whose coach notes were cleared
+    embed_positions_purged INTEGER NOT NULL DEFAULT 0
 );""",
     "game_favorite": """
 CREATE TABLE IF NOT EXISTS game_favorite (

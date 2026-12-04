@@ -286,13 +286,15 @@ export interface LlmSettings {
   auto_sync_enabled: boolean; auto_sync_interval_hours: number;
   sync_account: string;
   purge_enabled: boolean; purge_older_than_days: number;
+  purge_embeddings_enabled: boolean;
 }
 export interface PurgeStatus {
-  days: number; enabled: boolean; last_run_utc: number | null;
-  games_due: number;
+  days: number; enabled: boolean; embeddings_enabled: boolean;
+  last_run_utc: number | null;
+  games_due: number; embed_positions_due: number;
 }
 export interface PurgeResult {
-  games: number; cutoff?: number; freed_bytes?: number;
+  games: number; positions?: number; cutoff?: number; freed_bytes?: number;
   vacuum_error?: string;
 }
 export interface SettingsResponse {

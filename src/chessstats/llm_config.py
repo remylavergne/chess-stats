@@ -34,6 +34,10 @@ DEFAULTS: dict = {
     # are never touched. Off by default — deleting is opt-in (see purge.py)
     "purge_enabled": False,
     "purge_older_than_days": 180,   # 30..3650
+    # also drop the cached position embeddings of past-window positions
+    # (the Patterns cache — by far the biggest table; a refresh re-embeds
+    # anything inside the window again). Same window as the text sweep.
+    "purge_embeddings_enabled": False,
 }
 KEYS = frozenset(DEFAULTS)
 _STR_KEYS = ("llm_url", "llm_model", "api_key", "api_format",
@@ -105,7 +109,8 @@ def validate(patch: dict) -> dict:
                 raise ValueError("temperature must be a number")
             if not 0.0 <= val <= 2.0:
                 raise ValueError("temperature must be between 0 and 2")
-        elif key in ("auto_sync_enabled", "purge_enabled"):
+        elif key in ("auto_sync_enabled", "purge_enabled",
+                     "purge_embeddings_enabled"):
             if not isinstance(val, bool):
                 raise ValueError(f"{key} must be a boolean")
         elif key == "purge_older_than_days":
