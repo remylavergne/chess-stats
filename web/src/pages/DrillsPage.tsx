@@ -44,14 +44,17 @@ function DrillCard({ user, item, onDone, onExit }: {
   // movable.dests so illegal drags never even start (dots mark the options)
   const dests = useMemo<Map<Key, Key[]>>(() => {
     const m = new Map<Key, Key[]>();
-    if (result) return m;
+    // while the graded POST is in flight the optimistic position is the
+    // OPPONENT's to move — dots there would invite a second drop that
+    // play() ignores anyway
+    if (result || busy) return m;
     for (const mv of game.current.moves({ verbose: true })) {
       const l = m.get(mv.from as Key) ?? [];
       l.push(mv.to as Key);
       m.set(mv.from as Key, l);
     }
     return m;
-  }, [fen, result]);
+  }, [fen, result, busy]);
 
   // tint the squares of the opponent's move that produced this position
   // (prev_uci comes from move.ply-1 server-side — a bare FEN carries no
@@ -101,18 +104,23 @@ function DrillCard({ user, item, onDone, onExit }: {
   async function play(from: string, to: string) {
     if (result || busy) return;
     const uci = from + to; // chessground sends no promotion suffix; server assumes q
-    // validate on a throwaway copy: if the POST fails, game.current must NOT
-    // have advanced, so the same move can simply be retried
-    let ok = false, over = false;
+    const preFen = fen;
+    // validate on a throwaway copy: if the POST fails, the pre-move replay
+    // must be restorable so the same move can simply be retried
+    let probe: Chess;
     try {
-      const probe = new Chess(fen);
-      ok = !!probe.move({ from, to, promotion: "q" });
-      over = probe.isGameOver();
-    } catch { /* illegal */ }
-    if (!ok) return;
+      probe = new Chess(preFen);
+      if (!probe.move({ from, to, promotion: "q" })) return;
+    } catch { return /* illegal */ }
     // ordinary piece drops are silent; only a move that ends the game sings
-    if (over) playGameOver();
+    if (probe.isGameOver()) playGameOver();
     setBusy(true); setErr(null);
+    // chessground drew the drop into its own state instantly; mirror it in
+    // React state NOW. Without this the next render (busy=true) re-applies
+    // the OLD fen through Board's sync effect, the piece visibly bounces
+    // back home, then jumps to its destination when the verdict lands.
+    game.current = probe;
+    setFen(probe.fen());
     const practice = graded.current;
     try {
       const r = await api.drillsAttempt(user, item.move_id, uci, practice);
@@ -125,8 +133,10 @@ function DrillCard({ user, item, onDone, onExit }: {
       if (!practice) { graded.current = true; onDone(); }
     } catch (e) {
       setErr(String(e));
-      // chessground already drew the move into its own state; bump `sync` so
-      // the Board effect restores fen/turnColor/dests for a clean retry
+      // the server rejected the move: undo the optimistic replay, and bump
+      // `sync` so Board re-applies fen/turnColor/dests for a clean retry
+      game.current = new Chess(preFen);
+      setFen(preFen);
       setSync(s => s + 1);
     }
     finally { setBusy(false); }

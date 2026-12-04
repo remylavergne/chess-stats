@@ -5,6 +5,12 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-04
+- **Drill piece stops bouncing** — dropping a piece used to snap it back to
+  its home square for the ~1 s the grading POST takes, then jump to where
+  you dropped it (React re-applied the pre-move FEN while waiting for the
+  server). The move is now applied optimistically and rolled back only if
+  the server rejects it; legal-move dots also pause while grading so the
+  opponent's turn can't be dragged into.
 - **Drill card stops jumping when the verdict lands** — the header's skip
   button grew `sm`→`lg` the moment a verdict appeared (and gained a letter),
   shoving the board ~8 px down. Header buttons now keep a pinned size and a
