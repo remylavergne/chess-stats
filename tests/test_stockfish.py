@@ -61,6 +61,22 @@ def test_batch_dedups_by_position(pool):
     assert len(res) == 2
 
 
+def test_fairy_fen_refused_not_fatal(pool):
+    """Stockfish 19 EXITS on fairy FENs (lichess "From Position" starts:
+    >16 pieces / >8 pawns) — the pool must report None for that job and keep
+    serving the rest of the batch (job-wedge regression)."""
+    fairy = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/QQQQKQQQ w kq -"
+    many_pawns = "rnbqkb2/pppppp1P/8/6p1/8/8/PPPPPPPP/QQQQKQQQ b Qq -"
+    res = pool.evaluate_batch([(fairy, 8, 3), (MATE_IN_1, 8, 1),
+                               (many_pawns, 8, 1), (START, 8, 1)])
+    assert res[(fairy, 3)] is None
+    assert res[(many_pawns, 1)] is None
+    (ev,) = res[(MATE_IN_1, 1)]                      # batch survived the deaths
+    assert ev.mate_in == 1
+    (ev2,) = res[(START, 1)]
+    assert ev2.depth == 8
+
+
 def test_params_hash_stable():
     assert params_hash({"depth": 16, "multipv": 3}) == params_hash(
         {"multipv": 3, "depth": 16})

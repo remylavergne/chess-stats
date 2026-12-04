@@ -27,8 +27,12 @@ _PHASE_CASE = ("CASE WHEN pos.piece_count >= 28 THEN 'opening' "
 
 
 def _self_player(conn: sqlite3.Connection, account: str) -> int:
+    # a username resolves to its session's canonical self player, whichever
+    # of the session's handles was used (self_player_id link, or the legacy
+    # account_id ownership for unlinked rows)
     row = conn.execute(
-        """SELECT p.id FROM player p JOIN account a ON a.id=p.account_id
+        """SELECT p.id FROM player p
+           JOIN account a ON (a.self_player_id = p.id OR a.id = p.account_id)
            WHERE a.username=? AND p.kind='self' LIMIT 1""", (account,)).fetchone()
     if not row:
         raise KeyError(f"no self player for account {account!r}")

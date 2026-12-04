@@ -260,9 +260,9 @@ export function SettingsPage() {
                    placeholder={String(defaults?.auto_sync_interval_hours)}
                    onChange={(v) => set("auto_sync_interval_hours", Number(v))}
                    hint="1–168. Timer restarts on every sync, manual ↻ included." />
-            <Field label="Username" value={s.sync_account} placeholder="chess.com username"
+            <Field label="Username" value={s.sync_account} placeholder="chess.com or lichess username"
                    onChange={(v) => set("sync_account", v)}
-                   hint="Which account to pull. Empty = auto-sync stays off even when the box is checked." />
+                   hint="One handle is enough — it syncs every account linked to that session. Empty = auto-sync stays off even when the box is checked." />
           </div>
           <p className="text-xs text-muted-foreground">
             The server checks every minute and runs the same fetch + engine

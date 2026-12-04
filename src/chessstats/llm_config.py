@@ -27,7 +27,8 @@ DEFAULTS: dict = {
     # the server thread checks these settings every poll, no restart needed)
     "auto_sync_enabled": False,
     "auto_sync_interval_hours": 24.0,
-    "sync_account": "",             # chess.com username to sync; empty = skip
+    "sync_account": "",             # session handle (chess.com OR lichess
+                                    # username); syncs every linked account
 }
 KEYS = frozenset(DEFAULTS)
 _STR_KEYS = ("llm_url", "llm_model", "api_key", "api_format",

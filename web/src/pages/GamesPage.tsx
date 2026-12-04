@@ -3,6 +3,7 @@ import { api, type GameRow, type GamesStats, type SyncStatus } from "@/lib/api";
 import { Close, Search } from "@icon-park/react";
 import { Segmented, type SegOpt } from "@/components/Segmented";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
@@ -65,6 +66,10 @@ function GameCard({ g, onOpen, onFav }: {
         <div className="flex items-center gap-2">
           <TimeClassBadge timeClass={g.time_class} timeControl={g.time_control}
                           className="text-[10px] px-1.5 py-0" />
+          {g.source === "lichess" && (
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0"
+                   title="imported from lichess">lichess</Badge>
+          )}
           <span className="text-[11px] text-muted-foreground tabular-nums">{when(g.start_utc)}</span>
           {g.last_opened_utc == null && (
             <span title="you have not opened this game yet"
@@ -218,6 +223,11 @@ const FAV_OPTS: SegOpt[] = [
   { v: "all", label: "all" },
   { v: "fav", label: "fav", icon: <StarIcon on size={12} /> },
 ];
+const SITE_OPTS: SegOpt[] = [
+  { v: "all", label: "all" },
+  { v: "chesscom", label: "chess.com" },
+  { v: "lichess", label: "lichess" },
+];
 
 export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number) => void }) {
   const [rows, setRows] = useState<GameRow[]>([]);
@@ -230,6 +240,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   const [debrief, setDebrief] = usePersistentState("chessstats.games.debrief", "all");
   const [seen, setSeen] = usePersistentState("chessstats.games.seen", "all");
   const [fav, setFav] = usePersistentState("chessstats.games.fav", "all");
+  const [site, setSite] = usePersistentState("chessstats.games.site", "all");
   const [q, setQ] = usePersistentState("chessstats.games.q", "");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -244,10 +255,11 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   }, [user, tc]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setOffset(0); }, [result, flag, analysis, debrief, seen, fav, q]);
+  useEffect(() => { setOffset(0); }, [result, flag, analysis, debrief, seen, fav, site, q]);
   useEffect(() => { api.syncStatus().then(setSync).catch(() => {}); }, [busy]);
 
   const filtered = rows.filter((g) => {
+    if (site !== "all" && g.source !== site) return false;
     if (result !== "all" && myResult(g) !== result) return false;
     if (flag === "flagged" && !(g.fair_play_level && FLAGGED[g.fair_play_level])) return false;
     if (flag === "clear" && g.fair_play_level !== "clear") return false;
@@ -266,7 +278,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   });
   const shown = filtered.slice(offset, offset + PAGE);
   const anyFilter = result !== "all" || flag !== "all" || analysis !== "all"
-    || debrief !== "all" || seen !== "all" || fav !== "all" || q !== "";
+    || debrief !== "all" || seen !== "all" || fav !== "all" || site !== "all" || q !== "";
   const unseen = rows.filter((g) => g.last_opened_utc == null).length;
   const faved = rows.filter((g) => g.favorited).length;
 
@@ -307,8 +319,9 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   return (
     <div className="mx-auto max-w-5xl p-4 flex flex-col gap-4">
       <How storeKey="chessstats.how.games">
-        <Def term="every card is one game you own">fetched from chess.com, then run through your local
-          Stockfish — the labels and numbers on the card come from that analysis, not from chess.com.</Def>
+        <Def term="every card is one game you own">fetched from chess.com and lichess, then run through
+          your local Stockfish — the labels and numbers on the card come from that analysis, not from the
+          sites.</Def>
         <Def term="accuracy on the card">chess.com's 0–100 scale, recomputed here: each move is charged
           by how much win chance it gave up, the charge is capped so one blunder can't zero a game, and
           the average decides the number. Calibrated against the site's own published accuracies
@@ -342,14 +355,14 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
             </div>
             {(anyFilter || tc !== "all") && (
               <Button size="sm" variant="ghost" className="h-7 text-xs px-2" title="reset every filter including the time class"
-                      onClick={() => { setTc("all"); setResult("all"); setFlag("all"); setAnalysis("all"); setDebrief("all"); setSeen("all"); setFav("all"); setQ(""); }}>
+                      onClick={() => { setTc("all"); setResult("all"); setFlag("all"); setAnalysis("all"); setDebrief("all"); setSeen("all"); setFav("all"); setSite("all"); setQ(""); }}>
                 ✕ clear all
               </Button>
             )}
             <span className="ml-auto text-xs text-muted-foreground">
               {anyFilter || tc !== "all" ? `${filtered.length} of ${rows.length} games` : ""}
             </span>
-            <Button size="sm" variant="outline" className="h-7 text-xs px-2.5" title="fetch new games from chess.com"
+            <Button size="sm" variant="outline" className="h-7 text-xs px-2.5" title="fetch new games from chess.com and lichess"
                     onClick={refresh} disabled={busy}>
               {busy ? "↻ fetching…" : "↻ refresh"}
             </Button>
@@ -358,6 +371,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
             <Segmented label="speed" value={tc}
                        onChange={(v) => { setTc(v); setOffset(0); }} options={SPEED_OPTS} />
             <Separator orientation="vertical" className="self-stretch opacity-60" />
+            <Segmented label="site" value={site} onChange={setSite} options={SITE_OPTS} />
             <Segmented label="result" value={result} onChange={setResult} options={RESULT_OPTS} />
             <Segmented label="opp" value={flag} onChange={setFlag} options={FLAG_OPTS} />
             <Segmented label="engine" value={analysis} onChange={setAnalysis} options={ENGINE_OPTS} />

@@ -29,6 +29,20 @@ def params_hash(params: dict) -> str:
     return hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()
 
 
+class UnsearchablePosition(Exception):
+    """The engine refused the FEN and *exits* on it — Stockfish 19 prints
+    `info string CRITICAL ERROR: ... Unsupported position. WHITE has more
+    than 8 pawns / Too many pieces for WHITE` for fairy starts (lichess
+    "From Position" games: 13 pawns, 7 extra queens) and dies. The worker
+    respawns the engine and reports None so the caller records the refusal
+    instead of hanging on a dead pipe (job-wedge regression)."""
+
+    def __init__(self, fen: str, reason: str) -> None:
+        super().__init__(f"engine refused position: {reason}")
+        self.fen = fen
+        self.reason = reason
+
+
 class StockfishProcess:
     """Single UCI engine subprocess. Call evaluate() sequentially on it."""
 
@@ -70,7 +84,9 @@ class StockfishProcess:
 
     def evaluate(self, fen: str, depth: int, multipv: int = 1) -> list[Evaluation]:
         """Search `fen` to `depth`. Returns multipv lines (index 1..N).
-        cp is side-to-move POV; mate_in signed same way."""
+        cp is side-to-move POV; mate_in signed same way.
+        Raises UnsearchablePosition if the engine refuses `fen` (fairy FEN:
+        >8 pawns, >16 pieces — it prints CRITICAL ERROR and exits)."""
         self._send(f"setoption name MultiPV value {multipv}")
         self._send(f"position fen {fen}")
         self._send(f"go depth {depth}")
@@ -79,7 +95,15 @@ class StockfishProcess:
         line_by_depth: dict[int, str] = {}      # multipv-1 line per depth
         final_best: Optional[str] = None
         while True:
-            line = self.p.stdout.readline().strip()  # type: ignore[union-attr]
+            raw = self.p.stdout.readline()      # type: ignore[union-attr]
+            if not raw:
+                raise RuntimeError("stockfish process died")
+            line = raw.strip()
+            if "CRITICAL ERROR" in line:
+                # the `position` (or option) command was refused: anything
+                # this engine might print next is stale-board garbage.
+                # SF prints this for fairy FENs, then hangs or exits.
+                raise UnsearchablePosition(fen, line)
             if line.startswith("bestmove"):
                 final_best = line.split()[1] if len(line.split()) > 1 else None
                 break
@@ -172,14 +196,26 @@ class StockfishPool:
                 break
             fen, depth, multipv, sink = item
             if (fen, multipv) not in sink:       # dedup: first job wins
-                sink[(fen, multipv)] = proc.evaluate(fen, depth, multipv)
+                try:
+                    sink[(fen, multipv)] = proc.evaluate(fen, depth, multipv)
+                except UnsearchablePosition:
+                    # fairy FEN: no eval, and the engine usually exits on it —
+                    # reap the refused process (no zombie/hash lingering) and
+                    # respawn so the rest of the batch keeps running
+                    sink[(fen, multipv)] = None
+                    try:
+                        proc.close()
+                    except Exception:
+                        pass
+                    proc = StockfishProcess(self.path, self.hash_mb)
             self._q.task_done()
         proc.close()
 
     def evaluate_batch(
         self, jobs: Sequence[tuple[str, int, int]]
-    ) -> dict[tuple[str, int], list[Evaluation]]:
-        """jobs = (fen, depth, multipv); dedup by (fen, multipv). Blocking."""
+    ) -> dict[tuple[str, int], Optional[list[Evaluation]]]:
+        """jobs = (fen, depth, multipv); dedup by (fen, multipv). Blocking.
+        A refused (fairy/illegal-for-uci) FEN maps to None, never raises."""
         clean: dict[tuple[str, int], int] = {}
         for fen, depth, multipv in jobs:
             clean.setdefault((fen, multipv), depth)

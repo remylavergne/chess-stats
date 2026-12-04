@@ -25,6 +25,7 @@ export interface Analysis {
   game_id: number; policy: string; eval_run_id: number | null;
   start_fen: string; moves: Move[];
   time_class: string; time_control: string | null;
+  url: string | null;
   accuracy: { white: number; black: number } | null;
   lichess_accuracy: { white: number | null; black: number | null } | null;
   site_accuracy: { white: number; black: number } | null;
@@ -288,10 +289,22 @@ export interface SettingsTestResult {
   embeddings_ok: boolean | null; embeddings_error?: string;
 }
 
-export interface Account { username: string; games: number; last_utc: number | null }
+export interface Account {
+  self_player_id: number;
+  username: string; lichess_username: string | null;
+  games: number; chesscom_games: number; lichess_games: number;
+  last_utc: number | null;
+}
 
 export const api = {
   accounts: () => j<Account[]>("/api/accounts"),
+  linkSession: (username: string, addUsername: string, addSource = "lichess") =>
+    j<{ self_player_id: number; names: Record<string, string> }>(
+      "/api/sessions", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username, add_username: addUsername,
+                               add_source: addSource }),
+      }),
   games: (p: Record<string, string | number>) =>
     j<GameRow[]>(`/api/games?${new URLSearchParams(
       Object.entries(p).map(([k, v]) => [k, String(v)]))}`),

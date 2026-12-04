@@ -152,6 +152,13 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
         <TimeClassBadge timeClass={a.time_class} timeControl={a.time_control} />
         {a.opening && <Badge variant="secondary">{a.opening.eco} · {a.opening.name}</Badge>}
         {a.termination && <span className="text-xs text-muted-foreground">{a.termination}</span>}
+        {a.url && (
+          <a href={a.url} target="_blank" rel="noopener"
+             className="text-xs text-muted-foreground hover:underline"
+             title={`the original game on ${a.source === "lichess" ? "lichess" : "chess.com"}`}>
+            view on {a.source === "lichess" ? "lichess" : "chess.com"} ↗
+          </a>
+        )}
         <Button size="sm" variant="ghost" className="ml-auto"
                 title={a.favorited ? "unfavorite" : "favorite"}
                 aria-pressed={a.favorited}
@@ -167,7 +174,7 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
         </Button>
         <Button size="sm" variant="outline" onClick={openInLichess}
                 title="opens lichess.org/paste with this game (auto-import + analysis via the chess-to-lichess extension)">
-          Open in Lichess ↗
+          Analyze on Lichess ↗
         </Button>
       </div>
 

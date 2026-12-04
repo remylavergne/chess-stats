@@ -40,6 +40,27 @@ def open_db(path: str | Path, *, create: bool = True,
     return conn
 
 
+def session_for(conn: sqlite3.Connection, username: str) -> "dict | None":
+    """Resolve either handle of a session to its canonical self player:
+    {"self_player_id": int, "names": {source: username}}; None = unknown.
+    Link direction: account.self_player_id points every row of the session
+    at one self player; the legacy a.id=p.account_id edge keeps
+    pre-backfill rows resolvable."""
+    row = conn.execute(
+        """SELECT p.id AS pid FROM player p
+           JOIN account a ON (a.self_player_id = p.id OR a.id = p.account_id)
+           WHERE a.username=? AND p.kind='self' LIMIT 1""",
+        (username,)).fetchone()
+    if row is None:
+        return None
+    pid = row["pid"]
+    names = {r["source"]: r["username"] for r in conn.execute(
+        """SELECT source, username FROM account
+           WHERE self_player_id=? OR id=(SELECT account_id FROM player WHERE id=?)""",
+        (pid, pid))}
+    return {"self_player_id": pid, "names": names}
+
+
 def location_file(path: str | Path) -> Path:
     """Sidecar that records where a database lives when it has been moved
     (the app keeps a redirect at every location it has occupied, so the
@@ -73,6 +94,9 @@ ADDITIVE_V1 = {  # column -> table; safe in-place additions under schema v1
     # vectors are keyed by (model, describe() version): a richer descriptor is a
     # different text, so old rows are stale and re-embed. Default 0 = pre-version
     "position_embedding": ["dver INTEGER NOT NULL DEFAULT 0"],
+    # multi-source sessions: every account row of one session points at the
+    # session's canonical self player (the handle created first)
+    "account": ["self_player_id INTEGER REFERENCES player(id)"],
 }
 
 # tables added to v1 after first release: dev DBs keep their data, fresh
@@ -184,6 +208,13 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
             conn.execute(
                 "UPDATE game SET start_fen = NULL WHERE start_fen = ?",
                 (chess.STARTING_FEN,))
+        if added and table == "account":
+            # pre-link sessions: every existing account already owns its own
+            # self player, so it IS the session's canonical one
+            conn.execute(
+                """UPDATE account SET self_player_id = (
+                       SELECT id FROM player
+                       WHERE account_id = account.id AND kind='self')""")
         conn.commit()
 
 
