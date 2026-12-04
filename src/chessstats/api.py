@@ -491,6 +491,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         if me is None:
             # handle owns no library: empty record (was zero rows before)
             return {"games": 0, "wins": 0, "draws": 0, "losses": 0,
+                    "chesscom_games": 0, "lichess_games": 0,
                     "score_pct": None, "avg_accuracy": None,
                     "avg_lichess_accuracy": None, "errors_per_game": None}
         where = ["gp.player_id=?"]; params: list = [me]
@@ -499,6 +500,8 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         clause = "WHERE " + " AND ".join(where)
         rec = conn.execute(
             f"""SELECT COUNT(*) AS n,
+                       SUM(g.source='chesscom') AS cc,
+                       SUM(g.source='lichess') AS li,
                        SUM(CASE WHEN (g.result='white' AND gp.color='white')
                                   OR (g.result='black' AND gp.color='black')
                              THEN 1 ELSE 0 END) AS wins,
@@ -538,6 +541,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         return {
             "games": n, "wins": rec["wins"] or 0, "draws": rec["draws"] or 0,
             "losses": n - (rec["wins"] or 0) - (rec["draws"] or 0),
+            "chesscom_games": rec["cc"] or 0, "lichess_games": rec["li"] or 0,
             "score_pct": round(100 * ((rec["wins"] or 0) + 0.5 * (rec["draws"] or 0)) / n, 1) if n else None,
             "avg_accuracy": round(acc, 1) if acc is not None else None,
             "avg_lichess_accuracy": round(lacc, 1) if lacc is not None else None,

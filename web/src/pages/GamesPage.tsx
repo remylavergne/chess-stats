@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
 import { TimeClassBadge, TimeClassIcon } from "@/components/TimeClassBadge";
+import { SiteIcon } from "@/components/SiteIcon";
 import { StarIcon } from "@/components/StarToggle";
 import { Def, How } from "@/components/How";
 import { usePersistentState } from "@/lib/store";
@@ -388,6 +389,21 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
             <span className="text-muted-foreground text-xs uppercase tracking-wide">
               {stats.games} {tc === "all" ? "games" : tc}
             </span>
+            {(stats.chesscom_games > 0 || stats.lichess_games > 0) && (
+              <span className="flex items-center gap-2 text-xs text-muted-foreground"
+                    title="games per site (in the current filter)">
+                {stats.chesscom_games > 0 && (
+                  <span className="flex items-center gap-1">
+                    <SiteIcon site="chesscom" />{stats.chesscom_games}
+                  </span>
+                )}
+                {stats.lichess_games > 0 && (
+                  <span className="flex items-center gap-1">
+                    <SiteIcon site="lichess" />{stats.lichess_games}
+                  </span>
+                )}
+              </span>
+            )}
             <span className="flex gap-2 font-mono">
               <span style={{ color: "var(--success)" }}>{stats.wins}W</span>
               <span className="text-muted-foreground">{stats.draws}D</span>

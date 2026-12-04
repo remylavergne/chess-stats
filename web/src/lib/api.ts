@@ -85,6 +85,7 @@ export interface GameRow {
 
 export interface GamesStats {
   games: number; wins: number; draws: number; losses: number;
+  chesscom_games: number; lichess_games: number;
   score_pct: number | null; avg_accuracy: number | null;
   avg_lichess_accuracy: number | null;
   errors_per_game: number | null;

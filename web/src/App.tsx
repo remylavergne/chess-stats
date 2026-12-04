@@ -8,6 +8,7 @@ import { DrillsPage } from "@/pages/DrillsPage";
 import { CoachPage } from "@/pages/CoachPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { Segmented } from "@/components/Segmented";
+import { SiteIcon, SITE_LABEL } from "@/components/SiteIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,13 +22,11 @@ const LS_KEY = "chessstats.user";
 // site logo + handle + that site's game count, repeated per linked handle
 function SiteTag({ source, name, games }:
   { source: "chesscom" | "lichess"; name: string; games: number }) {
-  const label = source === "chesscom" ? "chess.com" : "lichess";
   return (
-    <span className="flex items-center gap-1.5" title={`${games} ${label} games`}>
+    <span className="flex items-center gap-1.5" title={`${games} ${SITE_LABEL[source]} games`}>
       {/* lichess' mark is black line-art: give it a light chip so it reads
           on the dark theme too */}
-      <img src={`/${source}.png`} alt={label} title={label}
-           className={`size-4 shrink-0 ${source === "lichess" ? "rounded-sm dark:bg-white" : ""}`} />
+      <SiteIcon site={source} />
       <span>{name}</span>
       <span className="text-xs text-muted-foreground tabular-nums">{games}</span>
     </span>
