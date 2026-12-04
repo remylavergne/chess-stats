@@ -5,6 +5,16 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-04
+- **Ask the coach — chat about a game** — a conversation thread on every
+  game page. Click a moment dot (or a move in the quality table) and ask
+  about exactly that move: the question carries the focused ply, and the
+  answer is grounded only in the app's deterministic facts — labels, win
+  chances, engine lines — plus your whole history (profile, error profile,
+  repertoire in the opening, habit clusters, costliest past decisions), so
+  the coach can connect the blunder to the pattern family you keep falling
+  into. The thread is saved per game (with the ply each turn was about)
+  and survives reloads; "clear thread" starts over. The model never
+  re-grades a move and never invents a number.
 - **Drill piece stops bouncing** — dropping a piece used to snap it back to
   its home square for the ~1 s the grading POST takes, then jump to where
   you dropped it (React re-applied the pre-move FEN while waiting for the
