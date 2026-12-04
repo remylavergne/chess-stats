@@ -242,6 +242,9 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             """SELECT p.id AS self_player_id,
                       p.source_username AS username,
                       (SELECT a.username FROM account a
+                        WHERE a.self_player_id=p.id AND a.source='chesscom')
+                          AS chesscom_username,
+                      (SELECT a.username FROM account a
                         WHERE a.self_player_id=p.id AND a.source='lichess')
                           AS lichess_username,
                       COUNT(DISTINCT gp.game_id) AS games,
@@ -440,6 +443,11 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                         WHERE gp.player_id=? AND gla.game_id IN ({marks})""",
                     [me, *ids]):
                     extra[r["gid"]]["lichess_accuracy"] = r["lichess_accuracy"]
+        # debrief/moments state is language-scoped, and the language is the
+        # SESSION's (each account may sit on a different language)
+        coach_lang = llm_config.current_language(
+            conn, session_for(conn, account)["self_player_id"]
+            if account and session_for(conn, account) else None)
         for r in conn.execute(
             f"""SELECT g.id AS gid,
                        EXISTS(SELECT 1 FROM game_coach gc
@@ -448,8 +456,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                        (SELECT COUNT(*) FROM moment_coach mc
                         WHERE mc.game_id=g.id AND mc.lang=?) AS moments
                 FROM game g WHERE g.id IN ({marks})""",
-            [llm_config.current_language(conn),
-             llm_config.current_language(conn), *ids]):
+            [coach_lang, coach_lang, *ids]):
             extra[r["gid"]].update(debriefed=r["debriefed"], moments=r["moments"])
         # opponent suspicion level for analyzed games (one reference pass)
         analyzed_ids = [g["id"] for g in games if g["analyzed"]]
@@ -1064,8 +1071,9 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     # --------------------------------------------------------------- report
 
     @app.get("/report/latest")
-    def report_latest(conn: sqlite3.Connection = Depends(get_conn)) -> dict | None:
-        return report.latest_report(conn)
+    def report_latest(account: Optional[str] = None,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict | None:
+        return report.latest_report(conn, account)
 
     @app.post("/report")
     def report_generate(body: ReportBody,
@@ -1080,28 +1088,60 @@ def create_app(db_path: str | Path = DEFAULT_DB,
 
     # --------------------------------------------------------------- settings
 
+    def _account_pid(conn: sqlite3.Connection, account: str | None) -> int | None:
+        """Canonical self id for ?account=. Unknown handle (a fresh login
+        that never synced, so no account row yet) = no account layer: the
+        global settings, like every other account-scoped endpoint."""
+        if not account:
+            return None
+        sess = session_for(conn, account)
+        return None if sess is None else sess["self_player_id"]
+
     @app.get("/settings")
-    def settings_get(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-        return {"settings": llm_config.resolve(conn),
+    def settings_get(account: Optional[str] = None,
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Effective settings. With ?account=: the layering for THAT session
+        (account_config over the global row) — the Settings page edits the
+        logged-in account this way."""
+        return {"settings": llm_config.resolve(conn,
+                                               _account_pid(conn, account)),
                 "defaults": dict(llm_config.DEFAULTS),
-                "env": llm_config.env_overrides()}
+                "env": llm_config.env_overrides(),
+                "account_keys": sorted(llm_config.ACCOUNT_KEYS)}
 
     @app.post("/settings")
-    def settings_save(body: SettingsBody,
+    def settings_save(body: SettingsBody, account: Optional[str] = None,
                       conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """With ?account=: each key lands in its own layer — account-scoped
+        keys (model, language, sync) in that session's row, global keys
+        (embeddings, purge) in the shared row, exactly as displayed."""
         try:
-            llm_config.save_settings(conn, body.settings)
+            pid = _account_pid(conn, account)
+            if pid is None:
+                llm_config.save_settings(conn, body.settings)
+            else:
+                acct = {k: v for k, v in body.settings.items()
+                        if k in llm_config.ACCOUNT_KEYS}
+                glob = {k: v for k, v in body.settings.items()
+                        if k not in llm_config.ACCOUNT_KEYS}
+                if glob:
+                    llm_config.save_settings(conn, glob)
+                if acct:
+                    llm_config.save_account_settings(conn, pid, acct)
         except ValueError as e:
             raise HTTPException(422, str(e))
-        return {"settings": llm_config.resolve(conn)}
+        return {"settings": llm_config.resolve(conn, pid)}
 
     @app.post("/settings/test")
-    def settings_test(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-        """Live probe of the SAVED settings: one cheap chat (or, for the
-        ollama format, GET /api/tags — no generation) plus an embeddings
-        round-trip when embed_url is set. Never 5xx: the answer is in the
-        payload so the Settings page can render it."""
-        cfg = llm_config.resolve(conn)
+    def settings_test(account: Optional[str] = None,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Live probe of the SAVED settings (for one session with
+        ?account=): one cheap chat (or, for the ollama format, GET
+        /api/tags — no generation) plus an embeddings round-trip when
+        embed_url is set. Never 5xx: the answer is in the payload so the
+        Settings page can render it."""
+        pid = _account_pid(conn, account)
+        cfg = llm_config.resolve(conn, pid)
         out: dict = {"model": cfg["llm_model"], "llm_url": cfg["llm_url"]}
         t0 = time.time()
         try:
@@ -1117,11 +1157,13 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                     # server without /api/tags: fall back to a tiny chat
                     report.chat([{"role": "user", "content": "ping"}],
                                 conn=conn, max_tokens=16,
-                                timeout=min(30, cfg["timeout"]))
+                                timeout=min(30, cfg["timeout"]),
+                                self_player_id=pid)
             else:
                 report.chat([{"role": "user", "content": "ping"}],
                             conn=conn, max_tokens=16,
-                            timeout=min(30, cfg["timeout"]))
+                            timeout=min(30, cfg["timeout"]),
+                            self_player_id=pid)
             out.update(ok=True, ms=int((time.time() - t0) * 1000))
         except Exception as e:
             out.update(ok=False, error=repr(e))
@@ -1473,9 +1515,12 @@ def create_app(db_path: str | Path = DEFAULT_DB,
 
     # ------------------------------------------------------------- autosync
     # One daemon loop per server: reads the DB settings every poll, so the
-    # toggle and interval take effect without a restart. The anchor is the
-    # newest fetch job — a manual ↻ refresh counts as a sync, so the timer
-    # never double-fetches right after a click. Disabled by default.
+    # toggle and interval take effect without a restart. Sync is PER SESSION:
+    # every self player's effective settings (global < its account_config
+    # row) decide whether its handles sync, on its own interval. The anchor
+    # is that session's newest fetch job — a manual ↻ refresh counts as a
+    # sync, so the timer never double-fetches right after a click. Disabled
+    # by default.
     # The loop also carries the once-a-day storage purge (Settings →
     # storage): same cheap-poll pattern, gated by purge_enabled.
 
@@ -1487,39 +1532,59 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         while not _stop.wait(sync_poll_seconds):
             try:
                 sconn = open_db(current_db())
+                due_accounts: list[str] = []
                 try:
-                    cfg = llm_config.resolve(sconn)
                     if _purged_ms == 0.0:
                         # survive restarts: the day clock starts at the last
                         # logged sweep, not at this server's boot
                         _purged_ms = float(purge.last_purge_utc(sconn) or 0)
-                    if (cfg["purge_enabled"] or cfg["purge_embeddings_enabled"]) \
+                    gcfg = llm_config.resolve(sconn)
+                    if (gcfg["purge_enabled"] or gcfg["purge_embeddings_enabled"]) \
                             and time.time() * 1000 - _purged_ms >= purge.DAY_LOOP_MS:
                         _purged_ms = time.time() * 1000
                         try:
-                            r = purge.purge(sconn, cfg["purge_older_than_days"],
-                                            notes=cfg["purge_enabled"],
-                                            embeddings=cfg["purge_embeddings_enabled"])
+                            r = purge.purge(sconn, gcfg["purge_older_than_days"],
+                                            notes=gcfg["purge_enabled"],
+                                            embeddings=gcfg["purge_embeddings_enabled"])
                             if (r["games"] or r["positions"]
                                     or r["stale_vectors"]):
                                 purge.vacuum(sconn)
                         except sqlite3.OperationalError:
                             pass    # DB busy (a job writes): tomorrow's poll retries
-                    account = (cfg["sync_account"] or "").strip()
-                    if not cfg["auto_sync_enabled"] or not account:
-                        continue
-                    last = sconn.execute(
-                        "SELECT MAX(finished_utc) AS t FROM job"
-                        " WHERE kind='fetch' AND status IN ('complete','failed')"
-                    ).fetchone()["t"]
-                    due = (last or 0) + cfg["auto_sync_interval_hours"] * 3_600_000
-                    if due > time.time() * 1000:
-                        continue
+                    # one sync decision per session (its effective settings
+                    # decide); the handle to fetch = the session's primary
+                    # account row — _run_refresh syncs every handle of the
+                    # session from it
+                    now_ms = time.time() * 1000
+                    for row in sconn.execute(
+                        """SELECT a.self_player_id AS pid, a.username AS handle
+                           FROM account a
+                           WHERE a.self_player_id IS NOT NULL
+                           GROUP BY a.self_player_id
+                           ORDER BY MIN(a.source)"""
+                    ).fetchall():
+                        cfg = llm_config.resolve(sconn, row["pid"])
+                        if not cfg["auto_sync_enabled"] or not row["handle"]:
+                            continue
+                        last = sconn.execute(
+                            """SELECT MAX(j.finished_utc) AS t FROM job j
+                               WHERE j.kind='fetch'
+                                 AND j.status IN ('complete','failed')
+                                 AND j.id IN (
+                                     SELECT j2.id FROM job j2
+                                     WHERE json_extract(j2.params,'$.username')
+                                           IN (SELECT username FROM account
+                                                 WHERE self_player_id=?))""",
+                            (row["pid"],)).fetchone()["t"]
+                        due = (last or 0) + cfg["auto_sync_interval_hours"] * 3_600_000
+                        if due <= now_ms:
+                            due_accounts.append(row["handle"])
                 finally:
                     sconn.close()
-                jid = jobs.create("fetch", {"username": account,
-                                            "analyze": True, "auto": True})
-                _run_refresh(jid, account, True, current_db(), pool)
+                for account in due_accounts:
+                    jid = jobs.create("fetch", {"username": account,
+                                                "analyze": True, "auto": True})
+                    _run_refresh(jid, account, True, current_db(), pool)
             except Exception:  # a bad poll must never kill the loop
                 continue
 

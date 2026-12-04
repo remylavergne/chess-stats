@@ -284,7 +284,6 @@ export interface LlmSettings {
   temperature: number; max_tokens: number; timeout: number;
   embed_url: string; embed_model: string;
   auto_sync_enabled: boolean; auto_sync_interval_hours: number;
-  sync_account: string;
   purge_enabled: boolean; purge_older_than_days: number;
   purge_embeddings_enabled: boolean;
   language: "en" | "fr";
@@ -304,6 +303,7 @@ export interface PurgeResult {
 }
 export interface SettingsResponse {
   settings: LlmSettings; defaults: LlmSettings; env: Partial<LlmSettings>;
+  account_keys?: string[] | null;
 }
 export interface SettingsTestResult {
   model: string; llm_url: string; ok: boolean; ms?: number; error?: string;
@@ -312,7 +312,8 @@ export interface SettingsTestResult {
 
 export interface Account {
   self_player_id: number;
-  username: string; lichess_username: string | null;
+  username: string; chesscom_username: string | null;
+  lichess_username: string | null;
   games: number; chesscom_games: number; lichess_games: number;
   last_utc: number | null;
 }
@@ -326,6 +327,9 @@ export const api = {
         body: JSON.stringify({ username, add_username: addUsername,
                                add_source: addSource }),
       }),
+  unlinkSource: (selfPlayerId: number, source: string) =>
+    j<{ ok: boolean }>(`/api/sessions/${selfPlayerId}/source?${new URLSearchParams({ source })}`,
+      { method: "DELETE" }),
   games: (p: Record<string, string | number>) =>
     j<GameRow[]>(`/api/games?${new URLSearchParams(
       Object.entries(p).map(([k, v]) => [k, String(v)]))}`),
@@ -421,8 +425,8 @@ export const api = {
   chatClear: (id: number, account: string) =>
     j<{ ok: boolean }>(`/api/games/${id}/chat?${new URLSearchParams({ account })}`,
       { method: "DELETE" }),
-  reportLatest: () =>
-    j<Report | null>("/api/report/latest"),
+  reportLatest: (account?: string) =>
+    j<Report | null>(`/api/report/latest${account ? `?account=${encodeURIComponent(account)}` : ""}`),
   reportGenerate: (account: string, days = 30) =>
     j<Report>("/api/report", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -437,7 +441,8 @@ export const api = {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ account, move_id: moveId, uci, practice }),
     }),
-  settings: () => j<SettingsResponse>("/api/settings"),
+  settings: (account?: string) =>
+    j<SettingsResponse>(`/api/settings${account ? `?account=${encodeURIComponent(account)}` : ""}`),
   purgeStatus: () => j<PurgeStatus>("/api/settings/purge"),
   purgeRun: () => j<PurgeResult>("/api/settings/purge/run", { method: "POST" }),
   dbLocation: () => j<DbLocation>("/api/settings/db"),
@@ -446,13 +451,16 @@ export const api = {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ path, mode }),
     }),
-  saveSettings: (s: Partial<LlmSettings>) =>
-    j<{ settings: LlmSettings }>("/api/settings", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ settings: s }),
-    }),
-  testSettings: () =>
-    j<SettingsTestResult>("/api/settings/test", { method: "POST" }),
+  saveSettings: (s: Partial<LlmSettings>, account?: string) =>
+    j<{ settings: LlmSettings }>(
+      `/api/settings${account ? `?account=${encodeURIComponent(account)}` : ""}`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ settings: s }),
+      }),
+  testSettings: (account?: string) =>
+    j<SettingsTestResult>(
+      `/api/settings/test${account ? `?account=${encodeURIComponent(account)}` : ""}`,
+      { method: "POST" }),
 };
 
 export const LABELS: Record<Label, { name: string; bg: string; fg: string; shape: "circle" | "square" | "diamond"; glyph: string; icon: string }> = {

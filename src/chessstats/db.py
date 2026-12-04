@@ -91,7 +91,8 @@ def resolve_db_location(start: str | Path) -> Path:
 
 ADDITIVE_V1 = {  # column -> table; safe in-place additions under schema v1
     "game": ["start_fen TEXT"],
-    "coach_report": ["title TEXT", "lang TEXT NOT NULL DEFAULT 'en'"],
+    "coach_report": ["title TEXT", "lang TEXT NOT NULL DEFAULT 'en'",
+                     "player_id INTEGER REFERENCES player(id)"],
     # generated coach text is keyed by language: a row written for one
     # language must never be served as if it were the other. Existing rows
     # were all generated in English.
@@ -154,6 +155,11 @@ CREATE TABLE IF NOT EXISTS habit_coach (
     fit_utc       INTEGER NOT NULL,
     updated_utc   INTEGER NOT NULL,
     PRIMARY KEY (player_id, lang)
+);""",
+    "account_config": """
+CREATE TABLE IF NOT EXISTS account_config (
+    self_player_id INTEGER PRIMARY KEY REFERENCES player(id),
+    settings       TEXT NOT NULL
 );""",
     "game_lichess_accuracy": """
 CREATE TABLE IF NOT EXISTS game_lichess_accuracy (

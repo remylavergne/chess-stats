@@ -129,7 +129,6 @@ def test_settings_autosync_validation(client):
     c, _ = client
     s = c.get("/settings").json()["settings"]
     assert s["auto_sync_enabled"] is False and s["auto_sync_interval_hours"] == 24.0
-    assert s["sync_account"] == ""
 
     bad = c.post("/settings", json={"settings": {"auto_sync_enabled": "yes"}})
     assert bad.status_code == 422
@@ -137,8 +136,7 @@ def test_settings_autosync_validation(client):
     assert bad.status_code == 422
 
     ok = c.post("/settings", json={"settings": {
-        "auto_sync_enabled": True, "auto_sync_interval_hours": 1,
-        "sync_account": USERNAME}})
+        "auto_sync_enabled": True, "auto_sync_interval_hours": 1}})
     assert ok.status_code == 200
     assert ok.json()["settings"]["auto_sync_enabled"] is True
 

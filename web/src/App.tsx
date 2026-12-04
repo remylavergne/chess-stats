@@ -16,7 +16,7 @@ import {
   Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator,
   SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { registerFr, useT } from "@/lib/i18n";
+import { registerFr, useLang, useT } from "@/lib/i18n";
 
 const LS_KEY = "chessstats.user";
 
@@ -59,6 +59,7 @@ function SiteTag({ source, name, games }:
 
 export default function App() {
   const t = useT();
+  const { setAccount } = useLang();
   const [user, setUser] = useState<string | null>(
     () => localStorage.getItem(LS_KEY));
   const [name, setName] = useState("");
@@ -78,6 +79,10 @@ export default function App() {
   useEffect(() => {
     api.accounts().then(setAccounts).catch(() => {});
   }, [user]);
+
+  // interface language follows the signed-in account (each session's own
+  // `language` setting; null on the login screen = the server-wide default)
+  useEffect(() => { setAccount(user); }, [user, setAccount]);
 
   // nav badge: drills scheduled for now. 60s poll so scheduled ones show up
   // without a reload; cleared on entering the tab (re-fetched next interval).
@@ -193,7 +198,8 @@ export default function App() {
                   <SelectLabel>{t("signed in — data is per account")}</SelectLabel>
                   {(accounts.some((a) => a.username === user)
                     ? accounts
-                    : [{ self_player_id: 0, username: user, lichess_username: null,
+                    : [{ self_player_id: 0, username: user, chesscom_username: null,
+                         lichess_username: null,
                          games: 0, chesscom_games: 0, lichess_games: 0,
                          last_utc: null }, ...accounts])
                     .map((a) => (
@@ -275,7 +281,7 @@ export default function App() {
           ) : tab === "coach" ? (
             <CoachPage user={user} />
           ) : (
-            <SettingsPage />
+            <SettingsPage user={user} onAccounts={setAccounts} />
           )}
           {/* layout spacer AFTER the page: keeps the fixed bottom bar above
               from covering the last card when scrolled to the end */}

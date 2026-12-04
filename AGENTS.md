@@ -12,6 +12,14 @@
   available to the user, one short "what/why" entry each). Update both whenever
   something ships.
 
+## Editing rules
+
+- **Never touch code unrelated to the requested change.** Keep the diff
+  scoped to the files/lines the task needs; incidental "improvements",
+  reformatting or renames in unrelated code are off-limits. (User,
+  2026-12-04, after a board-orientation regression found in code touched
+  only for i18n.)
+
 ## Git rules
 
 - **Never commit on your own.** Always ask the user first and show what would

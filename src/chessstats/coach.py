@@ -233,11 +233,25 @@ chances — phrase them as percentages. Mention the clock/time-trouble fact \
 only when present. No headings, no bullet lists, no preamble."""
 
 
+def owner_player_id(conn: sqlite3.Connection, game_id: int) -> int | None:
+    """The session id that OWNS a game (its canonical self player — every
+    game_player "mine" row points at it), or None for a game with no self
+    side (browsing an opponent's game). Coach text is generated in, and
+    looked up under, that session's language + model settings."""
+    r = conn.execute(
+        """SELECT gp.player_id AS pid FROM game_player gp
+           JOIN player p ON p.id=gp.player_id
+           WHERE gp.game_id=? AND p.kind='self' LIMIT 1""",
+        (game_id,)).fetchone()
+    return r["pid"] if r else None
+
+
 def generate_moment(conn: sqlite3.Connection, game_id: int, ply: int,
                     kind: str, policy: str = "chesscom_like_v2",
                     force: bool = False) -> dict:
     """One LLM call per moment; cached in moment_coach per language."""
-    lang = llm_config.current_language(conn)
+    owner = owner_player_id(conn, game_id)
+    lang = llm_config.current_language(conn, owner)
     if not force:
         row = conn.execute(
             "SELECT title, body_md, model, updated_utc FROM moment_coach "
@@ -252,8 +266,8 @@ def generate_moment(conn: sqlite3.Connection, game_id: int, ply: int,
         [{"role": "system",
           "content": MOMENT_SYSTEM + llm_config.language_instruction(lang)},
          {"role": "user", "content": json.dumps(payload)}],
-        conn=conn, max_tokens=1600)
-    model = llm_config.resolve(conn)["llm_model"]
+        conn=conn, max_tokens=1600, self_player_id=owner)
+    model = llm_config.resolve(conn, owner)["llm_model"]
     text = _strip_fences(reply or "")
     lines = text.split("\n", 1)
     title = lines[0].strip() if len(lines) == 2 else None
@@ -289,11 +303,12 @@ def generate_moments(conn: sqlite3.Connection, game_id: int,
 
 
 def cached_moments(conn: sqlite3.Connection, game_id: int) -> dict[int, dict]:
-    """Cached explanations for the current language, keyed by ply."""
+    """Cached explanations for the game's session language, keyed by ply."""
     rows = conn.execute(
         "SELECT ply, title, body_md, model, updated_utc FROM moment_coach "
         "WHERE game_id=? AND lang=?",
-        (game_id, llm_config.current_language(conn))).fetchall()
+        (game_id, llm_config.current_language(
+            conn, owner_player_id(conn, game_id)))).fetchall()
     return {r["ply"]: {"ply": r["ply"], "title": r["title"],
                        "body_md": r["body_md"], "model": r["model"],
                        "updated_utc": r["updated_utc"]} for r in rows}
@@ -398,7 +413,8 @@ def generate_debrief(conn: sqlite3.Connection, game_id: int,
                      policy: str = "chesscom_like_v2",
                      force: bool = False) -> dict:
     """One LLM call per game; result cached in game_coach per language."""
-    lang = llm_config.current_language(conn)
+    owner = owner_player_id(conn, game_id)
+    lang = llm_config.current_language(conn, owner)
     if not force:
         row = conn.execute(
             "SELECT title, body_md, model, updated_utc FROM game_coach "
@@ -414,8 +430,8 @@ def generate_debrief(conn: sqlite3.Connection, game_id: int,
         [{"role": "system",
           "content": COACH_SYSTEM + llm_config.language_instruction(lang)},
          {"role": "user", "content": json.dumps(facts)}],
-        conn=conn, max_tokens=3400)
-    model = llm_config.resolve(conn)["llm_model"]
+        conn=conn, max_tokens=3400, self_player_id=owner)
+    model = llm_config.resolve(conn, owner)["llm_model"]
     text = _strip_fences(reply or "")
     lines = text.split("\n", 1)
     title = lines[0].strip() if len(lines) == 2 else None
@@ -435,7 +451,8 @@ def cached_debrief(conn: sqlite3.Connection, game_id: int) -> dict | None:
     row = conn.execute(
         "SELECT title, body_md, model, updated_utc FROM game_coach "
         "WHERE game_id=? AND lang=?",
-        (game_id, llm_config.current_language(conn))).fetchone()
+        (game_id, llm_config.current_language(
+            conn, owner_player_id(conn, game_id)))).fetchone()
     if not row:
         return None
     return {"game_id": game_id, "title": row["title"], "body_md": row["body_md"],

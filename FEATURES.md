@@ -4,13 +4,13 @@ Catalog of everything the app does today, with the use case each one serves.
 Dates refer to when it shipped (see CHANGELOG.md).
 
 ## Language — français / English (2026-12-04)
-- **One FR/EN switch, UI + coach** — Settings picks the interface language;
-  every label, table, badge and "how to read this" panel follows it, as do
-  all coach texts generated afterwards (debrief, moment explanations, coach
-  and patterns reports). Coach texts are cached per language — each
-  language keeps its own copy, nothing is lost when you switch. Dates and
-  numbers use the matching locale; the coach chat answers in the language
-  you write in. *Use: review your games entirely in French.*
+- **One FR/EN switch, UI + coach** — Settings picks the interface language
+  per account; every label, table, badge and "how to read this" panel
+  follows it, as do all coach texts generated afterwards (debrief, moment
+  explanations, coach and patterns reports). Coach texts are cached per
+  language — each language keeps its own copy, nothing is lost when you
+  switch. Dates and numbers use the matching locale; the coach chat answers
+  in the language you write in. *Use: review your games entirely in French.*
 
 ## Mobile portrait (2026-12-04)
 - **Whole app on a phone** — fixed bottom tab bar (games · stats · habits ·
@@ -220,6 +220,16 @@ Dates refer to when it shipped (see CHANGELOG.md).
   (Patterns covers the timeless).*
 
 ## Settings
+- **This account** (2026-12-04) — the signed-in session's card: both linked
+  handles (chess.com / lichess) with their game counts, plus link and unlink
+  without leaving the page. Unlinking only removes the login handle; the
+  imported games stay with the session. *Use: manage which usernames open
+  this library.*
+- **Per-account settings** (2026-12-04) — chat model (URL, model, format,
+  key, temperature, max tokens, timeout), the FR/EN language switch and
+  automatic sync are stored per account: each session can run a different
+  coach model and syncs on its own timer. Embedding URL/model and storage
+  retention stay server-wide (one shared vector space, one database).
 - **LLM config** — model, endpoint, embedding URL, test button.
 - **Storage — retention** (2026-12-04) — optional window (1 month…3 years)
   over the two caches the server regenerates itself: the AI coach text of
@@ -237,9 +247,10 @@ Dates refer to when it shipped (see CHANGELOG.md).
   follows via a `.location` redirect) or start an empty database there. The
   old file is kept as a backup; blocked mid-job. *Use: move data to another
   disk without touching the command line.*
-- **Automatic sync** (2026-12-02) — on/off, interval hours, account: while
-  the server runs, new chess.com games get imported, analyzed, and labeled in
-  the background. *Use: wake up to a fresh library; NEW badges show additions.*
+- **Automatic sync** (2026-12-02, per-account since 2026-12-04) — on/off +
+  interval hours per account: while the server runs, each session's new
+  games get imported, analyzed, and labeled in the background on its own
+  schedule. *Use: wake up to a fresh library; NEW badges show additions.*
 
 ## Background pipeline (no UI, feeds everything)
 - **Sync + import** — chess.com archive fetch, PGN import, dedup; `/refresh`

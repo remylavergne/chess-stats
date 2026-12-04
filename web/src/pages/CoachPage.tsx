@@ -47,7 +47,7 @@ export function CoachPage({ user }: { user: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => { api.reportLatest().then(setRep).catch(() => {}); }, []);
+  useEffect(() => { api.reportLatest(user).then(setRep).catch(() => {}); }, [user]);
 
   async function generate() {
     setBusy(true); setErr(null);

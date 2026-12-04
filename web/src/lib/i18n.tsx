@@ -1,5 +1,5 @@
 import {
-  createContext, useCallback, useContext, useEffect, useState,
+  createContext, useCallback, useContext, useEffect, useRef, useState,
   type ReactNode,
 } from "react";
 import { api, type Lang } from "@/lib/api";
@@ -66,16 +66,20 @@ function lookup(lang: Lang, en: string,
 interface LangCtxValue {
   lang: Lang;
   setLang: (l: Lang) => void;
+  setAccount: (a: string | null) => void;
 }
 
-const LangCtx = createContext<LangCtxValue>({ lang: "en", setLang: () => {} });
+const LangCtx = createContext<LangCtxValue>({ lang: "en", setLang: () => {}, setAccount: () => {} });
 
 /** Wraps the app; must sit above anything calling useT/useLang. The language
  * comes from GET /settings (source of truth, works before login) mirrored to
- * localStorage so the next load never flashes the wrong language. */
+ * localStorage so the next load never flashes the wrong language. The UI
+ * language is the SIGNED-IN ACCOUNT's effective language: App calls
+ * setAccount on every switch, which re-pulls /settings?account=… . */
 export function LangProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(
     () => (localStorage.getItem(LS_KEY) === "fr" ? "fr" : "en"));
+  const accountRef = useRef<string | null>(null);
 
   const apply = useCallback((l: Lang) => {
     const v: Lang = l === "fr" ? "fr" : "en";
@@ -83,15 +87,25 @@ export function LangProvider({ children }: { children: ReactNode }) {
     setLangState(v);
   }, []);
 
-  useEffect(() => {
-    api.settings()
+  const pull = useCallback(() => {
+    api.settings(accountRef.current ?? undefined)
       .then((r) => apply(r.settings.language))
       .catch(() => {});          // offline: keep the localStorage mirror
   }, [apply]);
 
+  const setAccount = useCallback((a: string | null) => {
+    if (a === accountRef.current) return;
+    accountRef.current = a;
+    pull();
+  }, [pull]);
+
+  // first pull comes from App's effect calling setAccount(user) (the
+  // signed-in handle, or null on the login screen) — no bare mount pull:
+  // it would race that and clobber a per-account language with the global one.
+
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
-  return <LangCtx.Provider value={{ lang, setLang: apply }}>{children}</LangCtx.Provider>;
+  return <LangCtx.Provider value={{ lang, setLang: apply, setAccount }}>{children}</LangCtx.Provider>;
 }
 
 export function useLang(): LangCtxValue {
