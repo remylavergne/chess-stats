@@ -18,6 +18,22 @@ import {
 
 const LS_KEY = "chessstats.user";
 
+// site logo + handle + that site's game count, repeated per linked handle
+function SiteTag({ source, name, games }:
+  { source: "chesscom" | "lichess"; name: string; games: number }) {
+  const label = source === "chesscom" ? "chess.com" : "lichess";
+  return (
+    <span className="flex items-center gap-1.5" title={`${games} ${label} games`}>
+      {/* lichess' mark is black line-art: give it a light chip so it reads
+          on the dark theme too */}
+      <img src={`/${source}.png`} alt={label} title={label}
+           className={`size-4 shrink-0 ${source === "lichess" ? "rounded-sm dark:bg-white" : ""}`} />
+      <span>{name}</span>
+      <span className="text-xs text-muted-foreground tabular-nums">{games}</span>
+    </span>
+  );
+}
+
 export default function App() {
   const [user, setUser] = useState<string | null>(
     () => localStorage.getItem(LS_KEY));
@@ -26,6 +42,11 @@ export default function App() {
   const [gameId, setGameId] = useState<number | null>(null);
   const [tab, setTab] = useState<"games" | "dashboard" | "patterns" | "drills" | "coach" | "settings">("games");
   const [dueDrills, setDueDrills] = useState(0);
+  // "link a lichess username…" inline form (POST /sessions)
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkName, setLinkName] = useState("");
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkErr, setLinkErr] = useState<string | null>(null);
 
   // accounts on the server (each with its own scoped library): drives the
   // login picker and the header switcher. Re-fetched whenever the picker is
@@ -54,7 +75,8 @@ export default function App() {
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <p className="text-sm text-muted-foreground">
-              your chess.com games, analyzed move by move on your own machine.
+              your chess.com and lichess games, analyzed move by move on your
+              own machine.
             </p>
             {accounts.length > 0 && (
               <div className="flex flex-col gap-1.5">
@@ -64,7 +86,12 @@ export default function App() {
                 {accounts.map((a) => (
                   <Button key={a.username} variant="outline" className="justify-start"
                           onClick={() => { localStorage.setItem(LS_KEY, a.username); setUser(a.username); }}>
-                    {a.username}
+                    <span className="flex flex-col items-start gap-1">
+                      <SiteTag source="chesscom" name={a.username} games={a.chesscom_games} />
+                      {a.lichess_username && a.lichess_username !== a.username && (
+                        <SiteTag source="lichess" name={a.lichess_username} games={a.lichess_games} />
+                      )}
+                    </span>
                     <span className="ml-auto text-xs text-muted-foreground">
                       {a.games} game{a.games === 1 ? "" : "s"}
                     </span>
@@ -80,13 +107,15 @@ export default function App() {
               }
             }}>
               <Input value={name} onChange={(e) => setName(e.target.value)}
-                     placeholder={accounts.length ? "add another username…" : "chess.com username"}
+                     placeholder={accounts.length ? "add another username…"
+                                                  : "chess.com or lichess username"}
                      autoFocus={accounts.length === 0} />
               <Button type="submit">{accounts.length ? "add" : "start"}</Button>
             </form>
             <p className="text-xs text-muted-foreground">
-              each username keeps its own games, favorites, drills and reports —
-              picking one never changes another's data.
+              each session keeps its own games, favorites, drills and reports —
+              picking one never changes another's data. Either handle of a
+              session opens the same library.
             </p>
           </CardContent>
         </Card>
@@ -119,6 +148,7 @@ export default function App() {
                        ]} />
             <Select value={user} onValueChange={(v) => {
               if (v === "__add__") { localStorage.removeItem(LS_KEY); setUser(null); return; }
+              if (v === "__link__") { setLinkOpen(true); setLinkErr(null); return; }
               if (v !== user) { setUser(v); localStorage.setItem(LS_KEY, v); setGameId(null); }
             }}>
               <SelectTrigger size="sm" aria-label="switch account" title="switch account"
@@ -129,19 +159,59 @@ export default function App() {
                 <SelectGroup>
                   <SelectLabel>signed in — data is per account</SelectLabel>
                   {(accounts.some((a) => a.username === user)
-                    ? accounts : [{ username: user, games: 0, last_utc: null }, ...accounts])
+                    ? accounts
+                    : [{ self_player_id: 0, username: user, lichess_username: null,
+                         games: 0, chesscom_games: 0, lichess_games: 0,
+                         last_utc: null }, ...accounts])
                     .map((a) => (
                       <SelectItem key={a.username} value={a.username} textValue={a.username}>
-                        {a.username}
-                        <span className="ml-2 text-xs text-muted-foreground">{a.games} games</span>
+                        <span className="flex items-center gap-3">
+                          <SiteTag source="chesscom" name={a.username} games={a.chesscom_games} />
+                          {a.lichess_username && a.lichess_username !== a.username && (
+                            <SiteTag source="lichess" name={a.lichess_username} games={a.lichess_games} />
+                          )}
+                        </span>
                       </SelectItem>
                     ))}
                 </SelectGroup>
                 <SelectSeparator />
                 <SelectItem value="__add__">add another username…</SelectItem>
+                {!accounts.some((a) => a.username === user && a.lichess_username) && (
+                  <SelectItem value="__link__">link a lichess username…</SelectItem>
+                )}
               </SelectContent>
             </Select>
           </header>
+          {linkOpen && (
+            <div className="max-w-6xl mx-auto px-4 pt-2 flex items-center gap-2">
+              <form className="flex gap-2" onSubmit={(e) => {
+                e.preventDefault();
+                if (!linkName.trim() || linkBusy) return;
+                setLinkBusy(true); setLinkErr(null);
+                api.linkSession(user, linkName.trim()).then(() => {
+                  setLinkOpen(false); setLinkName("");
+                  api.accounts().then(setAccounts).catch(() => {});
+                }).catch((err) => setLinkErr(String(err.message ?? err)))
+                  .finally(() => setLinkBusy(false));
+              }}>
+                <Input value={linkName} onChange={(e) => setLinkName(e.target.value)}
+                       placeholder="lichess username for this session" autoFocus
+                       className="h-8 w-64" />
+                <Button type="submit" size="sm" variant="outline" disabled={linkBusy}>
+                  {linkBusy ? "checking…" : "link"}
+                </Button>
+                <Button type="button" size="sm" variant="ghost"
+                        onClick={() => { setLinkOpen(false); setLinkErr(null); }}>
+                  cancel
+                </Button>
+              </form>
+              {linkErr && (
+                <span className="text-xs text-destructive">
+                  {linkErr.replace(/^4\d\d |^5\d\d /, "")}
+                </span>
+              )}
+            </div>
+          )}
           {tab === "games" ? (
             <GamesPage user={user} onOpen={openGame} />
           ) : tab === "dashboard" ? (

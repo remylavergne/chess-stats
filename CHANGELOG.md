@@ -4,6 +4,30 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-04
+- **Lichess import — a second game source** — link a lichess username to
+  your session and ↻ refresh pulls its games into the same library, fully
+  analyzed (labels, debriefs, drills, patterns, both accuracy scales) like
+  chess.com games. The adapter streams the official PGN export incrementally
+  (newest-game watermark − 6 h overlap; dedup makes the overlap free).
+  From Position games with fairy start positions are detected and skipped
+  instead of wedging the engine (Stockfish refuses them mid-search); variant
+  games (3check, atomic, …) are flagged not-replayable as chess.com 960 is.
+- **Linked sessions** — one login can now hold a chess.com handle AND a
+  lichess handle; both open the same combined library, and every stat counts
+  both sites. The header switcher (and the login picker) show each handle
+  with its site logo and that site's game count — green pawn = chess.com,
+  knight = lichess. "link a lichess username…" validates the handle against
+  lichess before linking. Settings' sync username is now "either handle" —
+  one name syncs every linked account.
+- **Source chip + site filter** — lichess games carry a small `lichess` chip
+  on their card (chess.com stays quiet, it's the majority), and a `site`
+  segmented control (all / chess.com / lichess) filters the library.
+- **"view on chess.com/lichess ↗"** — the game page header now links to the
+  original game on the site it came from (the old profile links stayed).
+- **"Analyze on Lichess ↗" wording** — the import button was "Open in
+  Lichess", which sounded like spectating; it's a puzzle handoff.
+
 ## 2026-12-03
 - **Move-quality table gets lichess-style rows** — each class row now shows
   the chess.com badge icon, a split bar sized by White vs Black counts

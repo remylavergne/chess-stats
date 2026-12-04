@@ -35,6 +35,30 @@ STANDARD_PARAMS = {"depth": 16, "multipv": 3, "threads_per_worker": 1}
 BRILLIANT_PARAMS = {"depth": 22, "multipv": 5, "threads_per_worker": 1}
 PIECE_VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3,
                chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
+_KNOWN_TYPES = (chess.PAWN, chess.KNIGHT, chess.BISHOP, chess.ROOK,
+                chess.QUEEN, chess.KING)
+
+
+def fen_searchable(fen: str | None) -> bool:
+    """False when a UCI engine refuses the position. Stockfish 19 prints
+    `CRITICAL ERROR ... Unsupported position` and EXITS on fairy starts —
+    lichess "From Position" games (13 pawns, 7 extra queens). Legal chess
+    play only removes material, so the start position decides for the whole
+    game: check it once, never feed the engine a fatal FEN."""
+    if fen is None:
+        return True                                    # standard start
+    try:
+        b = chess.Board(fen)
+    except ValueError:
+        return False
+    for color in (chess.WHITE, chess.BLACK):
+        if len(b.pieces(chess.KING, color)) != 1:
+            return False
+        if len(b.pieces(chess.PAWN, color)) > 8:
+            return False
+        if sum(len(b.pieces(pt, color)) for pt in _KNOWN_TYPES) > 16:
+            return False
+    return True
 
 
 def _material(board: chess.Board, color: bool) -> int:
@@ -77,6 +101,7 @@ class AnalysisResult:
     labels_written: int = 0
     games_done: int = 0
     games_skipped: int = 0
+    positions_refused: int = 0
     elapsed_s: float = 0.0
 
 
@@ -184,6 +209,11 @@ class Analyzer:
         for (fen, _mv), lines in evals.items():
             pid = pos_ids.get(fen)
             if pid is None:
+                continue
+            if lines is None:
+                # engine refused the FEN (fairy start position): no eval, and
+                # it is NOT marked cached — a fairy game is analyzed once
+                # (analysis_state complete) so these never re-search
                 continue
             if not lines:
                 # game-over position: engine emits no info lines (bestmove
@@ -379,11 +409,19 @@ class Analyzer:
         Non-chess games get 'skipped_variant' state. Returns per-stage
         counters (each stage is idempotent via the cache)."""
         q = ",".join("?" * len(game_ids)) if game_ids else None
-        chess_ids, variant_ids = [], []
+        chess_ids, variant_ids, unsearchable_ids = [], [], []
         if q:
             for r in self.conn.execute(
-                    f"SELECT id, rules FROM game WHERE id IN ({q})", game_ids):
-                (chess_ids if r["rules"] == "chess" else variant_ids).append(r["id"])
+                    f"SELECT id, rules, start_fen FROM game WHERE id IN ({q})",
+                    game_ids):
+                if r["rules"] != "chess":
+                    variant_ids.append(r["id"])
+                elif not fen_searchable(r["start_fen"]):
+                    # legal-chess rules but a fairy start FEN (lichess "From
+                    # Position"): no engine on earth will touch it
+                    unsearchable_ids.append(r["id"])
+                else:
+                    chess_ids.append(r["id"])
         std = self.analyze(standard_params, game_ids=chess_ids)
         brilliant_run = ensure_run(self.conn, self.pool, brilliant_params)
         cands = self.brilliant_candidates(chess_ids, std.eval_run_id, policy)
@@ -393,9 +431,11 @@ class Analyzer:
         self.mark_done(chess_ids, std.eval_run_id)
         if variant_ids:
             self.mark_skipped_variants(variant_ids, std.eval_run_id)
+        if unsearchable_ids:
+            self.mark_skipped_variants(unsearchable_ids, std.eval_run_id)
         return {"standard": std, "brilliant_candidates": len(cands),
                 "brilliant": br, "labels_written": labels,
-                "games_skipped": len(variant_ids)}
+                "games_skipped": len(variant_ids) + len(unsearchable_ids)}
 
 
 def _is_checkmate(fen: str) -> bool:

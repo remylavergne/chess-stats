@@ -29,6 +29,11 @@ CREATE TABLE account (
     username    TEXT NOT NULL,
     source_url  TEXT,
     added_utc   INTEGER NOT NULL,
+    self_player_id INTEGER REFERENCES player(id),
+                          -- session canonical self player: every account row
+                          -- of one multi-source session points at the SAME
+                          -- self player, so stats keyed by player id cover
+                          -- all handles in the session
     UNIQUE (source, username)
 );
 

@@ -50,9 +50,14 @@ class IngestResult:
 
 
 class Ingestor:
-    def __init__(self, conn: sqlite3.Connection, self_username: str) -> None:
+    def __init__(self, conn: sqlite3.Connection,
+                 self_names: "str | dict[str, str]") -> None:
+        """self_names maps a source key to the handle this session owns on
+        that site ({"chesscom": "u", "lichess": "v"}); a bare string is that
+        handle for every source (single-account call sites). A source the
+        dict omits is a hard error: no handle is ever guessed."""
         self.conn = conn
-        self.self_username = self_username
+        self.self_names = self_names
         # fen -> position id, preloaded: one SELECT per ingest instead of one
         # per ply (~35k here). Correctness still rests on the fen UNIQUE index.
         self._pos_cache: dict[str, int] = {
@@ -95,6 +100,24 @@ class Ingestor:
 
     # ----------------------------------------------------------------- game
 
+    def _game_player_ids(self, g: CanonicalGame, self_name: str) -> tuple[int, int]:
+        """One self player per session across sources: games of every handle
+        attach to the session's canonical self player, so every
+        gp.player_id=? stats query covers both sites for free.
+
+        Handles are matched case-insensitively: lichess capitalizes them
+        however it likes ("faakhy" signs games as "Faakhy"), and a missed
+        match would file one of your own games under an opponent row."""
+        self_account = self._account_id(g.source, self_name)
+        mine = self_name.lower()
+        white_id = (self._self_player_id(g.source, self_name, self_account)
+                    if (g.white.username or "").lower() == mine
+                    else self._player_id(g.source, g.white.username))
+        black_id = (self._self_player_id(g.source, self_name, self_account)
+                    if (g.black.username or "").lower() == mine
+                    else self._player_id(g.source, g.black.username))
+        return white_id, black_id
+
     def _ingest_game(self, g: CanonicalGame, payload_ids: list[int]) -> IngestResult:
         r = IngestResult()
         existing = self.conn.execute(
@@ -107,6 +130,7 @@ class Ingestor:
 
         # replay & validate
         try:
+            self_name = self._self_name(g.source)
             board = chess.Board(g.start_fen)
             if g.rules is not Rules.CHESS:
                 raise IngestSkip(f"rules={g.rules.value} not replayable")
@@ -122,9 +146,9 @@ class Ingestor:
             r.games_invalid = 1
             return r
 
-        self_account = self._account_id(g.source, self.self_username)
-        white_id = self._player_id(g.source, g.white.username, self_account)
-        black_id = self._player_id(g.source, g.black.username, self_account)
+        # one self player per session across sources (case-insensitive
+        # handle match — see _game_player_ids)
+        white_id, black_id = self._game_player_ids(g, self_name)
 
         cur = self.conn.execute(
             """INSERT INTO game(source,source_game_id,rules,time_control,time_class,
@@ -202,18 +226,48 @@ class Ingestor:
         )
         return cur.lastrowid
 
-    def _player_id(self, source: str, username: str, account_id: int) -> int:
+    def _self_name(self, source: str) -> str:
+        if isinstance(self.self_names, str):
+            return self.self_names
+        name = self.self_names.get(source)
+        if not name:
+            raise IngestSkip(f"no self handle for source {source!r}")
+        return name
+
+    def _self_player_id(self, source: str, username: str, account_id: int) -> int:
+        """Session's canonical self player: the account row's self_player_id
+        (set by /sessions linking or the v1 migration backfill); this account
+        creates the row the first time it ingests."""
+        acc = self.conn.execute(
+            "SELECT self_player_id FROM account WHERE id=?",
+            (account_id,)).fetchone()
+        if acc and acc["self_player_id"] is not None:
+            return acc["self_player_id"]
+        row = self.conn.execute(
+            "SELECT id FROM player WHERE account_id=? AND kind='self'",
+            (account_id,)).fetchone()
+        if row is None:
+            cur = self.conn.execute(
+                "INSERT INTO player(name,kind,account_id,source,source_username)"
+                " VALUES (?,'self',?,?,?)",
+                (username, account_id, source, username))
+            pid = cur.lastrowid
+        else:
+            pid = row["id"]
+        self.conn.execute(
+            "UPDATE account SET self_player_id=? WHERE id=?", (pid, account_id))
+        return pid
+
+    def _player_id(self, source: str, username: str) -> int:
         row = self.conn.execute(
             "SELECT id FROM player WHERE source=? AND source_username=?",
             (source, username)).fetchone()
         if row:
             return row["id"]
-        kind = "self" if username == self.self_username else "opponent"
         cur = self.conn.execute(
             "INSERT INTO player(name,kind,account_id,source,source_username)"
-            " VALUES (?,?,?,?,?)",
-            (username, kind, account_id if kind == "self" else None, source, username),
-        )
+            " VALUES (?,'opponent',NULL,?,?)",
+            (username, source, username))
         return cur.lastrowid
 
     def _flag_invalid_game(self, g: CanonicalGame, reason: str) -> None:

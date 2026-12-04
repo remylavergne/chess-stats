@@ -151,8 +151,13 @@ def attempt(conn, pool, account: str, move_id: int, uci: str,
             board.can_claim_draw():
         wc_after = 0.5
     else:
-        ev = pool.evaluate_batch([(after_fen, DRILL_DEPTH, 1)])[
-            (after_fen, 1)][0]
+        res = pool.evaluate_batch([(after_fen, DRILL_DEPTH, 1)])[
+            (after_fen, 1)]
+        if not res:
+            # engine refused or emitted nothing for the after position: the
+            # item can't be graded; surface as a retryable 422, not a crash
+            raise ValueError(f"position not engine-evaluable: {after_fen}")
+        ev = res[0]
         # eval at after_fen is opponent-POV; mover POV flips it (mate sign too)
         wc_after = 1.0 - pol_obj.wc(ev.cp, ev.mate_in)
     loss = max(0.0, r["wc_before"] - wc_after)

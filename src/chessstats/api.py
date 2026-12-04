@@ -23,7 +23,7 @@ from pydantic import BaseModel
 import chess
 
 from .analysis import STANDARD_PARAMS, BRILLIANT_PARAMS, Analyzer
-from .db import location_file, open_db, resolve_db_location
+from .db import location_file, open_db, resolve_db_location, session_for
 from .engine.stockfish import StockfishPool
 from .explain import MoveFacts, render
 from .ingest import Ingestor
@@ -39,6 +39,7 @@ from . import llm_config
 from . import report
 from . import stats
 from .sources.chesscom import ChessComAdapter
+from .sources.lichess import LichessAdapter
 
 DEFAULT_DB = Path("var/chessstats.db")
 UA = {"User-Agent": "chess-stats/0.1 (personal coach)"}
@@ -47,6 +48,12 @@ UA = {"User-Agent": "chess-stats/0.1 (personal coach)"}
 class RefreshBody(BaseModel):
     username: str
     analyze: bool = True
+
+
+class SessionLinkBody(BaseModel):
+    username: str                 # any handle of an existing session
+    add_source: str = "lichess"   # site of the new handle
+    add_username: str
 
 
 class ReportBody(BaseModel):
@@ -153,6 +160,7 @@ class ApiPrefixMiddleware:
 
 def create_app(db_path: str | Path = DEFAULT_DB,
                adapter_factory=ChessComAdapter,
+               lichess_adapter_factory=LichessAdapter,
                standard_params: dict = STANDARD_PARAMS,
                brilliant_params: dict = BRILLIANT_PARAMS,
                fit_habits: bool = True,
@@ -219,18 +227,95 @@ def create_app(db_path: str | Path = DEFAULT_DB,
 
     @app.get("/accounts")
     def accounts_list(conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
-        """Known library owners, for the login screen and the header switcher.
+        """Known library owners (one row per SESSION, whichever handle was
+        created first), for the login screen and the header switcher.
         Read-only: browsing under a name never writes until a game is opened."""
         return [dict(r) for r in conn.execute(
-            """SELECT a.username,
-                      COUNT(gp.game_id) AS games,
+            """SELECT p.id AS self_player_id,
+                      p.source_username AS username,
+                      (SELECT a.username FROM account a
+                        WHERE a.self_player_id=p.id AND a.source='lichess')
+                          AS lichess_username,
+                      COUNT(DISTINCT gp.game_id) AS games,
+                      COUNT(DISTINCT CASE WHEN g.source='chesscom'
+                                          THEN gp.game_id END) AS chesscom_games,
+                      COUNT(DISTINCT CASE WHEN g.source='lichess'
+                                          THEN gp.game_id END) AS lichess_games,
                       MAX(g.start_utc) AS last_utc
-               FROM account a
-               LEFT JOIN player p ON p.account_id = a.id
+               FROM player p
                LEFT JOIN game_player gp ON gp.player_id = p.id
                LEFT JOIN game g ON g.id = gp.game_id
-               GROUP BY a.id
-               ORDER BY last_utc DESC, a.id ASC""")]
+               WHERE p.kind='self'
+               GROUP BY p.id
+               ORDER BY last_utc DESC, p.id ASC""")]
+
+    @app.post("/sessions")
+    def session_link(
+        body: SessionLinkBody,
+        conn: sqlite3.Connection = Depends(get_conn),
+    ) -> dict:
+        """Link a second-site handle to an existing session. Validates the new
+        handle against its site's public API before touching the DB."""
+        if body.add_source not in ("chesscom", "lichess"):
+            raise HTTPException(422, f"unknown source {body.add_source!r}")
+        sess = session_for(conn, body.username)
+        if sess is None:
+            raise HTTPException(404, "no such session (unknown username)")
+        for r in conn.execute("SELECT username FROM account WHERE source=?",
+                              (body.add_source,)):
+            if r["username"] == body.add_username:
+                raise HTTPException(422, "that username is already linked")
+        if body.add_source == "lichess":
+            try:
+                lichess_adapter_factory().validate_account(body.add_username)
+            except LookupError:
+                raise HTTPException(422, "no such lichess account") from None
+            except httpx.HTTPError as exc:
+                raise HTTPException(502, f"lichess unreachable: {exc}") from None
+        else:
+            try:
+                adapter_factory().validate_account(body.add_username)
+            except LookupError:
+                raise HTTPException(422, "no such chess.com account") from None
+            except httpx.HTTPError as exc:
+                raise HTTPException(502, f"chess.com unreachable: {exc}") from None
+        with _job_lock:
+            conn.execute(
+                """INSERT INTO account(source, username, self_player_id, added_utc)
+                   VALUES(?,?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'))""",
+                (body.add_source, body.add_username, sess["self_player_id"]))
+            conn.commit()
+        return {"self_player_id": sess["self_player_id"],
+                "names": session_for(conn, body.username)["names"]}
+
+    @app.delete("/sessions/{self_player_id}/source")
+    def session_unlink(
+        self_player_id: int,
+        source: str,
+        conn: sqlite3.Connection = Depends(get_conn),
+    ) -> dict:
+        """Unlink one handle from a session: the account row goes, imported
+        games and players stay (they belong to the session, not the handle).
+        Refuses to remove the session's last handle."""
+        rows = conn.execute(
+            "SELECT source FROM account WHERE self_player_id=?",
+            (self_player_id,)).fetchall()
+        if not any(r["source"] == source for r in rows):
+            raise HTTPException(404, f"session has no {source} handle")
+        if len(rows) <= 1:
+            raise HTTPException(422, "session must keep at least one handle")
+        with _job_lock:
+            acc = conn.execute("SELECT id FROM account WHERE self_player_id=?"
+                               " AND source=?", (self_player_id, source)).fetchone()
+            # the canonical self player's account_id may point at the row
+            # going away: detach it, the player (and every game row hanging
+            # off it) stays
+            conn.execute("UPDATE player SET account_id=NULL WHERE account_id=?",
+                         (acc["id"],))
+            conn.execute("DELETE FROM account WHERE id=?", (acc["id"],))
+            conn.commit()
+        return {"ok": True, "kept_sources": [r["source"] for r in rows
+                                             if r["source"] != source]}
 
     @app.get("/games")
     def list_games(
@@ -243,8 +328,16 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     ) -> list[dict]:
         where, params = [], []
         if account:
-            where.append("(wu.username=? OR bu.username=?)")
-            params += [account, account]
+            # session-scoped: one canonical self id covers every handle's
+            # games (game_player self rows all point at it)
+            sess = session_for(conn, account)
+            if sess:
+                where.append("(gpw.player_id=? OR gpb.player_id=?)")
+                params += [sess["self_player_id"]] * 2
+            else:
+                # unknown handle: opponent-browsing by exact name still works
+                where.append("(wu.username=? OR bu.username=?)")
+                params += [account, account]
         if time_class:
             where.append("g.time_class=?"); params.append(time_class)
         clause = ("WHERE " + " AND ".join(where)) if where else ""
@@ -254,8 +347,12 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                        g.time_control, g.start_utc, g.end_utc, g.result,
                        g.moves_ply AS plies, g.rated, g.termination,
                        gpw.rating AS white_rating, gpb.rating AS black_rating,
-                       COALESCE(wu.username, pw.source_username) AS white,
-                       COALESCE(bu.username, pb.source_username) AS black,
+                       COALESCE((SELECT a.username FROM account a
+                                 WHERE a.self_player_id=pw.id AND a.source=g.source),
+                                wu.username, pw.source_username) AS white,
+                       COALESCE((SELECT a.username FROM account a
+                                 WHERE a.self_player_id=pb.id AND a.source=g.source),
+                                bu.username, pb.source_username) AS black,
                        op.eco AS opening_eco, op.name AS opening_name,
                        EXISTS(SELECT 1 FROM analysis_state s
                               WHERE s.game_id=g.id AND s.status='complete') AS analyzed
@@ -278,36 +375,37 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         # my side + coach cache state per game (page-scoped, cheap)
         extra: dict[int, dict] = {i: {} for i in ids}
         if account:
+            sess = session_for(conn, account)
+            me = sess["self_player_id"] if sess else None
             for i in ids:
                 extra[i]["last_opened_utc"] = None
                 extra[i]["favorited"] = 0
-            for r in conn.execute(
-                f"""SELECT gp.game_id AS gid, gp.color AS my_color
-                    FROM game_player gp JOIN player p ON p.id=gp.player_id
-                    JOIN account a ON a.id=p.account_id
-                    WHERE a.username=? AND gp.game_id IN ({marks})""",
-                [account, *ids]):
-                extra[r["gid"]]["my_color"] = r["my_color"]
-            # when I last opened this game (unseen-games view)
-            for r in conn.execute(
-                f"""SELECT v.game_id AS gid, v.opened_utc
-                    FROM game_visit v
-                    JOIN player p ON p.id=v.player_id
-                    JOIN account a ON a.id=p.account_id AND a.username=?
-                    WHERE v.game_id IN ({marks})""",
-                [account, *ids]):
-                extra[r["gid"]]["last_opened_utc"] = r["opened_utc"]
-            # games I starred (fav filter)
-            for r in conn.execute(
-                f"""SELECT f.game_id AS gid, 1 AS favorited
-                    FROM game_favorite f
-                    JOIN player p ON p.id=f.player_id
-                    JOIN account a ON a.id=p.account_id AND a.username=?
-                    WHERE f.game_id IN ({marks})""", [account, *ids]):
-                extra[r["gid"]]["favorited"] = r["favorited"]
+            if me is not None:
+                # session-scoped: every "mine" predicate keys on the one
+                # canonical self player, not the clicked handle
+                for r in conn.execute(
+                    f"""SELECT gp.game_id AS gid, gp.color AS my_color
+                        FROM game_player gp
+                        WHERE gp.player_id=? AND gp.game_id IN ({marks})""",
+                    [me, *ids]):
+                    extra[r["gid"]]["my_color"] = r["my_color"]
+                # when I last opened this game (unseen-games view)
+                for r in conn.execute(
+                    f"""SELECT v.game_id AS gid, v.opened_utc
+                        FROM game_visit v
+                        WHERE v.player_id=? AND v.game_id IN ({marks})""",
+                    [me, *ids]):
+                    extra[r["gid"]]["last_opened_utc"] = r["opened_utc"]
+                # games I starred (fav filter)
+                for r in conn.execute(
+                    f"""SELECT f.game_id AS gid, 1 AS favorited
+                        FROM game_favorite f
+                        WHERE f.player_id=? AND f.game_id IN ({marks})""",
+                    [me, *ids]):
+                    extra[r["gid"]]["favorited"] = r["favorited"]
             pol = conn.execute(
                 "SELECT id FROM label_policy WHERE name=?", (policy,)).fetchone()
-            if pol:
+            if pol and me is not None:
                 # per-game accuracy / errors for MY moves only (stats.ACC_SQL model)
                 for r in conn.execute(
                     f"""SELECT m.game_id AS gid,
@@ -319,11 +417,9 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                         JOIN game_player gp ON gp.game_id=m.game_id
                              AND gp.color = (CASE WHEN m.ply % 2 = 0
                                                   THEN 'white' ELSE 'black' END)
-                        JOIN player p ON p.id=gp.player_id
-                        JOIN account a ON a.id=p.account_id AND a.username=?
-                        WHERE m.game_id IN ({marks})
+                        WHERE gp.player_id=? AND m.game_id IN ({marks})
                         GROUP BY m.game_id""",
-                    [pol["id"], account, *ids]):
+                    [pol["id"], me, *ids]):
                     extra[r["gid"]].update(accuracy=r["accuracy"],
                                            blunders=r["blunders"], mistakes=r["mistakes"])
                 # lichess-scale accuracy for MY color in each game
@@ -333,10 +429,8 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                                     ELSE gla.black END AS lichess_accuracy
                         FROM game_lichess_accuracy gla
                         JOIN game_player gp ON gp.game_id=gla.game_id
-                        JOIN player p ON p.id=gp.player_id
-                        JOIN account a ON a.id=p.account_id AND a.username=?
-                        WHERE gla.game_id IN ({marks})""",
-                    [account, *ids]):
+                        WHERE gp.player_id=? AND gla.game_id IN ({marks})""",
+                    [me, *ids]):
                     extra[r["gid"]]["lichess_accuracy"] = r["lichess_accuracy"]
         for r in conn.execute(
             f"""SELECT g.id AS gid,
@@ -366,11 +460,17 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     ) -> dict:
         where, params = [], []
         if account:
-            where.append("""EXISTS(SELECT 1 FROM game_player gp
-                                   JOIN player p ON p.id=gp.player_id
-                                   JOIN account a ON a.id=p.account_id
-                                   WHERE gp.game_id=g.id AND a.username=?)""")
-            params.append(account)
+            sess = session_for(conn, account)
+            if sess:
+                where.append("""EXISTS(SELECT 1 FROM game_player gp
+                                       WHERE gp.game_id=g.id AND gp.player_id=?)""")
+                params.append(sess["self_player_id"])
+            else:
+                where.append("""EXISTS(SELECT 1 FROM game_player gp
+                                       JOIN player p ON p.id=gp.player_id
+                                       JOIN account a ON a.id=p.account_id
+                                       WHERE gp.game_id=g.id AND a.username=?)""")
+                params.append(account)
         if time_class:
             where.append("g.time_class=?"); params.append(time_class)
         clause = ("WHERE " + " AND ".join(where)) if where else ""
@@ -386,7 +486,14 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         conn: sqlite3.Connection = Depends(get_conn),
     ) -> dict:
         """Filter-aware record strip: W/D/L (my POV), avg accuracy, error rate."""
-        where = ["a.username=?"]; params: list = [account]
+        sess = session_for(conn, account)
+        me = sess["self_player_id"] if sess else None
+        if me is None:
+            # handle owns no library: empty record (was zero rows before)
+            return {"games": 0, "wins": 0, "draws": 0, "losses": 0,
+                    "score_pct": None, "avg_accuracy": None,
+                    "avg_lichess_accuracy": None, "errors_per_game": None}
+        where = ["gp.player_id=?"]; params: list = [me]
         if time_class:
             where.append("g.time_class=?"); params.append(time_class)
         clause = "WHERE " + " AND ".join(where)
@@ -398,8 +505,6 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                        SUM(g.result='draw') AS draws
                 FROM game g
                 JOIN game_player gp ON gp.game_id=g.id
-                JOIN player p ON p.id=gp.player_id
-                JOIN account a ON a.id=p.account_id
                 {clause}""", params).fetchone()
         pol = conn.execute(
             "SELECT id FROM label_policy WHERE name=?", (policy,)).fetchone()
@@ -415,11 +520,9 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                     JOIN game_player gp ON gp.game_id=g.id
                          AND gp.color = (CASE WHEN m.ply % 2 = 0
                                               THEN 'white' ELSE 'black' END)
-                    JOIN player p ON p.id=gp.player_id
-                    JOIN account a ON a.id=p.account_id
-                    WHERE a.username=?""" +
+                    WHERE gp.player_id=?""" +
                 (" AND g.time_class=?" if time_class else ""),
-                [pol["id"], account] + ([time_class] if time_class else [])).fetchone()
+                [pol["id"], me] + ([time_class] if time_class else [])).fetchone()
             acc = r["accuracy"]
             errs = r["blunders"] + r["mistakes"]
         lacc = conn.execute(
@@ -427,12 +530,10 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                            ELSE gla.black END) AS acc
                FROM game g
                JOIN game_player gp ON gp.game_id=g.id
-               JOIN player p ON p.id=gp.player_id
-               JOIN account a ON a.id=p.account_id
                JOIN game_lichess_accuracy gla ON gla.game_id=g.id
-               WHERE a.username=?""" +
+               WHERE gp.player_id=?""" +
             (" AND g.time_class=?" if time_class else ""),
-            [account] + ([time_class] if time_class else [])).fetchone()["acc"]
+            [me] + ([time_class] if time_class else [])).fetchone()["acc"]
         n = rec["n"] or 0
         return {
             "games": n, "wins": rec["wins"] or 0, "draws": rec["draws"] or 0,
@@ -444,10 +545,8 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         }
 
     def _self_player_id(conn: sqlite3.Connection, account: str) -> int | None:
-        p = conn.execute(
-            """SELECT p.id FROM player p JOIN account a ON a.id=p.account_id
-               WHERE a.username=? AND p.kind='self' LIMIT 1""", (account,)).fetchone()
-        return p["id"] if p else None
+        sess = session_for(conn, account)
+        return sess["self_player_id"] if sess else None
 
     @app.post("/games/{game_id}/visit")
     def record_visit(game_id: int, account: str,
@@ -516,9 +615,14 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         op = conn.execute(
             "SELECT eco, name FROM opening WHERE game_id=?", (game_id,)).fetchone()
         fav = _self_player_id(conn, account) if account else None
+        try:
+            game_url = json.loads(g["source_extra"] or "{}").get("url")
+        except (ValueError, TypeError):
+            game_url = None
         base = {"game_id": game_id, "policy": policy,
                 "start_fen": _start_fen(conn, game_id),
                 "source": g["source"],
+                "url": game_url,
                 "time_class": g["time_class"], "time_control": g["time_control"],
                 "players": players, "result": g["result"],
                 "termination": g["termination"],
@@ -1141,32 +1245,62 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         try:
             with _job_lock:
                 jobs.start(job_id)
-                adapter = adapter_factory()
-                # months already archived verbatim (url ends /YYYY/MM); the
-                # current month is always refetched: chess.com appends to it
-                archived = set()
-                for r in jconn.execute(
-                        "SELECT url FROM raw_payload WHERE source='chesscom' "
-                        "AND kind='archive'"):
-                    tail = (r["url"] or "").rsplit("/games/", 1)[-1]
-                    if len(tail) == 7 and tail[4] == "/":
-                        archived.add(tail)
-                this_month = time.strftime("%Y/%m")
-                inv = adapter.list_inventory(username, None)
-                months = [e.source_game_id for e in inv]
-                new_months = [m for m in months
-                              if m not in archived or m == this_month]
+                # a session is one login with up to two site handles; the
+                # handle in the request resolves to both. First-ever refresh
+                # on an empty DB has no session yet: single chess.com handle,
+                # the ingest below creates the rows.
+                sess = session_for(jconn, username)
+                names = dict(sess["names"]) if sess else {"chesscom": username}
                 ing = None
-                if new_months:
-                    payloads, games = adapter.fetch(username, new_months)
-                    ing = Ingestor(jconn, username).ingest(payloads, games)
+                lichess_since = None
+                if "chesscom" in names:
+                    adapter = adapter_factory()
+                    # months already archived verbatim (url ends /YYYY/MM); the
+                    # current month is always refetched: chess.com appends to it
+                    archived = set()
+                    for r in jconn.execute(
+                            "SELECT url FROM raw_payload WHERE source='chesscom' "
+                            "AND kind='archive'"):
+                        tail = (r["url"] or "").rsplit("/games/", 1)[-1]
+                        if len(tail) == 7 and tail[4] == "/":
+                            archived.add(tail)
+                    this_month = time.strftime("%Y/%m")
+                    inv = adapter.list_inventory(names["chesscom"], None)
+                    months = [e.source_game_id for e in inv]
+                    new_months = [m for m in months
+                                  if m not in archived or m == this_month]
+                    if new_months:
+                        payloads, games = adapter.fetch(names["chesscom"], new_months)
+                        ing = Ingestor(jconn, names).ingest(payloads, games)
+                else:
+                    new_months = []
+                if "lichess" in names:
+                    # incremental export: watermark = newest lichess game minus
+                    # a 6 h overlap (re-fetched rows dedup on game_source_key +
+                    # payload sha, so the overlap is free). No lichess games
+                    # yet: start at the account's first game.
+                    ladapter = lichess_adapter_factory()
+                    row = jconn.execute("SELECT MAX(start_utc) AS m FROM game "
+                                        "WHERE source='lichess'").fetchone()
+                    if row["m"] is not None:
+                        wm = str(int(row["m"]) - 21_600_000)
+                    else:
+                        wm = ladapter.list_inventory(
+                            names["lichess"], None)[0].source_game_id
+                    payloads, games = ladapter.fetch(names["lichess"], [wm])
+                    res = Ingestor(jconn, names).ingest(payloads, games)
+                    if ing is None:
+                        ing = res
+                    else:
+                        ing.merge(res)
+                    lichess_since = wm
                 # book is standard-start only and cheap (~0.7 s / 524 games):
                 # blanket idempotent (re)assign covers new games + new book
                 assign_openings(jconn)
                 new_analyses: list[int] = []
                 if analyze:
                     gids = [r["id"] for r in jconn.execute(
-                        "SELECT id FROM game WHERE source='chesscom' AND id NOT IN "
+                        "SELECT id FROM game WHERE id NOT IN "
                         "(SELECT game_id FROM analysis_state WHERE status='complete')")]
                     if gids:
                         Analyzer(jconn, get_pool()).full_pipeline(
@@ -1204,6 +1338,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                     # no new archive months -> no ingest pass -> zero new games
                     "new_games": 0 if ing is None else ing.games_new,
                     "ingest": None if ing is None else str(ing),
+                    "lichess_since": lichess_since,
                     "habit": habit_note})
         except Exception as e:  # job never aborts silently
             jobs.finish(job_id, "failed", error=repr(e))
@@ -1294,9 +1429,12 @@ def _game_players(conn: sqlite3.Connection, game_id: int) -> dict:
     the scraped source username) plus rating and result glyph inputs."""
     rows = conn.execute(
         """SELECT gp.color, gp.rating,
-                  COALESCE(a.username, p.source_username) AS name
+                  COALESCE((SELECT a.username FROM account a
+                            WHERE a.self_player_id=p.id AND a.source=g.source),
+                           a.username, p.source_username) AS name
            FROM game_player gp
            JOIN player p ON p.id=gp.player_id
+           JOIN game g ON g.id=gp.game_id
            LEFT JOIN account a ON a.id=p.account_id
            WHERE gp.game_id=?""", (game_id,)).fetchall()
     return {r["color"]: {"name": r["name"], "rating": r["rating"]} for r in rows}

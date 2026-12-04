@@ -164,6 +164,13 @@ class ChessComAdapter(GameSource):
 
     # -------------------------------------------------------------- inventory
 
+    def validate_account(self, account: str) -> None:
+        """Raise LookupError if chess.com has no such handle (404)."""
+        r = self._client.get(f"{BASE}/pub/player/{account}", headers=UA)
+        if r.status_code == 404:
+            raise LookupError(f"no such chess.com account: {account}")
+        r.raise_for_status()
+
     def list_inventory(self, account: str,
                        since_utc_ms: Optional[int]) -> list[GameInventoryEntry]:
         r = self._client.get(f"{BASE}/pub/player/{account}/games/archives", headers=UA)

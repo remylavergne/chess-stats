@@ -24,6 +24,20 @@ Dates refer to when it shipped (see CHANGELOG.md).
   *Use: family members or second accounts share one server, one DB.*
   Note: auto-sync follows the single `sync_account` in Settings; a newly
   added library gets its games with a manual ↻ refresh first.
+- **Linked sessions: chess.com + lichess, one library** (2026-12-04) — a
+  session can hold a chess.com handle AND a lichess handle (link one from
+  the header dropdown — the handle is validated against lichess first).
+  The switcher and login picker show each handle with its site logo
+  (green pawn = chess.com, knight = lichess) and that site's game count.
+  Both open the same combined library; every stat, drill and report counts
+  both sites. Settings' sync username accepts either handle — one name
+  syncs the whole session. *Use: your games live on both sites; see one
+  true picture instead of two half ones.*
+- **Lichess import** (2026-12-04) — linked lichess games stream in on every
+  ↻ refresh (incremental, dedup) and go through the full pipeline: labels,
+  debriefs, drills, patterns, both accuracy scales. Variant games
+  (3check/atomic/…) are flagged not-replayable like chess.com 960; fairy
+  "From Position" games the engine can't touch are skipped, never wedged.
 
 ## Games page — your library
 - **Time-class icon badges** (2026-12-02) — every game badge (list + game
@@ -44,9 +58,13 @@ Dates refer to when it shipped (see CHANGELOG.md).
   stored in `game_favorite`; survives refresh and restart. *Use: keep your
   classic wins and the games your coach keeps mentioning one click away.*
 - **Filtering** — by time class, result, flagged-for-fair-play, analyzed vs
-  pending, debriefed, seen, favorites; search box; pagination; "✕ clear" resets
+  pending, debriefed, seen, favorites, site (all / chess.com / lichess);
+  search box; pagination; "✕ clear" resets
   all. All filters survive a page refresh. *Use: "show me my unanalyzed blitz
   losses" — tomorrow they're still set.*
+- **Source chip** (2026-12-04) — lichess games carry a small `lichess` chip
+  on their card; chess.com games stay unbadged (the majority). *Use: know
+  where a game came from without opening it.*
 - **Sync status strip** (2026-12-02) — under the stats: when the last sync ran
   (manual or automatic), how many games it added, or a red "sync failed"
   (hover = the error). *Use: see the nightly pull happened without digging
