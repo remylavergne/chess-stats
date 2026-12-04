@@ -443,10 +443,13 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         for r in conn.execute(
             f"""SELECT g.id AS gid,
                        EXISTS(SELECT 1 FROM game_coach gc
-                              WHERE gc.game_id=g.id) AS debriefed,
+                              WHERE gc.game_id=g.id
+                                AND gc.lang=?) AS debriefed,
                        (SELECT COUNT(*) FROM moment_coach mc
-                        WHERE mc.game_id=g.id) AS moments
-                FROM game g WHERE g.id IN ({marks})""", ids):
+                        WHERE mc.game_id=g.id AND mc.lang=?) AS moments
+                FROM game g WHERE g.id IN ({marks})""",
+            [llm_config.current_language(conn),
+             llm_config.current_language(conn), *ids]):
             extra[r["gid"]].update(debriefed=r["debriefed"], moments=r["moments"])
         # opponent suspicion level for analyzed games (one reference pass)
         analyzed_ids = [g["id"] for g in games if g["analyzed"]]

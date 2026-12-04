@@ -184,3 +184,18 @@ def test_embed_model_change_bypasses_cache(tmp_path, monkeypatch):
     assert habit.embed_positions(conn, [1]) == 0
     assert len(calls) == 1
     conn.close()
+
+
+def test_language_roundtrip_and_validation(app):
+    """one FR/EN switch drives UI + coach; anything else is rejected."""
+    c, _ = app
+    assert c.get("/settings").json()["settings"]["language"] == "en"
+    r = c.post("/settings", json={"settings": {"language": "fr"}})
+    assert r.status_code == 200 and r.json()["settings"]["language"] == "fr"
+    assert c.get("/settings").json()["settings"]["language"] == "fr"
+    r = c.post("/settings", json={"settings": {"language": "de"}})
+    assert r.status_code == 422 and "language" in r.text
+    db = app[1]
+    conn = open_db(db)
+    assert llm_config.current_language(conn) == "fr"
+    conn.close()

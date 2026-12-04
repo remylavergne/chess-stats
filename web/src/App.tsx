@@ -16,14 +16,38 @@ import {
   Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator,
   SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { registerFr, useT } from "@/lib/i18n";
 
 const LS_KEY = "chessstats.user";
+
+registerFr({
+  "{count} {site} games": "{count} parties {site}",
+  "your chess.com and lichess games, analyzed move by move on your own machine.":
+    "vos parties de chess.com et de lichess, analysées coup par coup sur votre propre machine.",
+  "libraries on this server": "bibliothèques sur ce serveur",
+  game: "partie",
+  games: "parties",
+  "add another username…": "ajouter un autre utilisateur…",
+  "chess.com or lichess username": "utilisateur chess.com ou lichess",
+  add: "ajouter",
+  start: "démarrer",
+  "each session keeps its own games, favorites, drills and reports — picking one never changes another's data. Either handle of a session opens the same library.":
+    "chaque session garde ses propres parties, favoris, entraînements et rapports — en choisir une ne modifie jamais les données d'une autre. Les deux pseudos d'une session ouvrent la même bibliothèque.",
+  "signed in — data is per account": "connecté — les données sont par compte",
+  "link a lichess username…": "lier un utilisateur lichess…",
+  "lichess username for this session": "utilisateur lichess de cette session",
+  "checking…": "vérification…",
+  link: "lier",
+  "{count} scheduled": "{count} programmés",
+});
 
 // site logo + handle + that site's game count, repeated per linked handle
 function SiteTag({ source, name, games }:
   { source: "chesscom" | "lichess"; name: string; games: number }) {
+  const t = useT();
   return (
-    <span className="flex items-center gap-1.5" title={`${games} ${SITE_LABEL[source]} games`}>
+    <span className="flex items-center gap-1.5"
+          title={t("{count} {site} games", { count: games, site: SITE_LABEL[source] })}>
       {/* lichess' mark is black line-art: give it a light chip so it reads
           on the dark theme too */}
       <SiteIcon site={source} />
@@ -34,6 +58,7 @@ function SiteTag({ source, name, games }:
 }
 
 export default function App() {
+  const t = useT();
   const [user, setUser] = useState<string | null>(
     () => localStorage.getItem(LS_KEY));
   const [name, setName] = useState("");
@@ -65,13 +90,13 @@ export default function App() {
     return () => { stop = true; clearInterval(h); };
   }, [user, tab]);
 
-  const navOpts: { v: typeof tab; label: string; badge?: number }[] = [
-    { v: "games", label: "games" },
-    { v: "dashboard", label: "dashboard" },
-    { v: "patterns", label: "patterns" },
-    { v: "drills", label: "drills", badge: dueDrills },
-    { v: "coach", label: "coach" },
-    { v: "settings", label: "settings" },
+  const navOpts: { v: typeof tab; label: string; badge?: number; title?: string }[] = [
+    { v: "games", label: t("games") },
+    { v: "dashboard", label: t("dashboard") },
+    { v: "patterns", label: t("patterns") },
+    { v: "drills", label: t("drills"), badge: dueDrills },
+    { v: "coach", label: t("coach") },
+    { v: "settings", label: t("settings") },
   ];
   const pickTab = (v: string) => {
     if (v === "drills") setDueDrills(0);
@@ -79,9 +104,9 @@ export default function App() {
   };
   // mobile portrait: short labels so the six tabs fit one row on a phone
   const mobileNavOpts = navOpts.map((o) =>
-    o.v === "dashboard" ? { ...o, label: "stats", title: "dashboard" }
-    : o.v === "patterns" ? { ...o, label: "habits", title: "patterns" }
-    : o.v === "settings" ? { ...o, label: "⚙", title: "settings" }
+    o.v === "dashboard" ? { ...o, label: t("stats"), title: t("dashboard") }
+    : o.v === "patterns" ? { ...o, label: t("habits"), title: t("patterns") }
+    : o.v === "settings" ? { ...o, label: "⚙", title: t("settings") }
     : o);
 
   if (!user) {
@@ -93,13 +118,12 @@ export default function App() {
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <p className="text-sm text-muted-foreground">
-              your chess.com and lichess games, analyzed move by move on your
-              own machine.
+              {t("your chess.com and lichess games, analyzed move by move on your own machine.")}
             </p>
             {accounts.length > 0 && (
               <div className="flex flex-col gap-1.5">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                  libraries on this server
+                  {t("libraries on this server")}
                 </p>
                 {accounts.map((a) => (
                   <Button key={a.username} variant="outline" className="justify-start"
@@ -111,7 +135,7 @@ export default function App() {
                       )}
                     </span>
                     <span className="ml-auto text-xs text-muted-foreground">
-                      {a.games} game{a.games === 1 ? "" : "s"}
+                      {a.games} {a.games === 1 ? t("game") : t("games")}
                     </span>
                   </Button>
                 ))}
@@ -125,15 +149,13 @@ export default function App() {
               }
             }}>
               <Input value={name} onChange={(e) => setName(e.target.value)}
-                     placeholder={accounts.length ? "add another username…"
-                                                  : "chess.com or lichess username"}
+                     placeholder={accounts.length ? t("add another username…")
+                                                  : t("chess.com or lichess username")}
                      autoFocus={accounts.length === 0} />
-              <Button type="submit">{accounts.length ? "add" : "start"}</Button>
+              <Button type="submit">{accounts.length ? t("add") : t("start")}</Button>
             </form>
             <p className="text-xs text-muted-foreground">
-              each session keeps its own games, favorites, drills and reports —
-              picking one never changes another's data. Either handle of a
-              session opens the same library.
+              {t("each session keeps its own games, favorites, drills and reports — picking one never changes another's data. Either handle of a session opens the same library.")}
             </p>
           </CardContent>
         </Card>
@@ -162,13 +184,13 @@ export default function App() {
               if (v === "__link__") { setLinkOpen(true); setLinkErr(null); return; }
               if (v !== user) { setUser(v); localStorage.setItem(LS_KEY, v); setGameId(null); }
             }}>
-              <SelectTrigger size="sm" aria-label="switch account" title="switch account"
+              <SelectTrigger size="sm" aria-label={t("switch account")} title={t("switch account")}
                              className="ml-auto h-7 border-transparent bg-transparent hover:bg-muted">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent align="end">
                 <SelectGroup>
-                  <SelectLabel>signed in — data is per account</SelectLabel>
+                  <SelectLabel>{t("signed in — data is per account")}</SelectLabel>
                   {(accounts.some((a) => a.username === user)
                     ? accounts
                     : [{ self_player_id: 0, username: user, lichess_username: null,
@@ -186,9 +208,9 @@ export default function App() {
                     ))}
                 </SelectGroup>
                 <SelectSeparator />
-                <SelectItem value="__add__">add another username…</SelectItem>
+                <SelectItem value="__add__">{t("add another username…")}</SelectItem>
                 {!accounts.some((a) => a.username === user && a.lichess_username) && (
-                  <SelectItem value="__link__">link a lichess username…</SelectItem>
+                  <SelectItem value="__link__">{t("link a lichess username…")}</SelectItem>
                 )}
               </SelectContent>
             </Select>
@@ -206,14 +228,14 @@ export default function App() {
                   .finally(() => setLinkBusy(false));
               }}>
                 <Input value={linkName} onChange={(e) => setLinkName(e.target.value)}
-                       placeholder="lichess username for this session" autoFocus
+                       placeholder={t("lichess username for this session")} autoFocus
                        className="h-8 w-64" />
                 <Button type="submit" size="sm" variant="outline" disabled={linkBusy}>
-                  {linkBusy ? "checking…" : "link"}
+                  {linkBusy ? t("checking…") : t("link")}
                 </Button>
                 <Button type="button" size="sm" variant="ghost"
                         onClick={() => { setLinkOpen(false); setLinkErr(null); }}>
-                  cancel
+                  {t("cancel")}
                 </Button>
               </form>
               {linkErr && (
@@ -226,7 +248,7 @@ export default function App() {
           {/* mobile portrait: fixed bottom tab bar — thumb-reachable, always
               visible, the Segmented nav above is hidden under sm */}
           <nav className="sm:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-[var(--background)]/95 backdrop-blur supports-[backdrop-filter]:bg-[var(--background)]/80 pb-[env(safe-area-inset-bottom)]"
-               aria-label="sections">
+               aria-label={t("sections")}>
             <div className="grid grid-cols-6">
               {mobileNavOpts.map((o) => (
                 <button key={o.v} onClick={() => pickTab(o.v)} aria-pressed={tab === o.v}
@@ -236,7 +258,7 @@ export default function App() {
                   {o.label}
                   {o.badge != null && o.badge > 0 && tab !== o.v && (
                     <span className="absolute top-1 right-2 rounded-full bg-emerald-600 text-white text-[10px] leading-none px-1.5 py-0.5"
-                          title={`${o.badge} scheduled`}>{o.badge}</span>
+                          title={t("{count} scheduled", { count: o.badge })}>{o.badge}</span>
                   )}
                 </button>
               ))}

@@ -287,7 +287,10 @@ export interface LlmSettings {
   sync_account: string;
   purge_enabled: boolean; purge_older_than_days: number;
   purge_embeddings_enabled: boolean;
+  language: "en" | "fr";
 }
+
+export type Lang = "en" | "fr";
 export interface PurgeStatus {
   days: number; enabled: boolean; embeddings_enabled: boolean;
   last_run_utc: number | null;

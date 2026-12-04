@@ -173,10 +173,12 @@ def generate_report(conn: sqlite3.Connection, account: str, policy: str,
     payload = build_payload(conn, account, policy, days=days)
     if not payload["window"]:
         raise LookupError(f"no games for {account} in the last {days} days")
+    lang = llm_config.current_language(conn)
     user = json.dumps(payload, ensure_ascii=False)
     # generous: the reasoning model spends tokens on chain-of-thought;
     # 2600 truncated the report mid-sentence
-    md = chat([{"role": "system", "content": SYSTEM},
+    md = chat([{"role": "system",
+                "content": SYSTEM + llm_config.language_instruction(lang)},
                {"role": "user", "content": user}], conn=conn,
               max_tokens=3400).strip()
     model = llm_config.resolve(conn)["llm_model"]
@@ -189,9 +191,10 @@ def generate_report(conn: sqlite3.Connection, account: str, policy: str,
     now_ms = int(time.time() * 1000)
     cur = conn.execute(
         "INSERT INTO coach_report (period_start_utc, period_end_utc, model,"
-        " title, stats_payload, report_md, created_utc) VALUES (?,?,?,?,?,?,?)",
+        " title, stats_payload, report_md, lang, created_utc)"
+        " VALUES (?,?,?,?,?,?,?,?)",
         (payload["generated_utc"] - days * 86400_000, payload["generated_utc"],
-         model, title, json.dumps(payload), body, now_ms))
+         model, title, json.dumps(payload), body, lang, now_ms))
     conn.commit()
     return {"id": cur.lastrowid, "model": model, "created_utc": now_ms,
             "title": title, "report_md": body}
@@ -200,5 +203,7 @@ def generate_report(conn: sqlite3.Connection, account: str, policy: str,
 def latest_report(conn: sqlite3.Connection) -> dict | None:
     r = conn.execute(
         "SELECT id, period_start_utc, period_end_utc, model, title, report_md,"
-        " created_utc FROM coach_report ORDER BY id DESC LIMIT 1").fetchone()
+        " created_utc FROM coach_report WHERE lang=?"
+        " ORDER BY id DESC LIMIT 1",
+        (llm_config.current_language(conn),)).fetchone()
     return dict(r) if r else None

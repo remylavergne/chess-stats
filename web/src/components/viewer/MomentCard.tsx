@@ -8,6 +8,37 @@ import { Md } from "@/components/markdown";
 import { KIND_COLOR, KIND_NAME } from "@/components/viewer/chart";
 import { moveNo } from "@/components/viewer/bits";
 import { momentPuzzlePgn } from "@/lib/pgn";
+import { registerFr, useLocale, useT } from "@/lib/i18n";
+
+// panel-local FR entries (label/kind names come from the LABELS/KIND_NAME
+// data tables; translated at the render sites via these keys)
+registerFr({
+  Blunder: "Gaffe", Mistake: "Erreur", "Missed win": "Gain manqué",
+  Brilliant: "Magnifique",
+  you: "vous",
+  white: "blancs", black: "noirs",
+  opening: "ouverture", middlegame: "milieu de partie", endgame: "finale",
+  "win {before} → {after}%": "gain {before} → {after} %",
+  "{clock} left": "{clock} restants",
+  "label:": "étiquette :",
+  Inaccuracy: "Imprécision", Dubious: "Douteux", Good: "Bon",
+  Excellent: "Excellent", Best: "Meilleur",
+  "engine:": "moteur :",
+  "arrow: engine best · red/orange/yellow: played move":
+    "flèche : meilleur coup du moteur · rouge/orange/jaune : coup joué",
+  "open the engine line as a lichess drill":
+    "ouvrir la ligne du moteur comme entraînement sur lichess",
+  "Drill in Lichess": "Entraînement sur Lichess",
+  "jump to the chat with this move as the question's focus":
+    "aller dans le chat avec ce coup comme cible de la question",
+  "Ask the coach": "Demander au coach",
+  "why was ply {ply} ({no}{san}) a {label}?":
+    "pourquoi {no}{san} (coup {ply}) est-il classé {label} ?",
+  "recurring pattern:": "motif récurrent :",
+  "No explanation yet for this moment.":
+    "Pas encore d’explication pour ce moment.",
+  "Coach this game's moments": "Commenter les moments de cette partie",
+});
 
 /** first square pair of a UCI token ('e2e4' -> [from,to]) */
 function uciSq(line: string | null): [Key, Key] | null {
@@ -24,6 +55,8 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
   onExplain: (ply: number) => void;
   onAsk: (ply: number, seed: string) => void;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const mover: "white" | "black" = move.ply % 2 === 0 ? "white" : "black";
   // always view from the account's side (own pieces at the bottom) so
   // positions read consistently across moments of the same game
@@ -37,7 +70,7 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
   const clockLow = move.clock_ms != null && move.clock_ms < 30_000;
   // who made this moment: "you" for the account side, else the player's name
   const isYou = ownerColor != null && mover === ownerColor;
-  const whoName = isYou ? "you" : (players?.[mover]?.name ?? mover);
+  const whoName = isYou ? t("you") : (players?.[mover]?.name ?? t(mover));
 
   function importPuzzle() {
     const pgn = momentPuzzlePgn(move.eval.before_fen, move.best_line, move.ply, players, ownerColor);
@@ -54,18 +87,18 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
         <div className="flex flex-wrap items-center gap-2 mb-3">
           <span className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-bold"
                 style={{ background: KIND_COLOR[mark.kind], color: "#fff" }}>
-            {KIND_NAME[mark.kind]}
+            {t(KIND_NAME[mark.kind])}
           </span>
           <span className="font-semibold">{moveNo(move.ply)}{move.san}</span>
           <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${isYou ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"}`}>
-            {whoName}{isYou ? "" : ` (${mover})`}
+            {whoName}{isYou ? "" : ` (${t(mover)})`}
           </span>
-          <span className="text-xs text-muted-foreground">{move.phase ?? "—"}</span>
+          <span className="text-xs text-muted-foreground">{move.phase ? t(move.phase) : "—"}</span>
           <span className="text-xs tabular-nums text-muted-foreground">
-            win {Math.round(100 * move.wc.before)} → {Math.round(100 * move.wc.after)}%{lossPct > 0 && <> (−{lossPct}%)</>}
+            {t("win {before} → {after}%", { before: Math.round(100 * move.wc.before), after: Math.round(100 * move.wc.after) })}{lossPct > 0 && <> (−{lossPct}%)</>}
           </span>
-          {clockLow && <Badge variant="outline" className="text-[11px] border-warning text-warning">⏱ {clockText(move.clock_ms!)} left</Badge>}
-          {LABELS[move.label] && <span className="text-[11px] text-muted-foreground">label: {LABELS[move.label].name}</span>}
+          {clockLow && <Badge variant="outline" className="text-[11px] border-warning text-warning">⏱ {t("{clock} left", { clock: clockText(move.clock_ms!) })}</Badge>}
+          {LABELS[move.label] && <span className="text-[11px] text-muted-foreground">{t("label:")} {t(LABELS[move.label].name)}</span>}
         </div>
 
         <div className="grid gap-4 md:grid-cols-[minmax(220px,280px)_1fr]">
@@ -76,7 +109,7 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
             <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
               <span className="flex items-center gap-1"><i className="inline-block h-1 w-4 rounded" style={{ background: LABELS[move.label]?.bg }} /> {moveNo(move.ply)}{move.san}</span>
               {best && (
-                <span className="flex items-center gap-1"><i className="inline-block h-1 w-4 rounded bg-[#2f8f4e]/60" /> engine: {move.best_line ? move.best_line.split(" ")[0] : ""}</span>
+                <span className="flex items-center gap-1"><i className="inline-block h-1 w-4 rounded bg-[#2f8f4e]/60" /> {t("engine:")} {move.best_line ? move.best_line.split(" ")[0] : ""}</span>
               )}
             </div>
           </div>
@@ -87,38 +120,40 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
                 {entry.title && <h3 className="text-base font-semibold leading-snug">{entry.title}</h3>}
                 <Md md={entry.body_md} />
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-                  <span className="flex items-center gap-1"><i className="inline-block h-2 w-4 rounded bg-[#2f8f4e]/70" /> arrow: engine best · red/orange/yellow: played move</span>
+                  <span className="flex items-center gap-1"><i className="inline-block h-2 w-4 rounded bg-[#2f8f4e]/70" /> {t("arrow: engine best · red/orange/yellow: played move")}</span>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={importPuzzle}
                           disabled={!move.best_line}
-                          title="open the engine line as a lichess drill">
-                    Drill in Lichess
+                          title={t("open the engine line as a lichess drill")}>
+                    {t("Drill in Lichess")}
                   </Button>
                   <Button size="sm" variant="outline"
-                          title="jump to the chat with this move as the question's focus"
+                          title={t("jump to the chat with this move as the question's focus")}
                           onClick={() => onAsk(mark.ply,
-                            `why was ply ${mark.ply} (${moveNo(move.ply)}${move.san}) a ` +
-                            `${LABELS[move.label]?.name ?? move.label}?`)}>
-                    Ask the coach
+                            t("why was ply {ply} ({no}{san}) a {label}?",
+                              { ply: mark.ply, no: moveNo(move.ply), san: move.san,
+                                label: t(LABELS[move.label]?.name ?? move.label) }))}>
+                    {t("Ask the coach")}
                   </Button>
-                  {move.pattern && <span className="self-center text-xs text-muted-foreground">recurring pattern: {move.pattern[1]}</span>}
+                  {move.pattern && <span className="self-center text-xs text-muted-foreground">{t("recurring pattern:")} {move.pattern[1]}</span>}
                   <span className="ml-auto self-center text-[11px] text-muted-foreground">
-                    ⟳ {new Date(entry.updated_utc).toLocaleString()} · {entry.model}
+                    ⟳ {new Date(entry.updated_utc).toLocaleString(locale)} · {entry.model}
                   </span>
                 </div>
               </>
             ) : (
               <div className="flex h-full flex-col justify-center gap-2 text-sm text-muted-foreground">
-                <p>No explanation yet for this moment.</p>
+                <p>{t("No explanation yet for this moment.")}</p>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => onExplain(mark.ply)}>Coach this game's moments</Button>
+                  <Button size="sm" onClick={() => onExplain(mark.ply)}>{t("Coach this game's moments")}</Button>
                   <Button size="sm" variant="outline"
-                          title="jump to the chat with this move as the question's focus"
+                          title={t("jump to the chat with this move as the question's focus")}
                           onClick={() => onAsk(mark.ply,
-                            `why was ply ${mark.ply} (${moveNo(move.ply)}${move.san}) a ` +
-                            `${LABELS[move.label]?.name ?? move.label}?`)}>
-                    Ask the coach
+                            t("why was ply {ply} ({no}{san}) a {label}?",
+                              { ply: mark.ply, no: moveNo(move.ply), san: move.san,
+                                label: t(LABELS[move.label]?.name ?? move.label) }))}>
+                    {t("Ask the coach")}
                   </Button>
                 </div>
               </div>

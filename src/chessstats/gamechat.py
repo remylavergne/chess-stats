@@ -47,7 +47,22 @@ as "ply 34", phrase win chances as percentages.
 Answer in markdown, plain prose (a short bullet list allowed), 60-180 words, \
 second person. No preamble, no headings, no move-by-move narration. When \
 the message carries a "focus" move, the player is looking at THAT move — \
-center the answer on it; otherwise talk about the whole game."""
+center the answer on it; otherwise talk about the whole game.
+
+Reply in the language the player writes in: answer a French question in \
+French, an English one in English."""
+
+# the setting decides the language when the thread gives no signal (first
+# turn, or a player who switched languages mid-thread); mirrors the same
+# instruction used by the batch coach paths
+CHAT_LANGUAGE_RULE = {
+    "fr": ("The player's interface language is French: unless the message "
+           "you are answering is clearly English, answer in French, with "
+           "French chess vocabulary (pion, cavalier, fou, tour, dame, "
+           "roque). Keep SAN, ECO codes and FENs as written."),
+    "en": ("The player's interface language is English: unless the message "
+           "you are answering is clearly French, answer in English."),
+}
 
 
 # chat moment entries keep only the load-bearing fields: uci ids and the
@@ -232,7 +247,9 @@ def ask(conn: sqlite3.Connection, game_id: int, account: str,
     history = conn.execute(
         "SELECT role, content FROM game_chat WHERE game_id=? ORDER BY id DESC "
         "LIMIT ?", (game_id, HISTORY_TURNS)).fetchall()
-    messages = [{"role": "system", "content": CHAT_SYSTEM},
+    lang = llm_config.current_language(conn)
+    messages = [{"role": "system",
+                 "content": CHAT_SYSTEM + "\n\n" + CHAT_LANGUAGE_RULE[lang]},
                 {"role": "user",
                  "content": _trim({"game": game_ctx, "player": player_ctx,
                                    "focus_ply": focus_ply})}]

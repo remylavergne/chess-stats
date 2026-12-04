@@ -1,4 +1,14 @@
+import { type JSX } from "react";
 import { LABELS, type Label, type Move } from "@/lib/api";
+import { registerFr, useT } from "@/lib/i18n";
+
+// FR names for the move-class badges (identical values to the viewer panels'
+// registrations — registerFr is last-wins, so duplicates must agree)
+registerFr({
+  Blunder: "Gaffe", Mistake: "Erreur", Inaccuracy: "Imprécision",
+  Dubious: "Douteux", Good: "Bon", Excellent: "Excellent",
+  Best: "Meilleur", Brilliant: "Magnifique",
+});
 
 /* Move-class glyph shapes: chess.com's badge icons on a 20×20 box, drawn in
  * currentColor; the chip behind them carries the class color. */
@@ -48,12 +58,13 @@ export function LabelIcon({ label, size = 14 }: { label: Label; size?: number })
 export function LabelChip({ label, glyph = true, className = "" }: {
   label: Label; glyph?: boolean; className?: string;
 }) {
+  const t = useT();
   const L = LABELS[label];
   return (
     <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-semibold ${className}`}
           style={{ background: L.bg, color: L.fg }}>
       {glyph && <span aria-hidden>{L.glyph}</span>}
-      {L.name}
+      {t(L.name)}
     </span>
   );
 }

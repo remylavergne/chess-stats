@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, type GameRow, type GamesStats, type SyncStatus } from "@/lib/api";
 import { Close, Search } from "@icon-park/react";
 import { Segmented, type SegOpt } from "@/components/Segmented";
@@ -11,16 +11,131 @@ import { SiteIcon } from "@/components/SiteIcon";
 import { StarIcon } from "@/components/StarToggle";
 import { Def, How } from "@/components/How";
 import { usePersistentState } from "@/lib/store";
+import { registerFr, useLocale, useT } from "@/lib/i18n";
 
 const TIME_CLASSES = ["all", "bullet", "blitz", "rapid", "daily", "classical"];
 const PAGE = 12;
 
-function when(ms: number | null): string {
+// page-local FR entries (shared glossary keys reused verbatim)
+registerFr({
+  // filter chips + segmented labels
+  all: "toutes",
+  win: "victoire", loss: "défaite", draw: "nulle",
+  flagged: "signalées", clean: "sans alerte",
+  analyzed: "analysées", "not analyzed": "non analysées",
+  debriefed: "commentées", "needs debrief": "à commenter",
+  unseen: "non vues", opened: "vues",
+  fav: "favoris",
+  speed: "cadence", site: "site", result: "résultat", opp: "intégrité",
+  engine: "moteur", coach: "coach", seen: "vues",
+  // game card
+  "you have not opened this game yet": "vous n’avez pas encore ouvert cette partie",
+  new: "nouvelle",
+  "you played {color}": "vous jouiez les {color}",
+  white: "blancs", black: "noirs",
+  opponent: "adversaire",
+  accuracy: "précision",
+  pending: "en attente",
+  "unknown opening": "ouverture inconnue",
+  "lichess-scale accuracy": "précision à l’échelle lichess",
+  lich: "lich",
+  blunders: "gaffes",
+  mistakes: "erreurs",
+  "no blunders or mistakes": "aucune gaffe ni erreur",
+  "no errors": "zéro erreur",
+  "{n} plies": "{n} coups",
+  "AI debrief ready": "commentaire du coach prêt",
+  "{n} coached moments": "{n} moments commentés",
+  favorite: "mettre en favori",
+  unfavorite: "retirer des favori",
+  // search + toolbar
+  "opponent / opening…": "adversaire / ouverture…",
+  "clear search": "effacer la recherche",
+  "✕ clear all": "✕ tout effacer",
+  "reset every filter including the time class":
+    "réinitialiser tous les filtres, y compris la cadence",
+  "↻ fetching…": "↻ récupération…",
+  "↻ refresh": "↻ actualiser",
+  "fetch new games from chess.com and lichess":
+    "récupérer les nouvelles parties depuis chess.com et lichess",
+  "{a} of {b} games": "{a} parties sur {b}",
+  // stats strip
+  "{n} games": "{n} parties",
+  W: "V", D: "N", L: "D",
+  "games per site (in the current filter)": "parties par site (filtre actuel)",
+  score: "score",
+  "avg acc": "préc. moy.",
+  "avg lich": "lich moy.",
+  errors: "erreurs",
+  "/game": "/partie",
+  "blunders + mistakes per game": "gaffes + erreurs par partie",
+  "games you have not opened yet": "parties pas encore ouvertes",
+  "games you starred": "parties marquées d’une étoile",
+  faved: "en favori",
+  // sync line
+  "sync running…": "synchro en cours…",
+  "auto-sync running…": "synchro auto en cours…",
+  "sync failed — hover for the error": "synchro échouée — survolez pour l’erreur",
+  "auto-sync failed — hover for the error": "synchro auto échouée — survolez pour l’erreur",
+  "last sync": "dernière synchro",
+  " · automatic": " · automatique",
+  " · {n} new game": " · {n} nouvelle partie",
+  " · {n} new games": " · {n} nouvelles parties",
+  // PGN termination values (both spellings the feeds emit)
+  normal: "fin normale", Normal: "fin normale",
+  "time forfeit": "défaite au temps", "Time forfeit": "défaite au temps",
+  timeout: "défaite au temps", Timeout: "défaite au temps",
+  "mutual agreement": "accord mutuel", "Mutual agreement": "accord mutuel",
+  "ended by agreement": "fin par accord", "Ended by agreement": "fin par accord",
+  abandoned: "abandon", Abandoned: "abandon",
+  stalemate: "pat", Stalemate: "pat",
+  "insufficient material": "matériel insuffisant",
+  "Insufficient Material": "matériel insuffisant",
+  "variation ended": "fin de variante", "Variation ended": "fin de variante",
+  "variation end": "fin de variante", "Variation end": "fin de variante",
+  repetition: "triple répétition", Repetition: "triple répétition",
+  "threefold repetition": "triple répétition", "Threefold repetition": "triple répétition",
+  // refresh note
+  "fetching new games + analyzing… this can take minutes":
+    "récupération des nouvelles parties + analyse… cela peut prendre plusieurs minutes",
+  done: "terminé",
+  "refresh failed: {error}": "échec de l’actualisation : {error}",
+  // empty states + pager
+  "no games match the filters — ✕ clear all to reset":
+    "aucune partie ne correspond aux filtres — ✕ tout effacer pour réinitialiser",
+  "no games yet — hit ↻ refresh to fetch.":
+    "aucune partie pour l’instant — cliquez sur ↻ actualiser pour récupérer.",
+  "no games in {tc} yet — hit ↻ refresh to fetch.":
+    "aucune partie en {tc} pour l’instant — cliquez sur ↻ actualiser pour récupérer.",
+  "← prev": "← précédent",
+  "next →": "suivant →",
+  "of {n}": "sur {n}",
+  "({n} total)": "({n} au total)",
+  // how-to-read panel
+  "every card is one game you own": "chaque carte est une partie qui vous appartient",
+  "fetched from chess.com and lichess, then run through your local Stockfish — the labels and numbers on the card come from that analysis, not from the sites.":
+    "récupérées depuis chess.com et lichess, puis passées dans votre Stockfish local — les libellés et les chiffres de la carte viennent de cette analyse, pas des sites.",
+  "accuracy on the card": "la précision sur la carte",
+  "chess.com's 0–100 scale, recomputed here: each move is charged by how much win chance it gave up, the charge is capped so one blunder can't zero a game, and the average decides the number. Calibrated against the site's own published accuracies (typical gap ≈ 4 points). It compares against your own play, not against a grandmaster.":
+    "l’échelle 0–100 de chess.com, recalculée ici : chaque coup est pénalisé selon la part de chances de victoire qu’il a abandonnée, la pénalité est plafonnée pour qu’une seule gaffe ne ramène pas la partie à zéro, et la moyenne donne le chiffre. Calibrée sur les précisions publiées par le site (écart typique ≈ 4 points). Elle vous compare à vous-même, pas à un grand maître.",
+  "the filter row": "la rangée de filtres",
+  "speed = time class; result / opp / engine / coach / seen / fav all narrow the same loaded list.":
+    "cadence = classe de temps ; résultat / intégrité / moteur / coach / vues / favoris restreignent tous la même liste chargée.",
+  "is our own fair-play suspicion score (clean → watch → suspicious → highly suspicious), computed here from engine outliers — midgame accuracy vs the rating pool, share of engine-perfect moves, robotic clock patterns. It's a suspicion signal, never an accusation.":
+    "est notre propre indice de suspicion fair-play (sans alerte → vigilance → suspect → très suspect), calculé ici à partir des anomalies du moteur — précision en milieu de partie vs le bassin Elo, part de coups parfaits selon le moteur, motifs d’horloge robotiques. C’est un signal de suspicion, jamais une accusation.",
+  "tracks whether you have ever opened the game here.":
+    "indique si vous avez déjà ouvert la partie ici.",
+  "shows only games you starred (★ on the card or on the game page).":
+    "n’affiche que les parties marquées d’une étoile (★ sur la carte ou sur la page de partie).",
+  "every filter survives a reload": "chaque filtre survit à un rechargement",
+  "they live in localStorage; the data itself lives in the SQLite DB — restart the app and nothing is lost.":
+    "ils vivent dans localStorage ; les données elles-mêmes vivent dans la base SQLite — relancez l’application et rien n’est perdu.",
+});
+
+function when(ms: number | null, locale: string): string {
   if (!ms) return "—";
-  return new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  return new Date(ms).toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" });
 }
-
-
 
 /** my POV result: win / loss / draw / "" */
 function myResult(g: GameRow): "win" | "loss" | "draw" | "" {
@@ -43,14 +158,18 @@ function accColor(acc: number | null): string | undefined {
   return "var(--error)";
 }
 
-function terminationText(t: string | null): string {
-  if (!t) return "";
-  return t.replace(/_/g, " ");
+/** PGN termination values: a known subset gets the FR label, anything else
+ * (site-specific free text) is shown as it arrived. */
+function terminationText(tr: (en: string) => string, raw: string | null): string {
+  if (!raw) return "";
+  return tr(raw.replace(/_/g, " "));
 }
 
 function GameCard({ g, onOpen, onFav }: {
   g: GameRow; onOpen: (id: number) => void; onFav: (id: number) => void;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const res = myResult(g);
   const oppRating = g.my_color === "white" ? g.black_rating : g.white_rating;
   const oppName = g.my_color === "white" ? g.black : g.white;
@@ -67,17 +186,17 @@ function GameCard({ g, onOpen, onFav }: {
           <SiteIcon site={g.source} className="size-4" />
           <TimeClassBadge timeClass={g.time_class} timeControl={g.time_control}
                           className="text-[10px] px-1.5 py-0" />
-          <span className="text-[11px] text-muted-foreground tabular-nums">{when(g.start_utc)}</span>
+          <span className="text-[11px] text-muted-foreground tabular-nums">{when(g.start_utc, locale)}</span>
           {g.last_opened_utc == null && (
-            <span title="you have not opened this game yet"
+            <span title={t("you have not opened this game yet")}
                   className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
                   style={{ background: "color-mix(in oklab, var(--success) 16%, transparent)",
-                           color: "var(--success)" }}>new</span>
+                           color: "var(--success)" }}>{t("new")}</span>
           )}
           <span className="ml-auto mr-6 shrink-0 flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full" style={{ background: accent }} />
             <span className="text-[11px] font-bold uppercase tracking-widest"
-                  style={{ color: res ? accent : "var(--muted-foreground)" }}>{res || "—"}</span>
+                  style={{ color: res ? accent : "var(--muted-foreground)" }}>{res ? t(res) : "—"}</span>
           </span>
         </div>
 
@@ -86,9 +205,9 @@ function GameCard({ g, onOpen, onFav }: {
           <span className="flex min-w-0 items-center gap-2">
             <span className={`h-3.5 w-3.5 shrink-0 rounded-full border shadow-sm ${
               g.my_color === "white" ? "bg-white border-slate-400" : "bg-slate-900 border-slate-700"}`}
-              title={`you played ${g.my_color ?? "?"}`} />
+              title={t("you played {color}", { color: t(g.my_color ?? "?") })} />
             <span className="truncate text-[15px] font-semibold leading-tight">
-              {oppName ?? "opponent"}
+              {oppName ?? t("opponent")}
             </span>
             {oppRating != null && (
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{oppRating}</span>
@@ -99,13 +218,13 @@ function GameCard({ g, onOpen, onFav }: {
             {analyzed ? (
               <>
                 <span className="block text-[22px] font-bold tabular-nums"
-                      style={{ color: accColor(g.accuracy) }}>{g.accuracy!.toFixed(1)}</span>
-                <span className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">accuracy</span>
+                      style={{ color: accColor(g.accuracy) }}>{g.accuracy!.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
+                <span className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">{t("accuracy")}</span>
               </>
             ) : (
               <>
                 <span className="block text-[22px] font-bold leading-none text-muted-foreground/40">—</span>
-                <span className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">pending</span>
+                <span className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">{t("pending")}</span>
               </>
             )}
           </span>
@@ -119,50 +238,50 @@ function GameCard({ g, onOpen, onFav }: {
               {g.opening_eco}
             </span>
           )}
-          <span className="truncate text-muted-foreground">{g.opening_name ?? "unknown opening"}</span>
+          <span className="truncate text-muted-foreground">{g.opening_name ?? t("unknown opening")}</span>
         </div>
 
         {/* secondary metrics as soft chips */}
         <div className="flex items-center gap-1.5 flex-wrap">
           {g.lichess_accuracy != null && (
-            <span title="lichess-scale accuracy"
+            <span title={t("lichess-scale accuracy")}
                   className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground tabular-nums">
-              lich {g.lichess_accuracy.toFixed(1)}
+              {t("lich")} {g.lichess_accuracy.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
             </span>
           )}
           {!!g.blunders && (
-            <span title="blunders" className="rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
+            <span title={t("blunders")} className="rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
                   style={{ background: "color-mix(in oklab, var(--error) 14%, transparent)",
                            color: "var(--error)" }}>?? {g.blunders}</span>
           )}
           {!!g.mistakes && (
-            <span title="mistakes" className="rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
+            <span title={t("mistakes")} className="rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
                   style={{ background: "color-mix(in oklab, #e8722c 16%, transparent)", color: "#e8722c" }}>?! {g.mistakes}</span>
           )}
           {analyzed && !g.blunders && !g.mistakes && (
-            <span title="no blunders or mistakes" className="rounded-md px-1.5 py-0.5 text-[11px] font-medium"
+            <span title={t("no blunders or mistakes")} className="rounded-md px-1.5 py-0.5 text-[11px] font-medium"
                   style={{ background: "color-mix(in oklab, var(--success) 14%, transparent)",
-                           color: "var(--success)" }}>no errors</span>
+                           color: "var(--success)" }}>{t("no errors")}</span>
           )}
         </div>
 
         {/* footer meta */}
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground border-t pt-2">
-          <span className="tabular-nums">{g.plies ?? 0} plies</span>
-          {g.termination && <span className="truncate">{terminationText(g.termination)}</span>}
+          <span className="tabular-nums">{t("{n} plies", { n: g.plies ?? 0 })}</span>
+          {g.termination && <span className="truncate">{terminationText(t, g.termination)}</span>}
           <span className="ml-auto flex shrink-0 items-center gap-1">
             {!!g.debriefed && (
-              <span title="AI debrief ready"
+              <span title={t("AI debrief ready")}
                     className="rounded-md bg-sky-500/12 px-1.5 py-0.5 text-sky-600 dark:text-sky-400">🧠</span>
             )}
             {!!g.moments && (
-              <span title={`${g.moments} coached moments`}
+              <span title={t("{n} coached moments", { n: g.moments })}
                     className="rounded-md bg-violet-500/12 px-1.5 py-0.5 font-medium text-violet-600 dark:text-violet-400">✦ {g.moments}</span>
             )}
           </span>
         </div>
       </button>
-      <button title={g.favorited ? "unfavorite" : "favorite"} aria-pressed={!!g.favorited}
+      <button title={g.favorited ? t("unfavorite") : t("favorite")} aria-pressed={!!g.favorited}
               onClick={() => onFav(g.id)}
               className="absolute right-2.5 top-2.5 z-10 rounded-md p-1 text-muted-foreground
                          transition-transform hover:scale-110 hover:text-amber-500 cursor-pointer
@@ -201,8 +320,8 @@ const SEEN_CHIPS: { v: Chip; label: string }[] = [
 
 const dot = (c: string) =>
   <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: c }} />;
-const SPEED_OPTS: SegOpt[] = TIME_CLASSES.map((t) => ({
-  v: t, label: t, icon: <TimeClassIcon timeClass={t} size={12} />,
+const SPEED_OPTS: SegOpt[] = TIME_CLASSES.map((cls) => ({
+  v: cls, label: cls, icon: <TimeClassIcon timeClass={cls} size={12} />,
 }));
 const RESULT_OPTS: SegOpt[] = [
   { v: "all", label: "all" },
@@ -227,6 +346,10 @@ const SITE_OPTS: SegOpt[] = [
 ];
 
 export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number) => void }) {
+  const t = useT();
+  const locale = useLocale();
+  // apply t() to a module-level option list at render time (labels only)
+  const opts = (list: SegOpt[]): SegOpt[] => list.map((o) => ({ ...o, label: t(o.label) }));
   const [rows, setRows] = useState<GameRow[]>([]);
   const [stats, setStats] = useState<GamesStats | null>(null);
   // every filter survives a refresh (localStorage-mirrored)
@@ -281,7 +404,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
 
   async function refresh() {
     setBusy(true);
-    setNote("fetching new games + analyzing… this can take minutes");
+    setNote(t("fetching new games + analyzing… this can take minutes"));
     try {
       const { job_id } = await api.refresh(user);
       const timer = setInterval(async () => {
@@ -289,12 +412,12 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
         if (j.status === "complete") {
           clearInterval(timer);
           setBusy(false);
-          setNote("done");
+          setNote(t("done"));
           load();
         } else if (j.status === "failed") {
           clearInterval(timer);
           setBusy(false);
-          setNote(`refresh failed: ${j.error}`);
+          setNote(t("refresh failed: {error}", { error: j.error ?? "unknown error" }));
         }
       }, 2000);
     } catch (e) {
@@ -316,22 +439,12 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   return (
     <div className="mx-auto max-w-5xl p-4 flex flex-col gap-4">
       <How storeKey="chessstats.how.games">
-        <Def term="every card is one game you own">fetched from chess.com and lichess, then run through
-          your local Stockfish — the labels and numbers on the card come from that analysis, not from the
-          sites.</Def>
-        <Def term="accuracy on the card">chess.com's 0–100 scale, recomputed here: each move is charged
-          by how much win chance it gave up, the charge is capped so one blunder can't zero a game, and
-          the average decides the number. Calibrated against the site's own published accuracies
-          (typical gap ≈ 4 points). It compares against your own play, not against a grandmaster.</Def>
-        <Def term="the filter row">speed = time class; result / opp / engine / coach / seen / fav all
-          narrow the same loaded list. <b>opp</b> is our own fair-play suspicion score
-          (clean → watch → suspicious → highly suspicious), computed here from engine outliers —
-          midgame accuracy vs the rating pool, share of engine-perfect moves, robotic clock
-          patterns. It's a suspicion signal, never an accusation.
-          <b>seen</b> tracks whether you have ever opened the game here.
-          <b>fav</b> shows only games you starred (★ on the card or on the game page).</Def>
-        <Def term="every filter survives a reload">they live in localStorage; the data itself lives in the
-          SQLite DB — restart the app and nothing is lost.</Def>
+        <Def term={t("every card is one game you own")}>{t("fetched from chess.com and lichess, then run through your local Stockfish — the labels and numbers on the card come from that analysis, not from the sites.")}</Def>
+        <Def term={t("accuracy on the card")}>{t("chess.com's 0–100 scale, recomputed here: each move is charged by how much win chance it gave up, the charge is capped so one blunder can't zero a game, and the average decides the number. Calibrated against the site's own published accuracies (typical gap ≈ 4 points). It compares against your own play, not against a grandmaster.")}</Def>
+        <Def term={t("the filter row")}>{t("speed = time class; result / opp / engine / coach / seen / fav all narrow the same loaded list.")} <b>{t("opp")}</b> {t("is our own fair-play suspicion score (clean → watch → suspicious → highly suspicious), computed here from engine outliers — midgame accuracy vs the rating pool, share of engine-perfect moves, robotic clock patterns. It's a suspicion signal, never an accusation.")}
+          <b>{t("seen")}</b> {t("tracks whether you have ever opened the game here.")}
+          <b>{t("fav")}</b> {t("shows only games you starred (★ on the card or on the game page).")}</Def>
+        <Def term={t("every filter survives a reload")}>{t("they live in localStorage; the data itself lives in the SQLite DB — restart the app and nothing is lost.")}</Def>
       </How>
 
       <Card>
@@ -341,40 +454,40 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
               <Search theme="outline" size="13" fill="currentColor"
                       className="absolute left-2 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none" />
               <input value={q} onChange={(e) => setQ(e.target.value)}
-                     placeholder="opponent / opening…"
+                     placeholder={t("opponent / opening…")}
                      className="h-8 w-full rounded-md border bg-background pl-7 pr-7 text-xs" />
               {q && (
-                <button title="clear search" onClick={() => setQ("")}
+                <button title={t("clear search")} onClick={() => setQ("")}
                         className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer">
                   <Close theme="outline" size="12" fill="currentColor" />
                 </button>
               )}
             </div>
             {(anyFilter || tc !== "all") && (
-              <Button size="sm" variant="ghost" className="h-7 text-xs px-2" title="reset every filter including the time class"
+              <Button size="sm" variant="ghost" className="h-7 text-xs px-2" title={t("reset every filter including the time class")}
                       onClick={() => { setTc("all"); setResult("all"); setFlag("all"); setAnalysis("all"); setDebrief("all"); setSeen("all"); setFav("all"); setSite("all"); setQ(""); }}>
-                ✕ clear all
+                {t("✕ clear all")}
               </Button>
             )}
             <span className="ml-auto text-xs text-muted-foreground">
-              {anyFilter || tc !== "all" ? `${filtered.length} of ${rows.length} games` : ""}
+              {anyFilter || tc !== "all" ? t("{a} of {b} games", { a: filtered.length, b: rows.length }) : ""}
             </span>
-            <Button size="sm" variant="outline" className="h-7 text-xs px-2.5" title="fetch new games from chess.com and lichess"
+            <Button size="sm" variant="outline" className="h-7 text-xs px-2.5" title={t("fetch new games from chess.com and lichess")}
                     onClick={refresh} disabled={busy}>
-              {busy ? "↻ fetching…" : "↻ refresh"}
+              {busy ? t("↻ fetching…") : t("↻ refresh")}
             </Button>
           </div>
           <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
-            <Segmented label="speed" value={tc}
-                       onChange={(v) => { setTc(v); setOffset(0); }} options={SPEED_OPTS} />
+            <Segmented label={t("speed")} value={tc}
+                       onChange={(v) => { setTc(v); setOffset(0); }} options={opts(SPEED_OPTS)} />
             <Separator orientation="vertical" className="self-stretch opacity-60 hidden sm:block" />
-            <Segmented label="site" value={site} onChange={setSite} options={SITE_OPTS} />
-            <Segmented label="result" value={result} onChange={setResult} options={RESULT_OPTS} />
-            <Segmented label="opp" value={flag} onChange={setFlag} options={FLAG_OPTS} />
-            <Segmented label="engine" value={analysis} onChange={setAnalysis} options={ENGINE_OPTS} />
-            <Segmented label="coach" value={debrief} onChange={setDebrief} options={COACH_OPTS} />
-            <Segmented label="seen" value={seen} onChange={setSeen} options={SEEN_OPTS} />
-            <Segmented label="fav" value={fav} onChange={setFav} options={FAV_OPTS} />
+            <Segmented label={t("site")} value={site} onChange={setSite} options={opts(SITE_OPTS)} />
+            <Segmented label={t("result")} value={result} onChange={setResult} options={opts(RESULT_OPTS)} />
+            <Segmented label={t("opp")} value={flag} onChange={setFlag} options={opts(FLAG_OPTS)} />
+            <Segmented label={t("engine")} value={analysis} onChange={setAnalysis} options={opts(ENGINE_OPTS)} />
+            <Segmented label={t("coach")} value={debrief} onChange={setDebrief} options={opts(COACH_OPTS)} />
+            <Segmented label={t("seen")} value={seen} onChange={setSeen} options={opts(SEEN_OPTS)} />
+            <Segmented label={t("fav")} value={fav} onChange={setFav} options={opts(FAV_OPTS)} />
           </div>
         </CardContent>
       </Card>
@@ -383,50 +496,50 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
         <Card>
           <CardContent className="p-3 flex items-center gap-4 flex-wrap text-sm">
             <span className="text-muted-foreground text-xs uppercase tracking-wide">
-              {stats.games} {tc === "all" ? "games" : tc}
+              {tc === "all" ? t("{n} games", { n: stats.games.toLocaleString(locale) }) : `${stats.games.toLocaleString(locale)} ${t(tc)}`}
             </span>
             {(stats.chesscom_games > 0 || stats.lichess_games > 0) && (
               <span className="flex items-center gap-2 text-xs text-muted-foreground"
-                    title="games per site (in the current filter)">
+                    title={t("games per site (in the current filter)")}>
                 {stats.chesscom_games > 0 && (
                   <span className="flex items-center gap-1">
-                    <SiteIcon site="chesscom" />{stats.chesscom_games}
+                    <SiteIcon site="chesscom" />{stats.chesscom_games.toLocaleString(locale)}
                   </span>
                 )}
                 {stats.lichess_games > 0 && (
                   <span className="flex items-center gap-1">
-                    <SiteIcon site="lichess" />{stats.lichess_games}
+                    <SiteIcon site="lichess" />{stats.lichess_games.toLocaleString(locale)}
                   </span>
                 )}
               </span>
             )}
             <span className="flex gap-2 font-mono">
-              <span style={{ color: "var(--success)" }}>{stats.wins}W</span>
-              <span className="text-muted-foreground">{stats.draws}D</span>
-              <span style={{ color: "var(--error)" }}>{stats.losses}L</span>
+              <span style={{ color: "var(--success)" }}>{stats.wins.toLocaleString(locale)}{t("W")}</span>
+              <span className="text-muted-foreground">{stats.draws.toLocaleString(locale)}{t("D")}</span>
+              <span style={{ color: "var(--error)" }}>{stats.losses.toLocaleString(locale)}{t("L")}</span>
             </span>
-            <span>score <b>{stats.score_pct}%</b></span>
+            <span>{t("score")} <b>{stats.score_pct}%</b></span>
             {stats.avg_accuracy != null && (
-              <span>avg acc <b style={{ color: accColor(stats.avg_accuracy) }}>{stats.avg_accuracy}</b></span>
+              <span>{t("avg acc")} <b style={{ color: accColor(stats.avg_accuracy) }}>{stats.avg_accuracy.toLocaleString(locale)}</b></span>
             )}
             {stats.avg_lichess_accuracy != null && (
-              <span title="lichess-scale accuracy">avg lich <b>{stats.avg_lichess_accuracy}</b></span>
+              <span title={t("lichess-scale accuracy")}>{t("avg lich")} <b>{stats.avg_lichess_accuracy.toLocaleString(locale)}</b></span>
             )}
             {stats.errors_per_game != null && (
-              <span title="blunders + mistakes per game">
-                errors <b style={{ color: stats.errors_per_game > 4 ? "var(--error)" : stats.errors_per_game > 2 ? "var(--warning)" : "var(--success)" }}>{stats.errors_per_game}</b>/game
+              <span title={t("blunders + mistakes per game")}>
+                {t("errors")} <b style={{ color: stats.errors_per_game > 4 ? "var(--error)" : stats.errors_per_game > 2 ? "var(--warning)" : "var(--success)" }}>{stats.errors_per_game.toLocaleString(locale)}</b>{t("/game")}
               </span>
             )}
             {unseen > 0 && (
-              <button className="cursor-pointer py-1.5 -my-1.5 rounded hover:bg-muted" title="games you have not opened yet"
+              <button className="cursor-pointer py-1.5 -my-1.5 rounded hover:bg-muted" title={t("games you have not opened yet")}
                       onClick={() => { setSeen("new"); setOffset(0); }}>
-                <b className="text-emerald-500">{unseen}</b> unseen
+                <b className="text-emerald-500">{unseen.toLocaleString(locale)}</b> {t("unseen")}
               </button>
             )}
             {faved > 0 && (
-              <button className="cursor-pointer" title="games you starred"
+              <button className="cursor-pointer" title={t("games you starred")}
                       onClick={() => { setFav("fav"); setOffset(0); }}>
-                <b style={{ color: "#f59e0b" }}>{faved}</b> faved
+                <b style={{ color: "#f59e0b" }}>{faved.toLocaleString(locale)}</b> {t("faved")}
               </button>
             )}
           </CardContent>
@@ -435,19 +548,21 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
       {sync && (
         <p className="text-xs text-muted-foreground -mt-2">
           {sync.status === "queued" || sync.status === "running" ? (
-            <>{sync.auto ? "auto-sync" : "sync"} running…</>
+            <>{sync.auto ? t("auto-sync running…") : t("sync running…")}</>
           ) : sync.status === "failed" ? (
             <span style={{ color: "var(--error)" }} title={sync.error ?? undefined}>
-              {sync.auto ? "auto-sync" : "sync"} failed — hover for the error
+              {sync.auto ? t("auto-sync failed — hover for the error") : t("sync failed — hover for the error")}
             </span>
           ) : (
-            <>last sync {sync.synced_utc &&
-              new Date(sync.synced_utc).toLocaleString(undefined,
+            <>{t("last sync")} {sync.synced_utc &&
+              new Date(sync.synced_utc).toLocaleString(locale,
                 { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
               {/* pre-existing jobs have no count in their cursor — omit, don't claim 0 */}
               {sync.new_games != null
-                ? <> · {sync.new_games} new game{sync.new_games === 1 ? "" : "s"}</> : ""}
-              {sync.auto ? " · automatic" : ""}</>
+                ? <>{sync.new_games === 1
+                    ? t(" · {n} new game", { n: sync.new_games })
+                    : t(" · {n} new games", { n: sync.new_games })}</> : ""}
+              {sync.auto ? t(" · automatic") : ""}</>
           )}
         </p>
       )}
@@ -455,8 +570,9 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
 
       {shown.length === 0 ? (
         <Card><CardContent className="p-6 text-center text-sm text-muted-foreground">
-          {anyFilter || tc !== "all" ? "no games match the filters — ✕ clear all to reset"
-            : `no games${tc !== "all" ? ` in ${tc}` : ""} yet — hit ↻ refresh to fetch.`}
+          {anyFilter || tc !== "all" ? t("no games match the filters — ✕ clear all to reset")
+            : tc !== "all" ? t("no games in {tc} yet — hit ↻ refresh to fetch.", { tc })
+              : t("no games yet — hit ↻ refresh to fetch.")}
         </CardContent></Card>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -466,14 +582,14 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
 
       <div className="flex gap-2 justify-center">
         <Button variant="outline" size="sm" disabled={offset === 0}
-                onClick={() => setOffset((o) => Math.max(0, o - PAGE))}>← prev</Button>
+                onClick={() => setOffset((o) => Math.max(0, o - PAGE))}>{t("← prev")}</Button>
         <span className="text-sm text-muted-foreground py-1">
           {shown.length ? `${offset + 1}–${offset + shown.length}` : "0"}
-          {` of ${filtered.length}`}
-          {filtered.length !== rows.length ? ` (${rows.length} total)` : ""}
+          {` ${t("of {n}", { n: filtered.length })}`}
+          {filtered.length !== rows.length ? ` ${t("({n} total)", { n: rows.length })}` : ""}
         </span>
         <Button variant="outline" size="sm" disabled={offset + PAGE >= filtered.length}
-                onClick={() => setOffset((o) => o + PAGE)}>next →</Button>
+                onClick={() => setOffset((o) => o + PAGE)}>{t("next →")}</Button>
       </div>
     </div>
   );

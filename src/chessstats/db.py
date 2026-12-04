@@ -37,6 +37,7 @@ def open_db(path: str | Path, *, create: bool = True,
         raise RuntimeError(f"unsupported schema_version {current}")
     _ensure_columns(conn)
     _ensure_tables(conn)
+    _ensure_coach_pk(conn)
     return conn
 
 
@@ -90,7 +91,13 @@ def resolve_db_location(start: str | Path) -> Path:
 
 ADDITIVE_V1 = {  # column -> table; safe in-place additions under schema v1
     "game": ["start_fen TEXT"],
-    "coach_report": ["title TEXT"],
+    "coach_report": ["title TEXT", "lang TEXT NOT NULL DEFAULT 'en'"],
+    # generated coach text is keyed by language: a row written for one
+    # language must never be served as if it were the other. Existing rows
+    # were all generated in English.
+    "game_coach": ["lang TEXT NOT NULL DEFAULT 'en'"],
+    "moment_coach": ["lang TEXT NOT NULL DEFAULT 'en'"],
+    "habit_coach": ["lang TEXT NOT NULL DEFAULT 'en'"],
     # vectors are keyed by (model, describe() version): a richer descriptor is a
     # different text, so old rows are stale and re-embed. Default 0 = pre-version
     "position_embedding": ["dver INTEGER NOT NULL DEFAULT 0"],
@@ -107,12 +114,14 @@ ADDITIVE_V1 = {  # column -> table; safe in-place additions under schema v1
 ADDITIVE_TABLES_V1 = {
     "game_coach": """
 CREATE TABLE IF NOT EXISTS game_coach (
-    game_id       INTEGER PRIMARY KEY REFERENCES game(id),
+    game_id       INTEGER NOT NULL REFERENCES game(id),
     model         TEXT NOT NULL,
     title         TEXT,
     body_md       TEXT NOT NULL,
     stats_payload TEXT NOT NULL,
-    updated_utc   INTEGER NOT NULL
+    lang          TEXT NOT NULL DEFAULT 'en',
+    updated_utc   INTEGER NOT NULL,
+    PRIMARY KEY (game_id, lang)
 );""",
     "moment_coach": """
 CREATE TABLE IF NOT EXISTS moment_coach (
@@ -122,8 +131,9 @@ CREATE TABLE IF NOT EXISTS moment_coach (
     title         TEXT,
     body_md       TEXT NOT NULL,
     stats_payload TEXT NOT NULL,
+    lang          TEXT NOT NULL DEFAULT 'en',
     updated_utc   INTEGER NOT NULL,
-    PRIMARY KEY (game_id, ply)
+    PRIMARY KEY (game_id, ply, lang)
 );""",
     "coach_request": """
 CREATE TABLE IF NOT EXISTS coach_request (
@@ -135,13 +145,15 @@ CREATE TABLE IF NOT EXISTS coach_request (
 );""",
     "habit_coach": """
 CREATE TABLE IF NOT EXISTS habit_coach (
-    player_id     INTEGER PRIMARY KEY REFERENCES player(id),
+    player_id     INTEGER NOT NULL REFERENCES player(id),
     model         TEXT NOT NULL,
     title         TEXT,
     body_md       TEXT NOT NULL,
     stats_payload TEXT NOT NULL,
+    lang          TEXT NOT NULL DEFAULT 'en',
     fit_utc       INTEGER NOT NULL,
-    updated_utc   INTEGER NOT NULL
+    updated_utc   INTEGER NOT NULL,
+    PRIMARY KEY (player_id, lang)
 );""",
     "game_lichess_accuracy": """
 CREATE TABLE IF NOT EXISTS game_lichess_accuracy (
@@ -245,6 +257,33 @@ def _ensure_tables(conn: sqlite3.Connection) -> None:
     """Create tables added to v1 after first release (idempotent)."""
     for ddl in ADDITIVE_TABLES_V1.values():
         conn.executescript(ddl)
+    conn.commit()
+
+
+# the coach-text cache is keyed by language, so the primary key must include
+# lang: with the old PK (game_id / (game_id, ply) / player_id) generating the
+# same text in the other language silently overwrote the existing row.
+# SQLite has no ALTER PRIMARY KEY — rebuild in place (rename, recreate with
+# the target DDL, copy, drop). Nothing references these tables, so the
+# rename rewrites no FK clauses.
+_COACH_PK_V1 = {
+    "game_coach": {"game_id", "lang"},
+    "moment_coach": {"game_id", "ply", "lang"},
+    "habit_coach": {"player_id", "lang"},
+}
+
+
+def _ensure_coach_pk(conn: sqlite3.Connection) -> None:
+    for table, target in _COACH_PK_V1.items():
+        info = conn.execute(f"PRAGMA table_info({table})").fetchall()
+        if not info or {r["name"] for r in info if r["pk"]} == target:
+            continue
+        cols = ", ".join(r["name"] for r in info)
+        conn.execute(f"ALTER TABLE {table} RENAME TO {table}_old")
+        conn.executescript(ADDITIVE_TABLES_V1[table])
+        conn.execute(
+            f"INSERT INTO {table} ({cols}) SELECT {cols} FROM {table}_old")
+        conn.execute(f"DROP TABLE {table}_old")
     conn.commit()
 
 
