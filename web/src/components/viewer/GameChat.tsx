@@ -8,15 +8,28 @@ import { LABELS } from "@/lib/api";
 import { moveNo } from "@/components/viewer/bits";
 
 /** Conversational GM coach about this game: one thread per game, every
- *  question scoped to the move currently under the cursor (focusPly). */
-export function GameChat({ gameId, user, focusPly, moves }: {
+ *  question scoped to the move currently under the cursor (focusPly).
+ *  `seed` (from a moment card's "Ask the coach") prefills the textarea with
+ *  the question about that move; the tick lets the same moment seed twice. */
+export function GameChat({ gameId, user, focusPly, moves, seed }: {
   gameId: number; user: string; focusPly: number | null; moves: Move[];
+  seed: { ply: number; text: string; tick: number } | null;
 }) {
   const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const lastSeed = useRef(0);
+
+  useEffect(() => {
+    if (seed && seed.tick !== lastSeed.current) {
+      lastSeed.current = seed.tick;
+      setInput(seed.text);
+      inputRef.current?.focus();
+    }
+  }, [seed]);
 
   useEffect(() => {
     let live = true;
@@ -77,7 +90,7 @@ export function GameChat({ gameId, user, focusPly, moves }: {
     : [];
 
   return (
-    <Card>
+    <Card id="game-chat" className="scroll-mt-20">
       <CardHeader className="pb-2 flex-row items-center gap-2">
         <CardTitle className="text-sm">Ask the coach about this game</CardTitle>
         {focusPly != null && (
@@ -138,6 +151,7 @@ export function GameChat({ gameId, user, focusPly, moves }: {
         <form className="flex items-end gap-2"
               onSubmit={(e) => { e.preventDefault(); send(input); }}>
           <textarea
+            ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {

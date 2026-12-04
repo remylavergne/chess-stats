@@ -14,7 +14,10 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   the coach can connect the blunder to the pattern family you keep falling
   into. The thread is saved per game (with the ply each turn was about)
   and survives reloads; "clear thread" starts over. The model never
-  re-grades a move and never invents a number.
+  re-grades a move and never invents a number. Every moment card has an
+  "Ask the coach" button that jumps to the chat with the move in focus
+  and the question prefilled — works even before any moment explanation
+  was generated.
 - **Drill piece stops bouncing** — dropping a piece used to snap it back to
   its home square for the ~1 s the grading POST takes, then jump to where
   you dropped it (React re-applied the pre-move FEN while waiting for the
