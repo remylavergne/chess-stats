@@ -159,25 +159,28 @@ function DrillCard({ user, item, onDone, onExit }: {
               one-ply miss
             </span>
           )}
-          <span className="ml-auto flex items-center gap-2">
-            {/* redo keeps its (invisible) slot before a verdict: inserting it
-                later can wrap the title row and jump the whole card.
-                visibility:hidden already drops it from the a11y tree and
-                hit-testing — aria-hidden here would only risk the
-                "aria-hidden on a focused element" warning when redo()
-                clears the verdict while the button still holds focus */}
-            <span className={result ? "" : "invisible"}>
-              <Button size="sm" variant="outline" onClick={redo} tabIndex={result ? 0 : -1}>redo</Button>
+            <span className="ml-auto flex items-center gap-2">
+              {/* redo keeps its (invisible) slot before a verdict: inserting it
+                  later can wrap the title row and jump the whole card.
+                  visibility:hidden already drops it from the a11y tree and
+                  hit-testing — aria-hidden here would only risk the
+                  "aria-hidden on a focused element" warning when redo()
+                  clears the verdict while the button still holds focus.
+                  sizes are PINNED (same size before/after, min-w fits the
+                  longest label): a growing header shifts the board ~8px the
+                  moment the verdict appears — the "UI jumped" complaint */}
+              <span className={result ? "" : "invisible"}>
+                <Button size="sm" variant="outline" onClick={redo} tabIndex={result ? 0 : -1}>redo</Button>
+              </span>
+              {/* inline style, not a Tailwind utility: the dev-server CSS scan
+                  dropped the arbitrary ! variant, and the default variant's
+                  bg-clip-padding + border won the class conflict anyway */}
+              <Button size="sm" variant={hit ? "default" : "outline"} className="min-w-[4.5rem]"
+                      onClick={onExit}
+                      style={hit ? { backgroundColor: "var(--success)", color: "#fff", borderColor: "transparent" } : undefined}>
+                {hit ? "next drill" : "skip"}
+              </Button>
             </span>
-            {/* inline style, not a Tailwind utility: the dev-server CSS scan
-                dropped the arbitrary ! variant, and the default variant's
-                bg-clip-padding + border won the class conflict anyway */}
-            <Button size={hit ? "lg" : "sm"} variant={hit ? "default" : "outline"}
-                    onClick={onExit}
-                    style={hit ? { backgroundColor: "var(--success)", color: "#fff", borderColor: "transparent" } : undefined}>
-              {hit ? "next drill" : "skip"}
-            </Button>
-          </span>
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
