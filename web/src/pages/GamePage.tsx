@@ -5,6 +5,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TimeClassBadge } from "@/components/TimeClassBadge";
+import { SiteIcon } from "@/components/SiteIcon";
 import { StarIcon } from "@/components/StarToggle";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Md } from "@/components/markdown";
@@ -149,6 +150,7 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
       <div className="flex flex-wrap items-center gap-3">
         <Button size="sm" variant="ghost" onClick={onBack}>← games</Button>
         <h1 className="text-lg font-semibold">Game #{a.game_id}</h1>
+        <SiteIcon site={a.source} className="size-5" />
         <TimeClassBadge timeClass={a.time_class} timeControl={a.time_control} />
         {a.opening && <Badge variant="secondary">{a.opening.eco} · {a.opening.name}</Badge>}
         {a.termination && <span className="text-xs text-muted-foreground">{a.termination}</span>}

@@ -20,9 +20,10 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   knight = lichess. "link a lichess username…" validates the handle against
   lichess before linking. Settings' sync username is now "either handle" —
   one name syncs every linked account.
-- **Source chip + site filter** — lichess games carry a small `lichess` chip
-  on their card (chess.com stays quiet, it's the majority), and a `site`
-  segmented control (all / chess.com / lichess) filters the library.
+- **Site logo + site filter** — every game card and the game page header
+  carry the platform logo (green pawn = chess.com, knight = lichess), and a
+  `site` segmented control (all / chess.com / lichess) filters the library.
+  The stats strip counts games per site inside the current filter.
 - **"view on chess.com/lichess ↗"** — the game page header now links to the
   original game on the site it came from (the old profile links stayed).
 - **"Analyze on Lichess ↗" wording** — the import button was "Open in

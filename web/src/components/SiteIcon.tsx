@@ -7,10 +7,12 @@ export const SITE_LABEL: Record<Site, string> = {
   lichess: "lichess",
 };
 
+// source values come off the API as plain strings (game.source)
 export function SiteIcon({ site, className = "" }:
-  { site: Site; className?: string }) {
+  { site: string; className?: string }) {
+  const label = SITE_LABEL[site as Site] ?? site;
   return (
-    <img src={`/${site}.png`} alt={SITE_LABEL[site]} title={SITE_LABEL[site]}
+    <img src={`/${site}.png`} alt={label} title={label}
          className={`size-4 shrink-0 ${site === "lichess" ? "rounded-sm dark:bg-white" : ""} ${className}`} />
   );
 }
