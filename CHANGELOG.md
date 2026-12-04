@@ -5,6 +5,14 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-04
+- **Mobile portrait** — the app now fits a phone in portrait (~390 px): a
+  fixed bottom tab bar (games · stats · habits · drills · coach · ⚙) replaces
+  the header pill nav under small screens, filter buttons are thumb-sized and
+  wrap instead of being clipped by their card, the eval chart's moment dots
+  got a 26 px touch hit area, wide dashboard tables say "swipe sideways",
+  the login card and the lichess-link row no longer overflow, and charts
+  shorten on small screens. *Use: review games, drill, and read the
+  dashboard comfortably on the phone.*
 - **Storage — retention** — Settings can now shed what the server regenerates
   itself from games older than a chosen window (1 month…3 years, both halves
   off by default): the generated coach text (per-moment explanations, the

@@ -71,7 +71,15 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
                 <ReferenceDot key={`t${p.ply}`} x={p.ply} y={0} r={1.6}
                               fill={LABELS[p.label].bg} stroke="none" />
               ))}
-              {/* significant moments: big clickable markers */}
+              {/* significant moments: big clickable markers; the transparent
+                  r=13 dot is the touch hit area (the visible dot alone is an
+                  11px target — unusable with a finger) */}
+              {moments.map((m) => (
+                <ReferenceDot key={`mh${m.ply}`} x={m.ply} y={0} r={13}
+                              fill={KIND_COLOR[m.kind]} fillOpacity={0} stroke="none"
+                              onClick={() => onMoment(m.ply)}
+                              style={{ cursor: "pointer" }} />
+              ))}
               {moments.map((m) => (
                 <ReferenceDot key={`m${m.ply}`} x={m.ply} y={0}
                               r={activePly === m.ply ? 8 : 5.5}

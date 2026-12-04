@@ -3,6 +3,13 @@
 Catalog of everything the app does today, with the use case each one serves.
 Dates refer to when it shipped (see CHANGELOG.md).
 
+## Mobile portrait (2026-12-04)
+- **Whole app on a phone** — fixed bottom tab bar (games · stats · habits ·
+  drills · coach · settings) instead of the header pill nav, thumb-sized
+  filter buttons, moment dots with a finger-sized hit area on the eval
+  chart, and swipe hints on the wide tables. *Use: the whole app on the go,
+  no zooming.*
+
 ## Reading the data (2026-12-03)
 - **"how to read this" panels** — every data surface (games list, game page:
   eval chart, accuracy cards, move-quality/phase tables, moments, debrief;

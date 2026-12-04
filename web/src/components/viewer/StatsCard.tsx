@@ -54,7 +54,7 @@ export function StatsCard({ a, onJump }: {
     if (!n || ply == null) return <span className="w-7 px-1 text-center text-muted-foreground">0</span>;
     return (
       <button onClick={() => onJump(ply)}
-              className="w-7 rounded px-1 text-center font-semibold tabular-nums hover:bg-muted"
+              className="min-h-7 w-7 rounded px-1 text-center font-semibold tabular-nums hover:bg-muted"
               style={{ color: LABELS[l].bg }}
               title={`jump to ${side}'s first ${LABELS[l].name.toLowerCase()}`}>
         {n}

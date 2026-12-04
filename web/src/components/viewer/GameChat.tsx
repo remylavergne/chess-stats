@@ -91,7 +91,7 @@ export function GameChat({ gameId, user, focusPly, moves, seed }: {
 
   return (
     <Card id="game-chat" className="scroll-mt-20">
-      <CardHeader className="pb-2 flex-row items-center gap-2">
+      <CardHeader className="pb-2 flex-row flex-wrap items-center gap-2">
         <CardTitle className="text-sm">Ask the coach about this game</CardTitle>
         {focusPly != null && (
           <Badge variant="secondary" className="text-[11px] tabular-nums">

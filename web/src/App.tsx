@@ -65,10 +65,29 @@ export default function App() {
     return () => { stop = true; clearInterval(h); };
   }, [user, tab]);
 
+  const navOpts: { v: typeof tab; label: string; badge?: number }[] = [
+    { v: "games", label: "games" },
+    { v: "dashboard", label: "dashboard" },
+    { v: "patterns", label: "patterns" },
+    { v: "drills", label: "drills", badge: dueDrills },
+    { v: "coach", label: "coach" },
+    { v: "settings", label: "settings" },
+  ];
+  const pickTab = (v: string) => {
+    if (v === "drills") setDueDrills(0);
+    setTab(v as typeof tab);
+  };
+  // mobile portrait: short labels so the six tabs fit one row on a phone
+  const mobileNavOpts = navOpts.map((o) =>
+    o.v === "dashboard" ? { ...o, label: "stats", title: "dashboard" }
+    : o.v === "patterns" ? { ...o, label: "habits", title: "patterns" }
+    : o.v === "settings" ? { ...o, label: "⚙", title: "settings" }
+    : o);
+
   if (!user) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-950 to-slate-900 text-slate-100">
-        <Card className="w-96">
+        <Card className="w-[min(24rem,calc(100vw-2rem))]">
           <CardHeader>
             <CardTitle>chess-stats</CardTitle>
           </CardHeader>
@@ -135,16 +154,9 @@ export default function App() {
         <>
           <header className="max-w-6xl mx-auto px-4 pt-4 flex items-center gap-2 flex-wrap">
             <span className="font-semibold mr-2">chess-stats</span>
-            <Segmented value={tab}
-                       onChange={(v) => { if (v === "drills") setDueDrills(0); setTab(v as typeof tab); }}
-                       options={[
-                         { v: "games", label: "games" },
-                         { v: "dashboard", label: "dashboard" },
-                         { v: "patterns", label: "patterns" },
-                         { v: "drills", label: "drills", badge: dueDrills },
-                         { v: "coach", label: "coach" },
-                         { v: "settings", label: "settings" },
-                       ]} />
+            <span className="hidden sm:flex">
+              <Segmented value={tab} onChange={pickTab} options={navOpts} />
+            </span>
             <Select value={user} onValueChange={(v) => {
               if (v === "__add__") { localStorage.removeItem(LS_KEY); setUser(null); return; }
               if (v === "__link__") { setLinkOpen(true); setLinkErr(null); return; }
@@ -182,8 +194,8 @@ export default function App() {
             </Select>
           </header>
           {linkOpen && (
-            <div className="max-w-6xl mx-auto px-4 pt-2 flex items-center gap-2">
-              <form className="flex gap-2" onSubmit={(e) => {
+            <div className="max-w-6xl mx-auto px-4 pt-2 flex items-center gap-2 flex-wrap">
+              <form className="flex gap-2 flex-wrap" onSubmit={(e) => {
                 e.preventDefault();
                 if (!linkName.trim() || linkBusy) return;
                 setLinkBusy(true); setLinkErr(null);
@@ -211,6 +223,25 @@ export default function App() {
               )}
             </div>
           )}
+          {/* mobile portrait: fixed bottom tab bar — thumb-reachable, always
+              visible, the Segmented nav above is hidden under sm */}
+          <nav className="sm:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-[var(--background)]/95 backdrop-blur supports-[backdrop-filter]:bg-[var(--background)]/80 pb-[env(safe-area-inset-bottom)]"
+               aria-label="sections">
+            <div className="grid grid-cols-6">
+              {mobileNavOpts.map((o) => (
+                <button key={o.v} onClick={() => pickTab(o.v)} aria-pressed={tab === o.v}
+                        title={o.title ?? o.label}
+                        className={`relative flex flex-col items-center gap-0.5 py-2 text-[11px] cursor-pointer ${
+                          tab === o.v ? "text-foreground font-semibold" : "text-muted-foreground"}`}>
+                  {o.label}
+                  {o.badge != null && o.badge > 0 && tab !== o.v && (
+                    <span className="absolute top-1 right-2 rounded-full bg-emerald-600 text-white text-[10px] leading-none px-1.5 py-0.5"
+                          title={`${o.badge} scheduled`}>{o.badge}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </nav>
           {tab === "games" ? (
             <GamesPage user={user} onOpen={openGame} />
           ) : tab === "dashboard" ? (
@@ -224,6 +255,9 @@ export default function App() {
           ) : (
             <SettingsPage />
           )}
+          {/* layout spacer AFTER the page: keeps the fixed bottom bar above
+              from covering the last card when scrolled to the end */}
+          <div className="sm:hidden h-14" aria-hidden="true" />
         </>
       ) : (
         <GamePage gameId={gameId} user={user} onBack={() => setGameId(null)} />

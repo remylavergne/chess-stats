@@ -217,7 +217,7 @@ function DrillCard({ user, item, onDone, onExit }: {
             <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
               <div className="pointer-events-auto flex gap-3 rounded-xl border bg-[var(--card)]/95 px-4 py-3 shadow-2xl">
                 <Button size="lg" variant="outline" onClick={redo}
-                        className="h-11 px-6 text-base font-semibold"
+                        className="h-11 px-4 sm:px-6 text-sm sm:text-base font-semibold"
                         style={{ backgroundColor: "color-mix(in oklab, var(--warning) 16%, var(--background))",
                                  color: "var(--warning)",
                                  borderColor: "color-mix(in oklab, var(--warning) 60%, transparent)" }}
@@ -226,7 +226,7 @@ function DrillCard({ user, item, onDone, onExit }: {
                 </Button>
                 <Button size="lg" variant={hit ? "default" : "outline"}
                         onClick={onExit}
-                        className="h-11 px-6 text-base font-semibold"
+                        className="h-11 px-4 sm:px-6 text-sm sm:text-base font-semibold"
                         style={hit ? { backgroundColor: "var(--success)", color: "#fff", borderColor: "transparent" }
                                    : { backgroundColor: "color-mix(in oklab, var(--foreground) 8%, var(--background))",
                                       borderColor: "color-mix(in oklab, var(--foreground) 35%, transparent)" }}>
@@ -407,7 +407,7 @@ export function DrillsPage({ user }: { user: string }) {
       )}
 
           <div className="flex justify-center">
-            <Button size="xs" variant="ghost" className="text-muted-foreground"
+            <Button size="xs" variant="ghost" className="h-8 sm:h-6 text-muted-foreground"
                     onClick={() => setSound(s => !s)}
                     title="verdict chimes + the game-end song (ordinary piece moves stay silent)">
               {sound ? "🔊 sounds on" : "🔇 sounds off"}
