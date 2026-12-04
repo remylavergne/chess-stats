@@ -194,7 +194,7 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
           </span>
         </label>
         <label className="flex items-start gap-2">
-          <input type="checkbox" className="mt-1" checked={enabled}
+          <input type="checkbox" className="mt-1 size-5" checked={enabled}
                  onChange={(e) => onEnabled(e.target.checked)} />
           <span className="text-sm">
             <span className="font-medium">Delete AI coach text</span>
@@ -207,7 +207,7 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
           </span>
         </label>
         <label className="flex items-start gap-2">
-          <input type="checkbox" className="mt-1" checked={embeddings}
+          <input type="checkbox" className="mt-1 size-5" checked={embeddings}
                  onChange={(e) => onEmbeddings(e.target.checked)} />
           <span className="text-sm">
             <span className="font-medium">Delete position embeddings</span>
@@ -378,7 +378,7 @@ export function SettingsPage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={s.auto_sync_enabled}
+            <input type="checkbox" className="size-5" checked={s.auto_sync_enabled}
                    onChange={(e) => set("auto_sync_enabled", e.target.checked)} />
             <span className="text-sm font-medium">Fetch + analyze new games automatically</span>
           </label>

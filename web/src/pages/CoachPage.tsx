@@ -40,7 +40,7 @@ export function CoachPage({ user }: { user: string }) {
           claim traces to the stored stats snapshot fed to the model.
         </p>
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Segmented label="window" value={String(days)}
                    onChange={(v) => setDays(Number(v))}
                    options={DAY_OPTS.map((d) => ({ v: String(d), label: `${d}d` }))} />

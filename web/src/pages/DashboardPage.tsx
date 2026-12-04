@@ -234,9 +234,9 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
 
       {/* our own real-elo estimate: rated games, rolling last 3 months */}
       <Card>
-        <CardHeader className="flex-row items-center justify-between py-3">
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 py-3">
           <CardTitle className="text-base">real elo — {eloCl}, last 3 months</CardTitle>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
             <Segmented value={eloCl} onChange={setEloCl}
                        options={(["rapid", "blitz", "bullet", "all"] as const).map((c) => ({
                          v: c, label: c, icon: <TimeClassIcon timeClass={c} size={12} />,
@@ -323,13 +323,13 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
               );
             })()}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Segmented label="window" value={String(months)}
                        onChange={(v) => setMonths(Number(v))} options={WINDOW_OPTS} />
             <Segmented value={tc} onChange={setTc} options={SPEED_OPTS} />
           </div>
         </CardHeader>
-        <CardContent className="h-64">
+        <CardContent className="h-56 sm:h-64">
           {!rating || rating.points.length === 0
             ? <p className="text-sm text-muted-foreground">no games in window</p> : (
             <ResponsiveContainer width="100%" height="100%">
@@ -469,7 +469,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
       <Card>
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 py-3">
           <CardTitle className="text-base">turning points — your costliest moves</CardTitle>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Segmented label="window" value={String(months)}
                        onChange={(v) => setMonths(Number(v))} options={WINDOW_OPTS} />
             <Segmented value={tc} onChange={setTc} options={SPEED_OPTS} />
@@ -522,9 +522,9 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
 
       {/* accuracy over time */}
       <Card>
-        <CardHeader className="flex-row items-center justify-between py-3">
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 py-3">
           <CardTitle className="text-base">accuracy over time</CardTitle>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <Segmented label="window" value={String(months)}
                        onChange={(v) => setMonths(Number(v))} options={WINDOW_OPTS} />
             <Segmented value={tc} onChange={setTc} options={SPEED_OPTS} />
@@ -683,6 +683,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
               ))}
             </TableBody>
           </Table>
+          <p className="sm:hidden mt-1 text-[11px] text-muted-foreground">↔ swipe the table sideways for the rest of the columns</p>
           <div className="mt-2">
             <How storeKey="chessstats.how.rep">
               <Def term="one row per opening">games you actually reached it in, as White and Black
@@ -742,6 +743,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
                 ))}
               </TableBody>
             </Table>
+            <p className="sm:hidden mt-1 text-[11px] text-muted-foreground">↔ swipe the table sideways for the rest of the columns</p>
             <div className="mt-2">
               <How storeKey="chessstats.how.ocoach">
                 <Def term="go wrong">share of your games in this line where you committed at least one
@@ -897,7 +899,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={stage} margin={{ top: 5, right: 10, bottom: 0, left: -15 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+              <XAxis dataKey="name" minTickGap={24} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
               <YAxis tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
               <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }}
                        labelStyle={{ color: "var(--foreground)" }} />

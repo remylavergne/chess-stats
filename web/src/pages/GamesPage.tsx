@@ -336,8 +336,8 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
 
       <Card>
         <CardContent className="p-2.5 flex flex-col gap-2.5">
-          <div className="flex items-center gap-2">
-            <div className="relative w-56">
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative w-full min-w-40 sm:w-56">
               <Search theme="outline" size="13" fill="currentColor"
                       className="absolute left-2 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none" />
               <input value={q} onChange={(e) => setQ(e.target.value)}
@@ -367,7 +367,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
           <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
             <Segmented label="speed" value={tc}
                        onChange={(v) => { setTc(v); setOffset(0); }} options={SPEED_OPTS} />
-            <Separator orientation="vertical" className="self-stretch opacity-60" />
+            <Separator orientation="vertical" className="self-stretch opacity-60 hidden sm:block" />
             <Segmented label="site" value={site} onChange={setSite} options={SITE_OPTS} />
             <Segmented label="result" value={result} onChange={setResult} options={RESULT_OPTS} />
             <Segmented label="opp" value={flag} onChange={setFlag} options={FLAG_OPTS} />
@@ -418,7 +418,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
               </span>
             )}
             {unseen > 0 && (
-              <button className="cursor-pointer" title="games you have not opened yet"
+              <button className="cursor-pointer py-1.5 -my-1.5 rounded hover:bg-muted" title="games you have not opened yet"
                       onClick={() => { setSeen("new"); setOffset(0); }}>
                 <b className="text-emerald-500">{unseen}</b> unseen
               </button>

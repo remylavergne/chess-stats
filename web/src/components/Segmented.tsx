@@ -15,11 +15,11 @@ export function Segmented({ label, value, onChange, options }: {
       {label && (
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</span>
       )}
-      <span className="inline-flex items-center rounded-lg border bg-muted/50 p-0.5">
+      <span className="inline-flex flex-wrap items-center justify-center gap-x-0.5 rounded-lg border bg-muted/50 p-0.5">
         {options.map((o) => (
           <button key={o.v} title={o.title ?? o.label} onClick={() => onChange(o.v)}
                   aria-pressed={value === o.v}
-                  className={`flex h-6 items-center gap-1 rounded-[7px] px-2 text-xs transition-colors cursor-pointer ${
+                  className={`flex h-8 sm:h-6 items-center gap-1 rounded-[7px] px-2 text-xs transition-colors cursor-pointer ${
                     value === o.v
                       ? "bg-background text-foreground font-medium shadow-sm"
                       : "text-muted-foreground hover:text-foreground"}`}>
