@@ -17,6 +17,74 @@ import { Def, How } from "@/components/How";
 import { resultGlyph } from "@/components/viewer/bits";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
 import { gamePgn } from "@/lib/pgn";
+import { registerFr, useLocale, useT } from "@/lib/i18n";
+
+// page-local FR entries (shared glossary keys reused verbatim)
+registerFr({
+  // player cards
+  "open online profile": "ouvrir le profil en ligne",
+  white: "blancs", black: "noirs",
+  "{clock} left": "{clock} restantes",
+  // header
+  back: "retour",
+  "loading game…": "chargement de la partie…",
+  "← games": "← parties",
+  "Game #{n}": "Partie #{n}",
+  "the original game on {site}": "la partie originale sur {site}",
+  "view on {site} ↗": "voir sur {site} ↗",
+  favorite: "mettre en favori",
+  unfavorite: "retirer des favori",
+  "Analyze on Lichess ↗": "Analyser sur Lichess ↗",
+  "opens lichess.org/paste with this game (auto-import + analysis via the chess-to-lichess extension)":
+    "ouvre lichess.org/paste avec cette partie (import + analyse automatiques via l’extension chess-to-lichess)",
+  "no moves in this game": "aucun coup dans cette partie",
+  // PGN termination values (same keys/values as GamesPage; last-wins merge)
+  normal: "fin normale", Normal: "fin normale",
+  "time forfeit": "défaite au temps", "Time forfeit": "défaite au temps",
+  timeout: "défaite au temps", Timeout: "défaite au temps",
+  "mutual agreement": "accord mutuel", "Mutual agreement": "accord mutuel",
+  "ended by agreement": "fin par accord", "Ended by agreement": "fin par accord",
+  abandoned: "abandon", Abandoned: "abandon",
+  stalemate: "pat", Stalemate: "pat",
+  "insufficient material": "matériel insuffisant",
+  "Insufficient Material": "matériel insuffisant",
+  "variation ended": "fin de variante", "Variation ended": "fin de variante",
+  "variation end": "fin de variante", "Variation end": "fin de variante",
+  repetition: "triple répétition", Repetition: "triple répétition",
+  "threefold repetition": "triple répétition", "Threefold repetition": "triple répétition",
+  // coach's take
+  "Coach's take": "L’œil du coach",
+  "↻ redo": "↻ refaire",
+  "the coach is writing this game's debrief…":
+    "le coach est en train d’écrire le commentaire de cette partie…",
+  "No game-level debrief yet.": "Pas encore de commentaire de partie.",
+  Generate: "Générer",
+  "what the coach sees": "ce que voit le coach",
+  "the local engine pass only: your errors with their win-chance swings, the moment list, phase and clock stats. No LLM ever looks at raw play outside this summary; the writing itself is done by the model configured in Settings.":
+    "uniquement la passe du moteur local : vos erreurs avec leurs variations de chances de victoire, la liste des moments, les statistiques de phase et d’horloge. Aucun LLM ne examine jamais les coups bruts en dehors de ce résumé ; la rédaction est faite par le modèle configuré dans les réglages.",
+  "model · date": "modèle · date",
+  "which local model wrote it and when. ↻ redo re-runs it (the model is creative — wording changes between runs, the underlying numbers don't).":
+    "quel modèle local l’a écrit et quand. ↻ refaire le relance (le modèle est créatif — la formulation change entre les exécutions, les chiffres sous-jacents non).",
+  // move quality + moments
+  "Move quality": "Qualité des coups",
+  "Significant moments ({n})": "Moments clés ({n})",
+  "coach is writing the explanations… ({a}/{b})":
+    "le coach rédige les explications… ({a}/{b})",
+  "generation failed — retry": "échec de la génération — réessayez",
+  "Explain all moments": "Expliquer tous les moments",
+  "↻ redo all": "↻ tout refaire",
+  "no significant moments flagged in this game.":
+    "aucun moment marquant repéré dans cette partie.",
+  "what makes a moment": "ce qui fait un moment",
+  "every blunder, every brilliant move, and every missed win — you were winning (≥65%) and threw away ≥6 points of win chance without blundering. If the list is long, the worst mistakes fill the remaining slots (max 12), so the games' real turning points always make it.":
+    "chaque gaffe, chaque coup brillant et chaque victoire manquée — vous étiez gagnant (≥65 %) et vous avez jeté ≥6 points de chances de victoire sans commettre de gaffe. Si la liste est longue, les pires erreurs remplissent les places restantes (max 12), donc les vrais tournants de la partie y passent toujours.",
+  "win X → Y%": "victoire X → Y %",
+  "your winning probability before and after the move, straight from the engine evaluation. The board shows your move in its label colour and the engine's best move as a green arrow.":
+    "votre probabilité de victoire avant et après le coup, directement issue de l’évaluation du moteur. L’échiquier affiche votre coup dans la couleur de son libellé et le meilleur coup du moteur par une flèche verte.",
+  explanations: "explications",
+  "written by the local coach model on request (Explain all moments); they are stored per game, ↻ redo regenerates them.":
+    "rédigées par le modèle coach local à la demande (Expliquer tous les moments) ; elles sont stockées par partie, ↻ refaire les régénère.",
+});
 
 /** Public player page for the scraped source (pgn imports have none). */
 function profileUrl(source: string, name: string): string | null {
@@ -29,6 +97,7 @@ function profileUrl(source: string, name: string): string | null {
 function PlayerCard({ a, color, linked }: {
   a: Analysis; color: "white" | "black"; linked?: boolean;
 }) {
+  const t = useT();
   const p = a.players[color];
   const glyph = resultGlyph(a.result, color);
   const clock = (() => {
@@ -45,17 +114,17 @@ function PlayerCard({ a, color, linked }: {
         <div className="truncate text-sm font-semibold">
           {p?.name && linked && profileUrl(a.source, p.name) ? (
             <a href={profileUrl(a.source, p.name)!} target="_blank" rel="noopener noreferrer"
-               title="open online profile"
+               title={t("open online profile")}
                className="hover:underline decoration-dotted underline-offset-2">
               {p.name} ↗
             </a>
-          ) : (p?.name ?? color)}
+          ) : (p?.name ?? t(color))}
           {a.fair_play?.side === color && (
             <span className="ml-1.5 align-middle"><FairPlayDot fp={a.fair_play} /></span>
           )}
         </div>
         <div className="text-xs text-muted-foreground tabular-nums">
-          {p?.rating ?? "—"}{clock != null && <> · {clockText(clock)} left</>}
+          {p?.rating ?? "—"}{clock != null && <> · {t("{clock} left", { clock: clockText(clock) })}</>}
         </div>
       </div>
       <span className="ml-auto text-lg" aria-hidden>{glyph}</span>
@@ -64,6 +133,8 @@ function PlayerCard({ a, color, linked }: {
 }
 
 export function GamePage({ gameId, user, onBack }: { gameId: number; user: string; onBack: () => void }) {
+  const t = useT();
+  const locale = useLocale();
   const [a, setA] = useState<Analysis | null>(null);
   const [debrief, setDebrief] = useState<GameDebrief | null>(null);
   const [moments, setMoments] = useState<Record<number, MomentEntry>>({});
@@ -149,8 +220,8 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
     document.getElementById("game-chat")?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
-  if (err) return <div className="p-8 text-destructive">{err} <Button onClick={onBack}>back</Button></div>;
-  if (!a) return <div className="p-8 text-muted-foreground">loading game…</div>;
+  if (err) return <div className="p-8 text-destructive">{err} <Button onClick={onBack}>{t("back")}</Button></div>;
+  if (!a) return <div className="p-8 text-muted-foreground">{t("loading game…")}</div>;
 
   const sortedMoments = [...a.moments].sort((x, y) => x.ply - y.ply);
   const running = status === "queued" || status === "running";
@@ -159,21 +230,21 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
     <div className="mx-auto max-w-4xl p-4 flex flex-col gap-4">
       {/* header */}
       <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" variant="ghost" onClick={onBack}>← games</Button>
-        <h1 className="text-lg font-semibold">Game #{a.game_id}</h1>
+        <Button size="sm" variant="ghost" onClick={onBack}>{t("← games")}</Button>
+        <h1 className="text-lg font-semibold">{t("Game #{n}", { n: a.game_id })}</h1>
         <SiteIcon site={a.source} className="size-5" />
         <TimeClassBadge timeClass={a.time_class} timeControl={a.time_control} />
         {a.opening && <Badge variant="secondary">{a.opening.eco} · {a.opening.name}</Badge>}
-        {a.termination && <span className="text-xs text-muted-foreground">{a.termination}</span>}
+        {a.termination && <span className="text-xs text-muted-foreground">{t(a.termination.replace(/_/g, " "))}</span>}
         {a.url && (
           <a href={a.url} target="_blank" rel="noopener"
              className="text-xs text-muted-foreground hover:underline"
-             title={`the original game on ${a.source === "lichess" ? "lichess" : "chess.com"}`}>
-            view on {a.source === "lichess" ? "lichess" : "chess.com"} ↗
+             title={t("the original game on {site}", { site: a.source === "lichess" ? "lichess" : "chess.com" })}>
+            {t("view on {site} ↗", { site: a.source === "lichess" ? "lichess" : "chess.com" })}
           </a>
         )}
         <Button size="sm" variant="ghost" className="ml-auto"
-                title={a.favorited ? "unfavorite" : "favorite"}
+                title={a.favorited ? t("unfavorite") : t("favorite")}
                 aria-pressed={a.favorited}
                 onClick={async () => {
                   setA((prev) => prev && { ...prev, favorited: !prev.favorited });
@@ -186,8 +257,8 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
           <StarIcon on={!!a.favorited} size={16} />
         </Button>
         <Button size="sm" variant="outline" onClick={openInLichess}
-                title="opens lichess.org/paste with this game (auto-import + analysis via the chess-to-lichess extension)">
-          Analyze on Lichess ↗
+                title={t("opens lichess.org/paste with this game (auto-import + analysis via the chess-to-lichess extension)")}>
+          {t("Analyze on Lichess ↗")}
         </Button>
       </div>
 
@@ -200,19 +271,19 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
       {a.moves.length > 0 ? (
         <EvalChart a={a} moments={a.moments} activePly={activePly} onMoment={focusMoment} />
       ) : (
-        <Card><CardContent className="pt-4 text-sm text-muted-foreground italic">no moves in this game</CardContent></Card>
+        <Card><CardContent className="pt-4 text-sm text-muted-foreground italic">{t("no moves in this game")}</CardContent></Card>
       )}
 
       {/* coach's take */}
       <Card>
         <CardHeader className="pb-2 flex-row items-center gap-2">
-          <CardTitle className="text-sm">Coach's take</CardTitle>
-          {debrief && <span className="text-[11px] text-muted-foreground">{debrief.model} · {new Date(debrief.updated_utc).toLocaleDateString()}</span>}
+          <CardTitle className="text-sm">{t("Coach's take")}</CardTitle>
+          {debrief && <span className="text-[11px] text-muted-foreground">{debrief.model} · {new Date(debrief.updated_utc).toLocaleDateString(locale)}</span>}
           <div className="ml-auto flex gap-2">
             {debrief && (
               <Button size="sm" variant="outline" onClick={async () => {
                 const d = await api.coach(gameId, true); setDebrief(d);
-              }}>↻ redo</Button>
+              }}>{t("↻ redo")}</Button>
             )}
           </div>
         </CardHeader>
@@ -224,55 +295,46 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
             </>
           ) : running ? (
             <p className="text-sm text-muted-foreground animate-pulse">
-              the coach is writing this game's debrief…
+              {t("the coach is writing this game's debrief…")}
             </p>
           ) : (
             <div className="flex items-center gap-3">
-              <p className="text-sm text-muted-foreground">No game-level debrief yet.</p>
-              <Button size="sm" onClick={async () => setDebrief(await api.coach(gameId, false))}>Generate</Button>
+              <p className="text-sm text-muted-foreground">{t("No game-level debrief yet.")}</p>
+              <Button size="sm" onClick={async () => setDebrief(await api.coach(gameId, false))}>{t("Generate")}</Button>
             </div>
           )}
           <div className="mt-3">
             <How storeKey="chessstats.how.debrief">
-              <Def term="what the coach sees">the local engine pass only: your errors with their
-                win-chance swings, the moment list, phase and clock stats. No LLM ever looks at raw play
-                outside this summary; the writing itself is done by the model configured in Settings.</Def>
-              <Def term="model · date">which local model wrote it and when. ↻ redo re-runs it (the model is
-                creative — wording changes between runs, the underlying numbers don't).</Def>
+              <Def term={t("what the coach sees")}>{t("the local engine pass only: your errors with their win-chance swings, the moment list, phase and clock stats. No LLM ever looks at raw play outside this summary; the writing itself is done by the model configured in Settings.")}</Def>
+              <Def term={t("model · date")}>{t("which local model wrote it and when. ↻ redo re-runs it (the model is creative — wording changes between runs, the underlying numbers don't).")}</Def>
             </How>
           </div>
         </CardContent>
       </Card>
 
       {/* quality stats */}
-      <h2 className="text-base font-semibold pt-2">Move quality</h2>
+      <h2 className="text-base font-semibold pt-2">{t("Move quality")}</h2>
       <StatsCard a={a} onJump={jumpToMove} />
 
       {/* significant moments */}
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-base font-semibold">Significant moments ({sortedMoments.length})</h2>
-        {running && <span className="text-sm text-muted-foreground animate-pulse">coach is writing the explanations… ({Object.keys(moments).length}/{sortedMoments.length})</span>}
-        {status === "failed" && <span className="text-sm text-destructive">generation failed — retry</span>}
+        <h2 className="text-base font-semibold">{t("Significant moments ({n})", { n: sortedMoments.length })}</h2>
+        {running && <span className="text-sm text-muted-foreground animate-pulse">{t("coach is writing the explanations… ({a}/{b})", { a: Object.keys(moments).length, b: sortedMoments.length })}</span>}
+        {status === "failed" && <span className="text-sm text-destructive">{t("generation failed — retry")}</span>}
         {!running && sortedMoments.length > 0 && Object.keys(moments).length < sortedMoments.length && (
-          <Button size="sm" onClick={generateMoments}>Explain all moments</Button>
+          <Button size="sm" onClick={generateMoments}>{t("Explain all moments")}</Button>
         )}
         {status === "done" && Object.keys(moments).length > 0 && (
-          <Button size="sm" variant="outline" onClick={generateMoments}>↻ redo all</Button>
+          <Button size="sm" variant="outline" onClick={generateMoments}>{t("↻ redo all")}</Button>
         )}
       </div>
       {sortedMoments.length === 0 && a.moves.length > 0 && (
-        <div className="text-sm text-muted-foreground">no significant moments flagged in this game.</div>
+        <div className="text-sm text-muted-foreground">{t("no significant moments flagged in this game.")}</div>
       )}
       <How storeKey="chessstats.how.moments">
-        <Def term="what makes a moment">every blunder, every brilliant move, and every missed win —
-          you were winning (≥65%) and threw away ≥6 points of win chance without blundering. If the list
-          is long, the worst mistakes fill the remaining slots (max 12), so the games' real turning
-          points always make it.</Def>
-        <Def term="win X → Y%">your winning probability before and after the move, straight from the
-          engine evaluation. The board shows your move in its label colour and the engine's best move as
-          a green arrow.</Def>
-        <Def term="explanations">written by the local coach model on request (Explain all moments); they
-          are stored per game, ↻ redo regenerates them.</Def>
+        <Def term={t("what makes a moment")}>{t("every blunder, every brilliant move, and every missed win — you were winning (≥65%) and threw away ≥6 points of win chance without blundering. If the list is long, the worst mistakes fill the remaining slots (max 12), so the games' real turning points always make it.")}</Def>
+        <Def term={t("win X → Y%")}>{t("your winning probability before and after the move, straight from the engine evaluation. The board shows your move in its label colour and the engine's best move as a green arrow.")}</Def>
+        <Def term={t("explanations")}>{t("written by the local coach model on request (Explain all moments); they are stored per game, ↻ redo regenerates them.")}</Def>
       </How>
       <div className="flex flex-col gap-4">
         {sortedMoments.map((m) => {

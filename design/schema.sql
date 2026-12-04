@@ -270,19 +270,22 @@ CREATE TABLE coach_report (
     title         TEXT,                      -- verdict line, first output line
     stats_payload TEXT NOT NULL,             -- JSON: the deterministic stats fed in
     report_md     TEXT NOT NULL,             -- LLM prose (Markdown)
+    lang          TEXT NOT NULL DEFAULT 'en',-- language the prose was written in
     created_utc   INTEGER NOT NULL
 );
 
 -- Game-level coach debrief (LLM narrates; labels/facts come from the
--- deterministic pipeline — D-19). One row per game: what went right, what
--- went wrong, the turning point, one thing to drill.
+-- deterministic pipeline — D-19). One row per (game, language): what went
+-- right, what went wrong, the turning point, one thing to drill.
 CREATE TABLE IF NOT EXISTS game_coach (
-    game_id       INTEGER PRIMARY KEY REFERENCES game(id),
+    game_id       INTEGER NOT NULL REFERENCES game(id),
     model         TEXT NOT NULL,
     title         TEXT,
     body_md       TEXT NOT NULL,             -- sections: right / wrong / ...
     stats_payload TEXT NOT NULL,             -- JSON facts fed to the model
-    updated_utc   INTEGER NOT NULL
+    lang          TEXT NOT NULL DEFAULT 'en',-- language the prose was written in
+    updated_utc   INTEGER NOT NULL,
+    PRIMARY KEY (game_id, lang)
 );
 
 -- Per-moment coach explanations (LLM narrates; labels/facts come from the
@@ -295,8 +298,9 @@ CREATE TABLE IF NOT EXISTS moment_coach (
     title         TEXT,
     body_md       TEXT NOT NULL,
     stats_payload TEXT NOT NULL,             -- JSON facts fed to the model
+    lang          TEXT NOT NULL DEFAULT 'en',-- language the prose was written in
     updated_utc   INTEGER NOT NULL,
-    PRIMARY KEY (game_id, ply)
+    PRIMARY KEY (game_id, ply, lang)
 );
 
 -- Per-game coach chat thread (conversational GM coach; every fact the model
@@ -340,13 +344,15 @@ CREATE TABLE IF NOT EXISTS coach_request (
 -- every number stay deterministic — D-19). fit_utc records which cluster fit
 -- the report describes: newer fit => report is stale.
 CREATE TABLE IF NOT EXISTS habit_coach (
-    player_id     INTEGER PRIMARY KEY REFERENCES player(id),
+    player_id     INTEGER NOT NULL REFERENCES player(id),
     model         TEXT NOT NULL,
     title         TEXT,
     body_md       TEXT NOT NULL,
     stats_payload TEXT NOT NULL,             -- JSON facts fed to the model
+    lang          TEXT NOT NULL DEFAULT 'en',-- language the prose was written in
     fit_utc       INTEGER NOT NULL,
-    updated_utc   INTEGER NOT NULL
+    updated_utc   INTEGER NOT NULL,
+    PRIMARY KEY (player_id, lang)
 );
 
 -- LLM/app settings, single row (id pinned to 1): JSON in one TEXT column so

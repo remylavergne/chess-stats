@@ -3,6 +3,15 @@
 Catalog of everything the app does today, with the use case each one serves.
 Dates refer to when it shipped (see CHANGELOG.md).
 
+## Language — français / English (2026-12-04)
+- **One FR/EN switch, UI + coach** — Settings picks the interface language;
+  every label, table, badge and "how to read this" panel follows it, as do
+  all coach texts generated afterwards (debrief, moment explanations, coach
+  and patterns reports). Coach texts are cached per language — each
+  language keeps its own copy, nothing is lost when you switch. Dates and
+  numbers use the matching locale; the coach chat answers in the language
+  you write in. *Use: review your games entirely in French.*
+
 ## Mobile portrait (2026-12-04)
 - **Whole app on a phone** — fixed bottom tab bar (games · stats · habits ·
   drills · coach · settings) instead of the header pill nav, thumb-sized

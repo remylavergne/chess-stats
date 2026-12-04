@@ -708,3 +708,67 @@ def test_db_relocation(tmp_path):
     wc.close()
     assert c.post("/settings/db",
                   json={"path": str(tmp_path / "blocked.db")}).status_code == 409
+
+
+def test_coach_language_prompt_and_cache(client, monkeypatch):
+    """One FR/EN switch: the FR debrief prompt carries the French writing
+    instruction (EN does not), and the cache is keyed by language — an EN
+    debrief is never served to a French interface (and vice versa)."""
+    from chessstats import coach as coach_mod, llm_config
+    c, db = client
+    games = c.get("/games", params={"limit": 500}).json()
+    # a game no other test has debriefed yet: this test needs the cache cold
+    # in BOTH languages (a stale EN row would mask the EN-after-FR regeneration)
+    conn = open_db(db)
+    coached = {r["game_id"] for r in conn.execute("SELECT game_id FROM game_coach")}
+    conn.close()
+    analyzed = next(x for x in games
+                    if x["analyzed"] and x["plies"] and x["id"] not in coached)
+    gid = analyzed["id"]
+
+    calls = {"n": 0}
+    seen_sys = []
+
+    def fake_chat(messages, **kw):
+        calls["n"] += 1
+        seen_sys.append(messages[0]["content"])
+        return (f"Title {calls['n']}.\n## What went right\n"
+                + ("Tout s'est bien passé." if "français" in messages[0]["content"]
+                   else "All went well."))
+
+    monkeypatch.setattr(coach_mod, "chat", fake_chat)
+
+    assert c.post("/settings", json={"settings": {"language": "fr"}}).status_code == 200
+
+    # regenerate: earlier tests of this module may have cached an EN debrief
+    r = c.post(f"/games/{gid}/coach", json={"regenerate": True}).json()
+    assert r["cached"] is False and calls["n"] == 1
+    assert llm_config.FR_INSTRUCTION in seen_sys[-1]      # FR prompt carries it
+
+    # cached under lang='fr': second call serves it, no LLM
+    r2 = c.post(f"/games/{gid}/coach").json()
+    assert r2["cached"] is True and r2["body_md"] == r["body_md"] and calls["n"] == 1
+
+    # English interface: the French row must NOT be served — fresh call
+    c.post("/settings", json={"settings": {"language": "en"}})
+    r3 = c.post(f"/games/{gid}/coach").json()
+    assert r3["cached"] is False and calls["n"] == 2
+    assert "français" not in seen_sys[-1]                 # EN prompt doesn't
+    assert r3["body_md"] != r["body_md"]
+
+    # both languages now cached: each served without paying again
+    r4 = c.post(f"/games/{gid}/coach").json()
+    assert r4["cached"] is True and calls["n"] == 2
+    c.post("/settings", json={"settings": {"language": "fr"}})
+    r5 = c.post(f"/games/{gid}/coach").json()
+    assert r5["cached"] is True and calls["n"] == 2
+    assert r5["body_md"] == r["body_md"]
+
+    conn = open_db(db)
+    langs = sorted(x["lang"] for x in conn.execute(
+        "SELECT lang FROM game_coach WHERE game_id=?", (gid,)))
+    conn.close()
+    assert langs == ["en", "fr"]
+
+    # leave the module client's settings as they were for anything after
+    c.post("/settings", json={"settings": {"language": "en"}})

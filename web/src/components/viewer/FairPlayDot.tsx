@@ -1,5 +1,24 @@
 import { type FairPlay, type FairPlayLevel } from "@/lib/api";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { registerFr, useLocale, useT } from "@/lib/i18n";
+
+// panel-local FR entries (TITLE/SIGNAL_NAME stay English constants; t() is
+// applied at the render sites). Wording matches the fair-play glossary used
+// on the games list: clear → sans alerte, watch → vigilance, etc.
+registerFr({
+  "Fair play: no flags": "Fair-play : aucune alerte",
+  "Fair play: worth a second look": "Fair-play : à regarder de plus près",
+  "Fair play: suspicious pattern": "Fair-play : motif suspect",
+  "Fair play: highly suspicious pattern": "Fair-play : motif très suspect",
+  "Fair play: not enough data to judge": "Fair-play : pas assez de données pour juger",
+  "Midgame accuracy vs pool": "Précision en milieu de partie vs bassin",
+  "Engine-perfect moves": "Coups parfaits selon le moteur",
+  "Clock flatness": "Platitude de l’horloge",
+  "Fast perfect-move bursts": "Rafales de coups parfaits rapides",
+  mild: "léger",
+  strong: "fort",
+  "reference pool {n} games": "bassin de référence de {n} parties",
+});
 
 const DOT: Record<FairPlayLevel, string> = {
   clear: "bg-[var(--success)]",
@@ -30,6 +49,8 @@ const SIGNAL_NAME: Record<string, string> = {
 export function FairPlayDot({ fp, level }: {
   fp?: FairPlay | null; level?: FairPlayLevel | null;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const lvl = fp?.level ?? level ?? null;
   if (!lvl) return null;
   return (
@@ -37,25 +58,25 @@ export function FairPlayDot({ fp, level }: {
       <TooltipTrigger asChild>
         <span
           className={`inline-block size-2.5 shrink-0 rounded-full ${DOT[lvl]}`}
-          aria-label={TITLE[lvl]}
+          aria-label={t(TITLE[lvl])}
         />
       </TooltipTrigger>
       <TooltipContent side="bottom" className="max-w-90">
-        <div className="font-semibold">{TITLE[lvl]}</div>
+        <div className="font-semibold">{t(TITLE[lvl])}</div>
         {fp?.reason && <div className="mt-1">{fp.reason}</div>}
         {fp && !fp.reason && (
           <ul className="mt-1 space-y-0.5">
             {fp.signals.map((s) => (
               <li key={s.key}>
-                {SIGNAL_NAME[s.key] ?? s.key}: {
+                {s.key in SIGNAL_NAME ? t(SIGNAL_NAME[s.key]) : s.key}: {
                   s.value != null && s.percentile != null
-                    ? `${s.value} · p${s.percentile}`
+                    ? `${s.value.toLocaleString(locale)} · p${s.percentile}`
                     : s.value != null
-                      ? String(s.value)
+                      ? s.value.toLocaleString(locale)
                       : "—"
                 }
                 {s.verdict !== "normal" && (
-                  <span className="text-[var(--warning)]"> · {s.verdict}</span>
+                  <span className="text-[var(--warning)]"> · {t(s.verdict)}</span>
                 )}
               </li>
             ))}
@@ -63,7 +84,7 @@ export function FairPlayDot({ fp, level }: {
         )}
         {fp && (
           <div className="mt-1.5 text-[10px] text-muted-foreground">
-            {fp.caveats[0]} · reference pool {fp.reference.slots} games
+            {fp.caveats[0]} · {t("reference pool {n} games", { n: fp.reference.slots.toLocaleString(locale) })}
           </div>
         )}
       </TooltipContent>

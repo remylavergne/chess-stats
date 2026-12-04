@@ -1,4 +1,5 @@
 import { type ReactNode } from "react";
+import { useT } from "@/lib/i18n";
 
 /** one filter group rendered as a single segmented pill control — the app's
     standard for mutually-exclusive pickers (games toolbar, dashboard windows,
@@ -10,6 +11,7 @@ export type SegOpt = {
 export function Segmented({ label, value, onChange, options }: {
   label?: string; value: string; onChange: (v: string) => void; options: SegOpt[];
 }) {
+  const t = useT();
   return (
     <span className="flex items-center gap-1.5" role="group" aria-label={label}>
       {label && (
@@ -26,7 +28,7 @@ export function Segmented({ label, value, onChange, options }: {
             {o.icon}{o.label}
             {o.badge != null && o.badge > 0 && value !== o.v && (
               <span className="rounded-full bg-emerald-600 text-white text-[10px] leading-none px-1.5 py-0.5"
-                    title={`${o.badge} scheduled`}>{o.badge}</span>
+                    title={t("{count} scheduled", { count: o.badge })}>{o.badge}</span>
             )}
           </button>
         ))}

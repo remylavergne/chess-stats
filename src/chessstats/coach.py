@@ -236,18 +236,21 @@ only when present. No headings, no bullet lists, no preamble."""
 def generate_moment(conn: sqlite3.Connection, game_id: int, ply: int,
                     kind: str, policy: str = "chesscom_like_v2",
                     force: bool = False) -> dict:
-    """One LLM call per moment; cached in moment_coach."""
+    """One LLM call per moment; cached in moment_coach per language."""
+    lang = llm_config.current_language(conn)
     if not force:
         row = conn.execute(
             "SELECT title, body_md, model, updated_utc FROM moment_coach "
-            "WHERE game_id=? AND ply=?", (game_id, ply)).fetchone()
+            "WHERE game_id=? AND ply=? AND lang=?",
+            (game_id, ply, lang)).fetchone()
         if row:
             return {"game_id": game_id, "ply": ply, "title": row["title"],
                     "body_md": row["body_md"], "model": row["model"],
                     "updated_utc": row["updated_utc"], "cached": True}
     payload = moment_payload(conn, game_id, ply, kind, policy)
     reply = chat(
-        [{"role": "system", "content": MOMENT_SYSTEM},
+        [{"role": "system",
+          "content": MOMENT_SYSTEM + llm_config.language_instruction(lang)},
          {"role": "user", "content": json.dumps(payload)}],
         conn=conn, max_tokens=1600)
     model = llm_config.resolve(conn)["llm_model"]
@@ -258,9 +261,10 @@ def generate_moment(conn: sqlite3.Connection, game_id: int, ply: int,
     now = int(time.time() * 1000)
     conn.execute(
         "INSERT OR REPLACE INTO moment_coach"
-        "(game_id,ply,model,title,body_md,stats_payload,updated_utc) "
-        "VALUES (?,?,?,?,?,?,?)",
-        (game_id, ply, model, title or None, body, json.dumps(payload), now))
+        "(game_id,ply,model,title,body_md,stats_payload,lang,updated_utc) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (game_id, ply, model, title or None, body, json.dumps(payload),
+         lang, now))
     conn.commit()
     return {"game_id": game_id, "ply": ply, "title": title or None,
             "body_md": body, "model": model, "updated_utc": now,
@@ -285,10 +289,11 @@ def generate_moments(conn: sqlite3.Connection, game_id: int,
 
 
 def cached_moments(conn: sqlite3.Connection, game_id: int) -> dict[int, dict]:
-    """Cached explanations keyed by ply."""
+    """Cached explanations for the current language, keyed by ply."""
     rows = conn.execute(
         "SELECT ply, title, body_md, model, updated_utc FROM moment_coach "
-        "WHERE game_id=?", (game_id,)).fetchall()
+        "WHERE game_id=? AND lang=?",
+        (game_id, llm_config.current_language(conn))).fetchall()
     return {r["ply"]: {"ply": r["ply"], "title": r["title"],
                        "body_md": r["body_md"], "model": r["model"],
                        "updated_utc": r["updated_utc"]} for r in rows}
@@ -392,11 +397,12 @@ def _strip_fences(text: str) -> str:
 def generate_debrief(conn: sqlite3.Connection, game_id: int,
                      policy: str = "chesscom_like_v2",
                      force: bool = False) -> dict:
-    """One LLM call per game; result cached in game_coach."""
+    """One LLM call per game; result cached in game_coach per language."""
+    lang = llm_config.current_language(conn)
     if not force:
         row = conn.execute(
             "SELECT title, body_md, model, updated_utc FROM game_coach "
-            "WHERE game_id=?", (game_id,)).fetchone()
+            "WHERE game_id=? AND lang=?", (game_id, lang)).fetchone()
         if row:
             return {"game_id": game_id, "title": row["title"],
                     "body_md": row["body_md"], "model": row["model"],
@@ -405,7 +411,8 @@ def generate_debrief(conn: sqlite3.Connection, game_id: int,
     # 3400: the reasoning model spends tokens on chain-of-thought; 2200
     # truncated a live report mid-section
     reply = chat(
-        [{"role": "system", "content": COACH_SYSTEM},
+        [{"role": "system",
+          "content": COACH_SYSTEM + llm_config.language_instruction(lang)},
          {"role": "user", "content": json.dumps(facts)}],
         conn=conn, max_tokens=3400)
     model = llm_config.resolve(conn)["llm_model"]
@@ -416,9 +423,9 @@ def generate_debrief(conn: sqlite3.Connection, game_id: int,
     now = int(time.time() * 1000)
     conn.execute(
         "INSERT OR REPLACE INTO game_coach"
-        "(game_id,model,title,body_md,stats_payload,updated_utc) "
-        "VALUES (?,?,?,?,?,?)",
-        (game_id, model, title or None, body, json.dumps(facts), now))
+        "(game_id,model,title,body_md,stats_payload,lang,updated_utc) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (game_id, model, title or None, body, json.dumps(facts), lang, now))
     conn.commit()
     return {"game_id": game_id, "title": title or None, "body_md": body,
             "model": model, "updated_utc": now, "cached": False}
@@ -427,7 +434,8 @@ def generate_debrief(conn: sqlite3.Connection, game_id: int,
 def cached_debrief(conn: sqlite3.Connection, game_id: int) -> dict | None:
     row = conn.execute(
         "SELECT title, body_md, model, updated_utc FROM game_coach "
-        "WHERE game_id=?", (game_id,)).fetchone()
+        "WHERE game_id=? AND lang=?",
+        (game_id, llm_config.current_language(conn))).fetchone()
     if not row:
         return None
     return {"game_id": game_id, "title": row["title"], "body_md": row["body_md"],

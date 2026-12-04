@@ -534,7 +534,8 @@ def cached_habit_report(conn: sqlite3.Connection, account: str) -> dict | None:
         """SELECT hc.player_id AS player_id, hc.model AS model, hc.title AS title,
                   hc.body_md AS body_md, hc.fit_utc AS fit_utc,
                   hc.updated_utc AS updated_utc
-           FROM habit_coach hc WHERE hc.player_id=?""", (me,)).fetchone()
+           FROM habit_coach hc WHERE hc.player_id=? AND hc.lang=?""",
+        (me, llm_config.current_language(conn))).fetchone()
     if not r:
         return None
     fit = conn.execute(
@@ -655,12 +656,15 @@ def habit_report(conn: sqlite3.Connection, account: str,
     from .stats import _self_player
     me = _self_player(conn, account)
     payload = pattern_payload(conn, account, policy)
+    lang = llm_config.current_language(conn)
     if not force:
         cached = cached_habit_report(conn, account)
         if cached and not cached["stale"]:
             return {**cached, "cached": True}
     user = json.dumps(payload, separators=(",", ":"))
-    reply = chat([{"role": "system", "content": PATTERN_SYSTEM},
+    reply = chat([{"role": "system",
+                   "content": PATTERN_SYSTEM
+                               + llm_config.language_instruction(lang)},
                   {"role": "user", "content": user}],
                  conn=conn, timeout=300, max_tokens=3400)
     model = llm_config.resolve(conn)["llm_model"]
@@ -671,9 +675,10 @@ def habit_report(conn: sqlite3.Connection, account: str,
     now = int(time.time() * 1000)
     conn.execute(
         """INSERT OR REPLACE INTO habit_coach
-               (player_id, model, title, body_md, stats_payload, fit_utc, updated_utc)
-           VALUES (?,?,?,?,?,?,?)""",
-        (me, model, title, body, user, payload["fit_utc"], now))
+               (player_id, model, title, body_md, stats_payload, lang,
+                fit_utc, updated_utc)
+           VALUES (?,?,?,?,?,?,?,?)""",
+        (me, model, title, body, user, lang, payload["fit_utc"], now))
     conn.commit()
     return {"player_id": me, "model": model, "title": title, "body_md": body,
             "fit_utc": payload["fit_utc"], "updated_utc": now, "stale": False,

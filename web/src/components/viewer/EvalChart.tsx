@@ -9,6 +9,37 @@ import {
 } from "@/components/viewer/chart";
 import { moveNo } from "@/components/viewer/bits";
 import { Def, How } from "@/components/How";
+import { registerFr, useT } from "@/lib/i18n";
+
+// panel-local FR entries
+registerFr({
+  "Evaluation — click a marker to jump to its explanation":
+    "Évaluation — cliquez sur un marqueur pour aller à son explication",
+  "white ↑ · black ↓ · shaded bands: opening / middlegame / endgame":
+    "blancs ↑ · noirs ↓ · bandes ombrées : ouverture / milieu de partie / finale",
+  blunder: "gaffe",
+  "missed win": "gain manqué",
+  mistake: "erreur",
+  brilliant: "magnifique",
+  Blunder: "Gaffe", Mistake: "Erreur", "Missed win": "Gain manqué",
+  Brilliant: "Magnifique",
+  mate: "mat",
+  "(white POV)": "(côté Blancs)",
+  "{kind} — click for coach": "{kind} — cliquez pour le coach",
+  // how-to-read panel
+  "the line": "la courbe",
+  "Stockfish's evaluation after every move, in pawns, from White's side (+1 = a pawn up for White). The fill above the line is White's share, below is Black's — lichess-style. Ticks stop at ±6 but the scale runs to ±15 pawns; beyond that — and for forced mates — the line flattens against the edges.":
+    "l’évaluation de Stockfish après chaque coup, en pions, du côté des Blancs (+1 = un pion de plus pour les Blancs). Le remplissage au-dessus de la courbe est la part des Blancs, en dessous celle des Noirs — à la lichess. Les graduations s’arrêtent à ±6 mais l’échelle va jusqu’à ±15 pions ; au-delà — et pour les mats forcés — la courbe s’aplatit contre les bords.",
+  "tiny dots on the zero line": "les petits points sur la ligne zéro",
+  "one per move, coloured by its quality label — a yellow/red cluster is where the game was decided.":
+    "un par coup, coloré selon son étiquette de qualité — un amas jaune/rouge montre où la partie s’est jouée.",
+  "big dots": "les gros points",
+  "significant moments — click one to jump to its explanation below.":
+    "moments marquants — cliquez sur l’un d’eux pour aller à son explication ci-dessous.",
+  "phase bands": "les bandes de phases",
+  "not move numbers: a position is opening while both sides still have most pieces (28+ on the board), endgame below 16 pieces.":
+    "pas des numéros de coups : une position est en ouverture tant que les deux camps ont encore l’essentiel de leurs pièces (28+ sur l’échiquier), en finale en dessous de 16 pièces.",
+});
 
 /** Full-game evaluation chart: phase bands, per-move quality ticks,
  * clickable significant-moment markers. */
@@ -17,6 +48,7 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
   moments: MomentMark[]; activePly: number | null;
   onMoment: (ply: number) => void;
 }) {
+  const t = useT();
   const series = evalSeries(a.moves);
   const bands = phaseBands(series);
   const byPly = new Map(moments.map((m) => [m.ply, m]));
@@ -24,7 +56,7 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-sm">Evaluation — click a marker to jump to its explanation</CardTitle>
+        <CardTitle className="text-sm">{t("Evaluation — click a marker to jump to its explanation")}</CardTitle>
       </CardHeader>
       <CardContent>
         <div className="h-64 cursor-crosshair rounded bg-[var(--chart-surface)]">
@@ -51,9 +83,9 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
                     <div className="rounded-md border bg-popover px-2 py-1 text-xs shadow">
                       <span className="font-semibold" style={{ color: LABELS[d.label].bg }}>{moveNo(d.ply)}{d.san}</span>
                       <span className="ml-2 text-muted-foreground tabular-nums">
-                        {Math.abs(d.cp) >= 3000 ? "mate" : `${(d.cp / 100).toFixed(1)}`} (white POV)
+                        {Math.abs(d.cp) >= 3000 ? t("mate") : `${(d.cp / 100).toFixed(1)}`} {t("(white POV)")}
                       </span>
-                      {mark && <div className="mt-0.5 font-semibold" style={{ color: KIND_COLOR[mark.kind] }}>{KIND_NAME[mark.kind]} — click for coach</div>}
+                      {mark && <div className="mt-0.5 font-semibold" style={{ color: KIND_COLOR[mark.kind] }}>{t("{kind} — click for coach", { kind: t(KIND_NAME[mark.kind]) })}</div>}
                     </div>
                   );
                 }} />
@@ -98,23 +130,18 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
           </ResponsiveContainer>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-          <span>white ↑ · black ↓ · shaded bands: opening / middlegame / endgame</span>
-          <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.blunder }} /> blunder</span>
-          <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.missed_win }} /> missed win</span>
-          <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.mistake }} /> mistake</span>
-          <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.brilliant }} /> brilliant</span>
+          <span>{t("white ↑ · black ↓ · shaded bands: opening / middlegame / endgame")}</span>
+          <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.blunder }} /> {t("blunder")}</span>
+          <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.missed_win }} /> {t("missed win")}</span>
+          <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.mistake }} /> {t("mistake")}</span>
+          <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.brilliant }} /> {t("brilliant")}</span>
         </div>
         <div className="mt-2">
           <How storeKey="chessstats.how.chart">
-            <Def term="the line">Stockfish's evaluation after every move, in pawns, from White's side
-              (+1 = a pawn up for White). The fill above the line is White's share, below is Black's —
-              lichess-style. Ticks stop at ±6 but the scale runs to ±15 pawns; beyond that — and for
-              forced mates — the line flattens against the edges.</Def>
-            <Def term="tiny dots on the zero line">one per move, coloured by its quality label — a
-              yellow/red cluster is where the game was decided.</Def>
-            <Def term="big dots">significant moments — click one to jump to its explanation below.</Def>
-            <Def term="phase bands">not move numbers: a position is opening while both sides still have
-              most pieces (28+ on the board), endgame below 16 pieces.</Def>
+            <Def term="the line">{t("Stockfish's evaluation after every move, in pawns, from White's side (+1 = a pawn up for White). The fill above the line is White's share, below is Black's — lichess-style. Ticks stop at ±6 but the scale runs to ±15 pawns; beyond that — and for forced mates — the line flattens against the edges.")}</Def>
+            <Def term="tiny dots on the zero line">{t("one per move, coloured by its quality label — a yellow/red cluster is where the game was decided.")}</Def>
+            <Def term="big dots">{t("significant moments — click one to jump to its explanation below.")}</Def>
+            <Def term="phase bands">{t("not move numbers: a position is opening while both sides still have most pieces (28+ on the board), endgame below 16 pieces.")}</Def>
           </How>
         </div>
       </CardContent>

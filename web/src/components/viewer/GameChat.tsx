@@ -6,6 +6,33 @@ import { Button } from "@/components/ui/button";
 import { Md } from "@/components/markdown";
 import { LABELS } from "@/lib/api";
 import { moveNo } from "@/components/viewer/bits";
+import { registerFr, useT } from "@/lib/i18n";
+
+// panel-local FR entries (chat message content itself stays as stored —
+// the server writes the coach's replies in the interface language)
+registerFr({
+  "why was ply {ply} a {label}?": "pourquoi le coup {ply} est-il classé {label} ?",
+  "what was the winning idea here?": "quelle était l’idée gagnante ici ?",
+  "how does this compare to my other games?":
+    "comment cela se compare-t-il à mes autres parties ?",
+  "Ask the coach about this game": "Interroger le coach sur cette partie",
+  "ply {ply} · {move}": "coup {ply} · {move}",
+  "clear thread": "effacer la conversation",
+  "The coach sees this game's engine facts plus your whole history — profile, error profile, repertoire and habit clusters. Ask about the position you are looking at.":
+    "le coach connaît les faits du moteur sur cette partie ainsi que tout votre historique — profil, profil d’erreurs, répertoire et grappes d’habitudes. Posez une question sur la position que vous regardez.",
+  "about ply {ply}": "à propos du coup {ply}",
+  "coach is thinking…": "le coach réfléchit…",
+  "ask about ply {ply}… (Enter sends, Shift+Enter newline)":
+    "posez une question sur le coup {ply}… (Entrée envoie, Maj+Entrée : saut de ligne)",
+  "ask about this game… (Enter sends, Shift+Enter newline)":
+    "posez une question sur cette partie… (Entrée envoie, Maj+Entrée : saut de ligne)",
+  send: "envoyer",
+  // label names in quick-question seeds (same values as the other viewer
+  // panels; registerFr is last-wins so duplicates must agree)
+  Inaccuracy: "Imprécision", Dubious: "Douteux", Good: "Bon",
+  Excellent: "Excellent", Best: "Meilleur", Brilliant: "Magnifique",
+  Mistake: "Erreur", Blunder: "Gaffe",
+});
 
 /** Conversational GM coach about this game: one thread per game, every
  *  question scoped to the move currently under the cursor (focusPly).
@@ -15,6 +42,7 @@ export function GameChat({ gameId, user, focusPly, moves, seed }: {
   gameId: number; user: string; focusPly: number | null; moves: Move[];
   seed: { ply: number; text: string; tick: number } | null;
 }) {
+  const t = useT();
   const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
@@ -83,34 +111,33 @@ export function GameChat({ gameId, user, focusPly, moves, seed }: {
 
   const quick = focusPly != null && messages.length === 0 && focusMove
     ? [
-        `why was ply ${focusPly} a ${LABELS[focusMove.label]?.name ?? focusMove.label}?`,
-        "what was the winning idea here?",
-        "how does this compare to my other games?",
+        t("why was ply {ply} a {label}?",
+          { ply: focusPly, label: t(LABELS[focusMove.label]?.name ?? focusMove.label) }),
+        t("what was the winning idea here?"),
+        t("how does this compare to my other games?"),
       ]
     : [];
 
   return (
     <Card id="game-chat" className="scroll-mt-20">
       <CardHeader className="pb-2 flex-row flex-wrap items-center gap-2">
-        <CardTitle className="text-sm">Ask the coach about this game</CardTitle>
+        <CardTitle className="text-sm">{t("Ask the coach about this game")}</CardTitle>
         {focusPly != null && (
           <Badge variant="secondary" className="text-[11px] tabular-nums">
-            ply {focusPly} · {focusMove ? `${moveNo(focusPly)}${focusMove.san}` : "?"}
+            {t("ply {ply} · {move}", { ply: focusPly, move: focusMove ? `${moveNo(focusPly)}${focusMove.san}` : "?" })}
           </Badge>
         )}
         {messages.length > 0 && (
           <Button size="sm" variant="ghost" className="ml-auto"
                   onClick={clearThread} disabled={pending}>
-            clear thread
+            {t("clear thread")}
           </Button>
         )}
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {messages.length === 0 && !pending && (
           <p className="text-sm text-muted-foreground">
-            The coach sees this game's engine facts plus your whole history —
-            profile, error profile, repertoire and habit clusters. Ask about
-            the position you are looking at.
+            {t("The coach sees this game's engine facts plus your whole history — profile, error profile, repertoire and habit clusters. Ask about the position you are looking at.")}
           </p>
         )}
         {quick.length > 0 && (
@@ -133,7 +160,7 @@ export function GameChat({ gameId, user, focusPly, moves, seed }: {
                   <Md md={m.content} />
                   {m.focus_ply != null && (
                     <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
-                      about ply {m.focus_ply}
+                      {t("about ply {ply}", { ply: m.focus_ply })}
                     </div>
                   )}
                 </>
@@ -143,7 +170,7 @@ export function GameChat({ gameId, user, focusPly, moves, seed }: {
         ))}
         {pending && (
           <p className="text-sm text-muted-foreground animate-pulse">
-            coach is thinking…
+            {t("coach is thinking…")}
           </p>
         )}
         {err && <p className="text-sm text-destructive">{err}</p>}
@@ -162,12 +189,12 @@ export function GameChat({ gameId, user, focusPly, moves, seed }: {
             }}
             rows={2}
             placeholder={focusPly != null
-              ? `ask about ply ${focusPly}… (Enter sends, Shift+Enter newline)`
-              : "ask about this game… (Enter sends, Shift+Enter newline)"}
+              ? t("ask about ply {ply}… (Enter sends, Shift+Enter newline)", { ply: focusPly })
+              : t("ask about this game… (Enter sends, Shift+Enter newline)")}
             className="flex-1 min-w-0 resize-y rounded-md border bg-background px-3 py-2 text-sm"
           />
           <Button type="submit" size="sm" disabled={pending || !input.trim()}>
-            send
+            {t("send")}
           </Button>
         </form>
       </CardContent>

@@ -38,10 +38,15 @@ DEFAULTS: dict = {
     # (the Patterns cache — by far the biggest table; a refresh re-embeds
     # anything inside the window again). Same window as the text sweep.
     "purge_embeddings_enabled": False,
+    # one switch for both halves of the app: the web interface (i18n) and
+    # the language every coach text is generated in (debrief, moments,
+    # reports, chat). Cached texts are keyed by language, so switching
+    # regenerates instead of serving stale prose.
+    "language": "en",                  # "en" | "fr"
 }
 KEYS = frozenset(DEFAULTS)
 _STR_KEYS = ("llm_url", "llm_model", "api_key", "api_format",
-             "embed_url", "embed_model", "sync_account")
+             "embed_url", "embed_model", "sync_account", "language")
 INT_KEYS = ("max_tokens", "timeout")
 
 
@@ -86,6 +91,34 @@ def resolve(conn: sqlite3.Connection | None = None) -> dict:
     return base
 
 
+# appended to the end of every system prompt whose output is shown to the
+# user; English prompts are already English, so they need nothing. The rule
+# is explicit because reasoning models otherwise drift back to English
+# mid-answer. Section headings move with the language: the UI renders the
+# stored markdown verbatim, it never parses them.
+FR_INSTRUCTION = (
+    "Écris toute ta réponse en français — titre, corps et titres des "
+    "sections `## ` (même ordre, même nombre) — avec le vocabulaire "
+    "échiquéen français : pion, cavalier, fou, tour, dame, petit roque, "
+    "grand roque, noms des ouvertures en français. Garde les notations SAN "
+    "(Nxe5, O-O), les codes ECO et les FEN telles quelles. Si le reste du "
+    "prompt demande de copier les titres `## ` tels quels, cette consigne "
+    "l'emporte : traduis-les en français.")
+
+
+def language_instruction(language: str) -> str:
+    """The language tail for a system prompt ('' for English)."""
+    return "" if language == "en" else "\n\n" + FR_INSTRUCTION
+
+
+def current_language(conn: sqlite3.Connection | None = None) -> str:
+    """Coach-text language: the effective "language" setting, coerced to
+    "en"/"fr". conn=None (scripts/tests without a DB row) falls back to the
+    env+defaults layer."""
+    lang = (resolve(conn) if conn is not None else env_defaults())["language"]
+    return lang if lang in ("en", "fr") else "en"
+
+
 def validate(patch: dict) -> dict:
     """Coerce/validate a patch; ValueError messages become HTTP 422. Empty
     embed_url is legal (embeddings disabled, like CHESSSTATS_EMBED_URL="");
@@ -102,6 +135,8 @@ def validate(patch: dict) -> dict:
                 raise ValueError("llm_url must not be empty")
             if key == "api_format" and val not in ("openai", "ollama"):
                 raise ValueError('api_format must be "openai" or "ollama"')
+            if key == "language" and val not in ("en", "fr"):
+                raise ValueError('language must be "en" or "fr"')
         elif key == "temperature":
             try:
                 val = float(val)

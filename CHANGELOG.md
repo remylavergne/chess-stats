@@ -5,6 +5,15 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-04
+- **Language — interface & coach in French** — one switch in Settings
+  ("Interface & coach: English / Français") moves the whole app to French:
+  every page, table, badge and "how to read this" panel, and every coach
+  text generated from now on (debrief, moment explanations, coach report,
+  patterns report, coach chat). Dates and numbers follow the language
+  (fr-FR formatting). Coach texts are cached per language, so switching
+  back to English keeps the old English debriefs and switching to French
+  regenerates only the pages you open. The coach chat answers in whatever
+  language you write to it in. *Use: review your games entirely in French.*
 - **Mobile portrait** — the app now fits a phone in portrait (~390 px): a
   fixed bottom tab bar (games · stats · habits · drills · coach · ⚙) replaces
   the header pill nav under small screens, filter buttons are thumb-sized and
