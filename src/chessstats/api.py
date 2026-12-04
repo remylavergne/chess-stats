@@ -37,6 +37,7 @@ from . import gamechat
 from . import habit
 from . import lichess_acc
 from . import llm_config
+from . import purge
 from . import report
 from . import stats
 from .sources.chesscom import ChessComAdapter
@@ -1146,6 +1147,41 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 "opened_as": str(Path(db_path).resolve()),
                 "redirected": Path(db_path).resolve() != cur}
 
+    @app.get("/settings/purge")
+    def purge_status(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Settings → storage status line: window, last run, what's due."""
+        cfg = llm_config.resolve(conn)
+        return {"days": cfg["purge_older_than_days"],
+                "enabled": cfg["purge_enabled"],
+                "last_run_utc": purge.last_purge_utc(conn),
+                "games_due": purge.count_older(conn, cfg["purge_older_than_days"])}
+
+    @app.post("/settings/purge/run")
+    def purge_run(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """One retention sweep NOW (the toggle runs it daily; this runs it
+        now). VACUUM after: deletes free pages inside the file, VACUUM
+        returns them to the filesystem. Blocked while a sync/analysis job
+        runs — the sweep would fight the writer and VACUUM would stall it."""
+        running = conn.execute(
+            "SELECT id FROM job WHERE status IN ('queued','running') "
+            "ORDER BY id DESC LIMIT 1").fetchone()
+        if running:
+            raise HTTPException(
+                409, f"a sync/analysis job (#{running['id']}) is running — "
+                     "the purge must wait for it")
+        cfg = llm_config.resolve(conn)
+        size0 = current_db().stat().st_size
+        res = purge.purge(conn, cfg["purge_older_than_days"])
+        try:
+            purge.vacuum(conn)
+            size1 = current_db().stat().st_size
+        except sqlite3.OperationalError as e:   # busy DB (rare): data is
+            size1 = None                        # already deleted; compact later
+            res["vacuum_error"] = repr(e)
+        if size1 is not None:
+            res["freed_bytes"] = max(0, size0 - size1)
+        return res
+
     @app.get("/settings/db")
     def db_location_get() -> dict:
         """Where the SQLite file lives (Settings → Database)."""
@@ -1424,15 +1460,30 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     # toggle and interval take effect without a restart. The anchor is the
     # newest fetch job — a manual ↻ refresh counts as a sync, so the timer
     # never double-fetches right after a click. Disabled by default.
+    # The loop also carries the once-a-day storage purge (Settings →
+    # storage): same cheap-poll pattern, gated by purge_enabled.
 
     _stop = threading.Event()
+    _purged_ms = 0.0
 
     def _autosync_loop() -> None:
+        nonlocal _purged_ms
         while not _stop.wait(sync_poll_seconds):
             try:
                 sconn = open_db(current_db())
                 try:
                     cfg = llm_config.resolve(sconn)
+                    if _purged_ms == 0.0:
+                        # survive restarts: the day clock starts at the last
+                        # logged sweep, not at this server's boot
+                        _purged_ms = float(purge.last_purge_utc(sconn) or 0)
+                    if cfg["purge_enabled"] and time.time() * 1000 - _purged_ms >= purge.DAY_LOOP_MS:
+                        _purged_ms = time.time() * 1000
+                        try:
+                            if purge.purge(sconn, cfg["purge_older_than_days"])["games"]:
+                                purge.vacuum(sconn)
+                        except sqlite3.OperationalError:
+                            pass    # DB busy (a job writes): tomorrow's poll retries
                     account = (cfg["sync_account"] or "").strip()
                     if not cfg["auto_sync_enabled"] or not account:
                         continue

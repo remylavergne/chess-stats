@@ -285,6 +285,15 @@ export interface LlmSettings {
   embed_url: string; embed_model: string;
   auto_sync_enabled: boolean; auto_sync_interval_hours: number;
   sync_account: string;
+  purge_enabled: boolean; purge_older_than_days: number;
+}
+export interface PurgeStatus {
+  days: number; enabled: boolean; last_run_utc: number | null;
+  games_due: number;
+}
+export interface PurgeResult {
+  games: number; cutoff?: number; freed_bytes?: number;
+  vacuum_error?: string;
 }
 export interface SettingsResponse {
   settings: LlmSettings; defaults: LlmSettings; env: Partial<LlmSettings>;
@@ -422,6 +431,8 @@ export const api = {
       body: JSON.stringify({ account, move_id: moveId, uci, practice }),
     }),
   settings: () => j<SettingsResponse>("/api/settings"),
+  purgeStatus: () => j<PurgeStatus>("/api/settings/purge"),
+  purgeRun: () => j<PurgeResult>("/api/settings/purge/run", { method: "POST" }),
   dbLocation: () => j<DbLocation>("/api/settings/db"),
   setDbLocation: (path: string, mode: "move" | "new") =>
     j<DbMoveResult>("/api/settings/db", {

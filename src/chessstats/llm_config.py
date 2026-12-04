@@ -29,6 +29,10 @@ DEFAULTS: dict = {
     "auto_sync_interval_hours": 24.0,
     "sync_account": "",             # session handle (chess.com OR lichess
                                     # username); syncs every linked account
+    # storage: delete games (and their chat/debrief/labels) older than the
+    # window. Off by default — deleting history is opt-in (see purge.py)
+    "purge_enabled": False,
+    "purge_older_than_days": 180,   # 30..3650
 }
 KEYS = frozenset(DEFAULTS)
 _STR_KEYS = ("llm_url", "llm_model", "api_key", "api_format",
@@ -100,9 +104,16 @@ def validate(patch: dict) -> dict:
                 raise ValueError("temperature must be a number")
             if not 0.0 <= val <= 2.0:
                 raise ValueError("temperature must be between 0 and 2")
-        elif key == "auto_sync_enabled":
+        elif key in ("auto_sync_enabled", "purge_enabled"):
             if not isinstance(val, bool):
-                raise ValueError("auto_sync_enabled must be a boolean")
+                raise ValueError(f"{key} must be a boolean")
+        elif key == "purge_older_than_days":
+            try:
+                val = int(val)
+            except (TypeError, ValueError):
+                raise ValueError("purge_older_than_days must be an integer")
+            if not 30 <= val <= 3650:
+                raise ValueError("purge_older_than_days must be between 30 and 3650")
         elif key == "auto_sync_interval_hours":
             try:
                 val = float(val)

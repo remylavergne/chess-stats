@@ -5,6 +5,16 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-04
+- **Storage — game retention** — Settings can now delete games older than a
+  chosen window (1 month…3 years, off by default): once a day the server
+  sweeps every game past it — moves, labels, engine evals of now-unreferenced
+  positions, debrief, moment explanations, the game's coach chat thread,
+  openings, visits, favorites and the drill queue rows — then VACUUMs the
+  database so the space actually returns to disk. "Run sweep now" does the
+  same on the spot (confirm dialog counts what's due; blocked while a sync
+  job runs). The streak tally is rebuilt from surviving attempts. Caveat
+  shown in the UI: chess.com's month archives stay public, so a later sync
+  refetches purged games if the window is shorter than your history.
 - **Ask the coach — chat about a game** — a conversation thread on every
   game page. Click a moment dot (or a move in the quality table) and ask
   about exactly that move: the question carries the focused ply, and the

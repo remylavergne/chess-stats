@@ -187,6 +187,13 @@ CREATE TABLE IF NOT EXISTS game_chat (
     created_utc INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS game_chat_game ON game_chat(game_id, id);""",
+    "purge_run": """
+CREATE TABLE IF NOT EXISTS purge_run (
+    id           INTEGER PRIMARY KEY,
+    run_utc      INTEGER NOT NULL,
+    days         INTEGER NOT NULL,           -- retention window the run used
+    games_purged INTEGER NOT NULL
+);""",
     "game_favorite": """
 CREATE TABLE IF NOT EXISTS game_favorite (
     game_id       INTEGER NOT NULL REFERENCES game(id),
