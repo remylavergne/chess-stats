@@ -205,13 +205,16 @@ Dates refer to when it shipped (see CHANGELOG.md).
 
 ## Settings
 - **LLM config** — model, endpoint, embedding URL, test button.
-- **AI coach text** (2026-12-04) — optional window (1 month…3 years): the
-  generated text of older games — moment explanations, the debrief, the
-  coach chat — is deleted once a day and the database is compacted so the
-  disk space comes back. Games, moves and engine analysis are never touched;
-  deleted text regenerates on demand from the game page. "Run sweep now" +
-  a preview of how many games are due. Off by default. *Use: shed the
-  bulky generated prose while keeping every game and every engine fact.*
+- **Storage — retention** (2026-12-04) — optional window (1 month…3 years)
+  over the two caches the server regenerates itself: the AI coach text of
+  older games (moment explanations, the debrief, the coach chat) and/or the
+  position embeddings behind Patterns (by far the heaviest table). Swept once
+  a day, then the database is compacted so the disk space comes back. Games,
+  moves and engine analysis are never touched; text regenerates on demand
+  from the game page and embeddings re-embed on the next refresh for
+  positions inside the window. "Run sweep now" + a due-count for each half.
+  Off by default. *Use: keep every game and engine fact while shedding the
+  bulky generated prose and, optionally, the embedding cache you can rebuild.*
 - **Database location** (2026-12-03) — shows the live SQLite path + size; move
   the whole library to a new path (verified copy, instant switch, startup
   follows via a `.location` redirect) or start an empty database there. The

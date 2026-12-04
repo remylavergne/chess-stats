@@ -1151,21 +1151,26 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     def purge_status(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
         """Settings → storage status line: window, last run, what's due."""
         cfg = llm_config.resolve(conn)
-        return {"days": cfg["purge_older_than_days"],
+        days = cfg["purge_older_than_days"]
+        return {"days": days,
                 "enabled": cfg["purge_enabled"],
+                "embeddings_enabled": cfg["purge_embeddings_enabled"],
                 "last_run_utc": purge.last_purge_utc(conn),
-                "games_due": purge.count_with_notes(conn,
-                                                    cfg["purge_older_than_days"])}
+                "games_due": purge.count_with_notes(conn, days),
+                "embed_positions_due": purge.count_embeddings_due(conn, days)}
 
     @app.post("/settings/purge/run")
     def purge_run(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-        """One coach-note retention sweep NOW (the toggle runs it daily;
-        this runs it now): old games keep their records + engine analysis,
-        only their generated coach text (debrief, moment explanations, chat
-        thread) is deleted and regeneratable. VACUUM after: deletes free
-        pages inside the file, VACUUM returns them to the filesystem.
-        Blocked while a sync/analysis job runs — the sweep would fight the
-        writer and VACUUM would stall it."""
+        """One retention sweep NOW (the toggles run it daily; this runs it
+        now) — exactly the enabled halves: old games' generated coach text
+        (debrief, moment explanations, chat thread), and/or the cached
+        position embeddings of positions seen only in past-window games.
+        Games, moves and engine analysis are never touched; text
+        regenerates on demand and a refresh re-embeds positions back
+        inside the window. VACUUM after: deletes free pages inside the
+        file, VACUUM returns them to the filesystem. Blocked while a
+        sync/analysis job runs — the sweep would fight the writer and
+        VACUUM would stall it."""
         running = conn.execute(
             "SELECT id FROM job WHERE status IN ('queued','running') "
             "ORDER BY id DESC LIMIT 1").fetchone()
@@ -1175,7 +1180,9 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                      "the purge must wait for it")
         cfg = llm_config.resolve(conn)
         size0 = current_db().stat().st_size
-        res = purge.purge(conn, cfg["purge_older_than_days"])
+        res = purge.purge(conn, cfg["purge_older_than_days"],
+                          notes=cfg["purge_enabled"],
+                          embeddings=cfg["purge_embeddings_enabled"])
         try:
             purge.vacuum(conn)
             size1 = current_db().stat().st_size
@@ -1481,10 +1488,14 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                         # survive restarts: the day clock starts at the last
                         # logged sweep, not at this server's boot
                         _purged_ms = float(purge.last_purge_utc(sconn) or 0)
-                    if cfg["purge_enabled"] and time.time() * 1000 - _purged_ms >= purge.DAY_LOOP_MS:
+                    if (cfg["purge_enabled"] or cfg["purge_embeddings_enabled"]) \
+                            and time.time() * 1000 - _purged_ms >= purge.DAY_LOOP_MS:
                         _purged_ms = time.time() * 1000
                         try:
-                            if purge.purge(sconn, cfg["purge_older_than_days"])["games"]:
+                            r = purge.purge(sconn, cfg["purge_older_than_days"],
+                                            notes=cfg["purge_enabled"],
+                                            embeddings=cfg["purge_embeddings_enabled"])
+                            if r["games"] or r["positions"]:
                                 purge.vacuum(sconn)
                         except sqlite3.OperationalError:
                             pass    # DB busy (a job writes): tomorrow's poll retries

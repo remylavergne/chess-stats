@@ -27,6 +27,7 @@ from sklearn.cluster import MiniBatchKMeans
 
 from .report import chat
 from . import llm_config
+from . import purge
 
 BATCH = 64
 
@@ -420,6 +421,14 @@ def fit_account(conn: sqlite3.Connection, account: str, k: int = 14) -> dict:
         # nothing to fit — refresh treats this as a note, not a failure
         return {"positions": len(ids), "embedded": 0, "clusters": 0,
                 "disabled": True}
+    # embedding retention on (Settings → storage): positions that only
+    # ever appear in past-window games must STAY un-embedded, or the daily
+    # sweep and the refresh would fight each other every day. Patterns
+    # then describe the in-window corpus. Same cutoff rule: purge.retention_cut.
+    cut = purge.retention_cut(conn)
+    if cut is not None:
+        past = set(purge.positions_past_window(conn, cut, embedded_only=False))
+        ids = [pid for pid in ids if pid not in past]
     embedded = embed_positions(conn, ids)
     cids = fit_clusters(conn, ids, k=k)
     return {"positions": len(ids), "embedded": embedded, "clusters": len(cids)}
