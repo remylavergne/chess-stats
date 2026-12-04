@@ -205,6 +205,12 @@ Dates refer to when it shipped (see CHANGELOG.md).
 
 ## Settings
 - **LLM config** — model, endpoint, embedding URL, test button.
+- **Game retention** (2026-12-04) — optional window (1 month…3 years): games
+  older than it are deleted once a day — analysis, debrief, moment
+  explanations, coach chat and all — and the database is compacted so the
+  disk space comes back. "Run sweep now" + a preview of how many games are
+  due. Off by default. *Use: keep the database small without losing recent
+  history; chess.com purged games can re-sync later, the source keeps them.*
 - **Database location** (2026-12-03) — shows the live SQLite path + size; move
   the whole library to a new path (verified copy, instant switch, startup
   follows via a `.location` redirect) or start an empty database there. The

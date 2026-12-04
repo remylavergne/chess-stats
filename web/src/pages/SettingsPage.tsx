@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  api, type DbLocation, type LlmSettings, type SettingsTestResult,
+  api, type DbLocation, type LlmSettings, type PurgeStatus, type SettingsTestResult,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -104,6 +104,105 @@ function DbCard() {
           deleted: clean it up yourself once you are happy. Moving is blocked
           while a sync/analysis job is running.
         </p>
+        {msg && !err && <p className="text-sm text-success">{msg}</p>}
+        {err && <p className="text-sm text-destructive">{err}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Game retention: the server sweeps games older than the window once a
+ * day (when enabled) — moves, labels, debriefs, moment explanations and
+ * each game's coach chat go with them, and VACUUM returns the pages to
+ * the filesystem. "Run now" does the same on the spot. */
+function StorageCard({ days, enabled, onDays, onEnabled }: {
+  days: number; enabled: boolean;
+  onDays: (v: number) => void; onEnabled: (v: boolean) => void;
+}) {
+  const [st, setSt] = useState<PurgeStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.purgeStatus().then(setSt)
+      .catch((e) => setErr(String(e instanceof Error ? e.message : e)));
+  }, [days]);
+
+  async function runNow() {
+    if (st && st.games_due > 0 && !window.confirm(
+      `Delete ${st.games_due} game${st.games_due === 1 ? "" : "s"} older than ` +
+      `${st.days} days — moves, analysis, coach notes and chat threads included? ` +
+      `This cannot be undone.`)) {
+      return;
+    }
+    setBusy(true); setErr(null); setMsg(null);
+    try {
+      const r = await api.purgeRun();
+      setMsg(r.games
+        ? `purged ${r.games} game${r.games === 1 ? "" : "s"}` +
+          (r.freed_bytes != null
+            ? ` — ${(r.freed_bytes / 1048576).toFixed(0)} MB back on disk`
+            : "") + (r.vacuum_error ? ` (compact deferred: ${r.vacuum_error})` : "")
+        : "nothing older than the window");
+      setSt(await api.purgeStatus());
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">Storage — game retention</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={enabled}
+                 onChange={(e) => onEnabled(e.target.checked)} />
+          <span className="text-sm font-medium">Delete games older than…</span>
+        </label>
+        <label className="flex flex-col gap-1">
+          <Select value={String(days)}
+                  onValueChange={(v) => onDays(Number(v))}>
+            <SelectTrigger size="sm" className="w-44"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="30">1 month</SelectItem>
+              <SelectItem value="90">3 months</SelectItem>
+              <SelectItem value="180">6 months</SelectItem>
+              <SelectItem value="365">1 year</SelectItem>
+              <SelectItem value="730">2 years</SelectItem>
+              <SelectItem value="1095">3 years</SelectItem>
+            </SelectContent>
+          </Select>
+          <span className="text-xs text-muted-foreground">
+            Games keep their analysis, debrief, moment explanations and
+            coach chat only inside the window — everything older is deleted
+            (stats of deleted games leave the charts too). The server sweeps
+            once a day; Save first to activate. Off by default.
+          </span>
+        </label>
+        <p className="text-xs text-warning">
+          Source caveat: chess.com&rsquo;s monthly archives stay public, so a
+          later sync refetches purged games when the window is still shorter
+          than your history. Deleting frees the database, not the record.
+        </p>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={runNow} disabled={busy}>
+            {busy ? "sweeping…" : "Run sweep now"}
+          </Button>
+          {st && (
+            <span className="text-xs text-muted-foreground">
+              {st.games_due} game{st.games_due === 1 ? "" : "s"} older than{" "}
+              {st.days} days
+              {st.last_run_utc
+                ? ` · last sweep ${new Date(st.last_run_utc).toLocaleString()}`
+                : " · never swept"}
+            </span>
+          )}
+        </div>
         {msg && !err && <p className="text-sm text-success">{msg}</p>}
         {err && <p className="text-sm text-destructive">{err}</p>}
       </CardContent>
@@ -270,6 +369,10 @@ export function SettingsPage() {
           </p>
         </CardContent>
       </Card>
+
+      <StorageCard days={s.purge_older_than_days} enabled={s.purge_enabled}
+                   onDays={(v) => set("purge_older_than_days", v)}
+                   onEnabled={(v) => set("purge_enabled", v)} />
 
       <DbCard />
 
