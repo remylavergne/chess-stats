@@ -5,6 +5,16 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-05
+- **Share card — light, denser, same curve as the app** — the card was
+  reworked after first use: white paper background (reads in any chat
+  thread), taller (1080×724 @2×), opening now wraps to two lines instead
+  of truncating, and three stat bands replace the old strip: both
+  accuracy scales, all six quality-label counts per side (best/excellent/
+  good/inaccuracy/mistake/blunder, in the label's color), and the
+  per-phase grades. The eval graph now replicates the React chart
+  exactly: monotone (Fritsch–Carlson) curve, lichess-style white/black
+  fill, phase bands, dashed ±6 grid, per-move quality ticks on the zero
+  line, moment dots, move-number axis.
 - **Share card on the game page** — a "Share card" button in the game
   header renders a 1080×607 (@2× → 2160×1214 px) social image of the game
   on a canvas: site wordmark, date, rated/casual, time class, both players
