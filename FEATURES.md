@@ -12,6 +12,17 @@ Dates refer to when it shipped (see CHANGELOG.md).
   switch. Dates and numbers use the matching locale; the coach chat answers
   in the language you write in. *Use: review your games entirely in French.*
 
+## Install scripts — one-click for non-technical users (2026-12-05)
+- **macOS/Linux script** (`scripts/one-click-install.sh`) — brew/apt install Python≥3.12, Node, Stockfish; uv install via `curl -L https://astral.sh/uv/install.sh|sh`; `.venv` + deps (`uv pip install -e ".[api,dev]`); npm install + build (`cd web && npm install && npm run build`); app on :8000 (`PYTHONPATH=src .venv/bin/python -m chessstats.api --db var/chessstats.db --port 8000 --host 127.0.0.1`); coach disabled (embed URL empty, no LLM endpoint). *Use: run the app without terminal knowledge.*
+- **Windows script** (`scripts/one-click-install.ps1`) — winget install Python.Python.3.12, NodeJS.NodeJS.LTS, stockfish; uv via PowerShell script; same venv/deps/npm-build/app path as Linux/macOS. *Use: run the app on Windows.*
+- **One FR/EN switch, UI + coach** — Settings picks the interface language
+  per account; every label, table, badge and "how to read this" panel
+  follows it, as do all coach texts generated afterwards (debrief, moment
+  explanations, coach and patterns reports). Coach texts are cached per
+  language — each language keeps its own copy, nothing is lost when you
+  switch. Dates and numbers use the matching locale; the coach chat answers
+  in the language you write in. *Use: review your games entirely in French.*
+
 ## Mobile portrait (2026-12-04)
 - **Whole app on a phone** — fixed bottom tab bar (games · stats · habits ·
   drills · coach · settings) instead of the header pill nav, thumb-sized

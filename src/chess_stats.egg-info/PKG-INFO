@@ -1,0 +1,16 @@
+Metadata-Version: 2.4
+Name: chess-stats
+Version: 0.1.0
+Summary: Local personal chess coach: own your game history, engine-classify every move, analyze how you play.
+Requires-Python: >=3.12
+License-File: LICENSE
+Requires-Dist: python-chess>=1.11
+Requires-Dist: httpx>=0.29
+Requires-Dist: numpy>=1.24
+Requires-Dist: scikit-learn>=1.3
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"
+Provides-Extra: api
+Requires-Dist: fastapi>=0.115; extra == "api"
+Requires-Dist: uvicorn>=0.30; extra == "api"
+Dynamic: license-file
