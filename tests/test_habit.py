@@ -1,7 +1,6 @@
 """Habit layer: descriptor guards + embedding/cluster fit + endpoints.
-Fit tests need the embeddings endpoint (ollama) running; skipped otherwise."""
-import urllib.request
-
+Fit tests need the embeddings endpoint running (llama.cpp `llama serve
+--embedding` or Ollama); skipped otherwise."""
 import pytest
 from fastapi.testclient import TestClient
 
@@ -11,17 +10,20 @@ from chessstats.db import open_db
 from test_api import USERNAME, StubAdapter, FAST_STANDARD, FAST_BRILLIANT, _wait_job
 
 
-def _ollama_up() -> bool:
-    if not habit.llm_config.env_defaults()["embed_url"]:  # CHESSSTATS_EMBED_URL="" -> no local ollama
+def _embeddings_up() -> bool:
+    cfg = habit.llm_config.env_defaults()
+    if not cfg["embed_url"]:  # CHESSSTATS_EMBED_URL="" -> embeddings disabled
         return False
-    try:
-        with urllib.request.urlopen("http://localhost:11434/api/tags", timeout=1):
-            return True
+    try:  # round-trip probe: works for both OpenAI-compat and Ollama formats
+        habit.embed_texts(["probe"], url=cfg["embed_url"],
+                          model=cfg["embed_model"])
+        return True
     except Exception:
         return False
 
 
-needs_ollama = pytest.mark.skipif(not _ollama_up(), reason="ollama not running")
+needs_embeddings = pytest.mark.skipif(
+    not _embeddings_up(), reason="embeddings endpoint not running")
 
 
 # ------------------------------------------------------------------ descriptor
@@ -90,7 +92,7 @@ def client(tmp_path_factory):
     return c, db
 
 
-@needs_ollama
+@needs_embeddings
 def test_fit_habits_clusters(client):
     _, db = client
     conn = open_db(db)
@@ -106,7 +108,7 @@ def test_fit_habits_clusters(client):
     conn.close()
 
 
-@needs_ollama
+@needs_embeddings
 def test_habits_endpoint_shape(client):
     c, _ = client
     hs = c.get("/dashboard/habits",
@@ -127,7 +129,7 @@ def test_habits_endpoint_shape(client):
     assert c.get("/dashboard/habits", params={"account": "nobody"}).status_code == 404
 
 
-@needs_ollama
+@needs_embeddings
 def test_analysis_carries_pattern(client):
     c, db = client
     gid = c.get("/games", params={"limit": 1}).json()[0]["id"]
@@ -141,7 +143,7 @@ def test_analysis_carries_pattern(client):
     assert tag
 
 
-@needs_ollama
+@needs_embeddings
 def test_habit_fit_survives_refresh(client):
     """With fit_habits=True (production default), a second refresh re-fits
     and the job still completes (best-effort semantics)."""
@@ -158,7 +160,7 @@ def test_habit_fit_survives_refresh(client):
 
 # ------------------------------------------------------- pattern report (LLM)
 
-@needs_ollama
+@needs_embeddings
 def test_pattern_report_endpoint(client, monkeypatch):
     """GET returns None pre-generation; POST generates via chat (mocked),
     caches, and a cached call does not re-call the model."""

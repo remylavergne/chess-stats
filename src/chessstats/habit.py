@@ -265,8 +265,10 @@ def embed_model(conn: sqlite3.Connection) -> str:
 
 def embed_texts(texts: list[str], url: str | None = None,
                 model: str | None = None) -> list[list[float]]:
-    """Ollama-native /api/embed. conn-less callers (scripts, tests) resolve
-    url/model from the env layer."""
+    """Embeddings endpoint client: Ollama-native /api/embed or OpenAI-compat
+    /v1/embeddings (llama.cpp `llama serve --embedding`) — the request shape
+    is identical, only the response differs. conn-less callers (scripts,
+    tests) resolve url/model from the env layer."""
     if url is None or model is None:
         cfg = llm_config.env_defaults()
         url = cfg["embed_url"] if url is None else url
@@ -275,7 +277,11 @@ def embed_texts(texts: list[str], url: str | None = None,
         data=json.dumps({"model": model, "input": texts}).encode(),
         headers={"content-type": "application/json"})
     with urllib.request.urlopen(req, timeout=120) as resp:
-        return json.load(resp)["embeddings"]
+        payload = json.load(resp)
+    if "data" in payload:  # OpenAI-compat: {"data":[{"embedding":...,"index":n}]}
+        return [d["embedding"] for d in
+                sorted(payload["data"], key=lambda d: d.get("index", 0))]
+    return payload["embeddings"]  # Ollama-native: {"embeddings": [[...], ...]}
 
 
 def _pack(vec) -> bytes:

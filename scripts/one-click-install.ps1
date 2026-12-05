@@ -100,6 +100,7 @@ cd ..
 Write-Host ""
 Write-Host "Starting chess-stats app..."
 $env:PYTHONPATH = "src"
+$env:CHESSSTATS_EMBED_URL = ""
 $process = Start-Process -NoNewWindow -PassThru -Command ".\.venv\Scripts\python.exe -m chessstats.api --db var/chessstats.db --port 8000 --host 127.0.0.1"
 
 Write-Host ""

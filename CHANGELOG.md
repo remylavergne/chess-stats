@@ -5,6 +5,17 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-05
+- **Embeddings on llama.cpp (`llama serve`), Ollama dropped** — the
+  embeddings client now speaks OpenAI-compat `/v1/embeddings` as well as
+  Ollama-native `/api/embed` (response shape detected, both still work).
+  Defaults moved to a llama.cpp server: `http://localhost:8081/v1/embeddings`
+  + `Qwen3-Embedding-0.6B-Q8_0.gguf` (downloaded via
+  `llama download -hf Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0`; serve with
+  `llama serve -m <file>.gguf --embedding --port 8081`). The install already
+  keyed vectors by model name, so the switch re-embedded every position
+  (8,118 rows) and re-fit the habit clusters under the new model; old
+  Ollama-era vectors stay in the DB, unused. Settings embed-URL hint and
+  tests updated to probe whichever endpoint is configured.
 - **One-click install scripts** — two new scripts for non-technical users:
   `scripts/one-click-install.sh` (macOS/Linux) and `scripts/one-click-install.ps1` (Windows).
   They install uv, Python deps (numpy≥1.24, scikit-learn≥1.3, python-chess≥1.11, httpx≥0.29, fastapi≥0.115, uvicorn≥0.30), Node, Stockfish, build the SPA (`npm run build`), and run the app on single port :8000 (SPA+API same-origin) with coach disabled (embed URL empty, no LLM endpoint).
