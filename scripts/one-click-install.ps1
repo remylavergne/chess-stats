@@ -60,6 +60,7 @@ if (Get-Command winget -ErrorAction SilentlyContinue) {
     Write-Host "  - Place in PATH or set CHESSSTATS_STOCKFISH environment variable"
     Write-Host "  - Windows path: verify 'stockfish' command works"
 }
+$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")
 
 # Verify prerequisites
 Write-Host ""
