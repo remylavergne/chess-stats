@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-cd "$SCRIPT_DIR/../.."
+cd "$SCRIPT_DIR/.."   # scripts/ is inside the repo root — one level up
 set -e
 
 # one-click install for non-technical users
@@ -48,17 +48,20 @@ case "$OS" in
         echo ""
         
         # Install prerequisites if missing
-        if command -v apt >/dev/null 2>&1; then
+        if command -v apt-get >/dev/null 2>&1; then
             echo "Installing Python via apt..."
-            sudo apt update && sudo apt install python3 python3-pip || echo "Python already installed or apt error"
-            
+            sudo apt-get update && sudo apt-get install -y python3 python3-pip || echo "Python already installed or apt error"
+
             echo "Installing Node via apt..."
-            sudo apt install nodejs || echo "Node already installed or apt error"
-            
+            sudo apt-get install -y nodejs npm || echo "Node already installed or apt error"
+
             echo "Installing Stockfish via apt..."
-            sudo apt install stockfish || echo "Stockfish already installed or apt error"
+            sudo apt-get install -y stockfish || echo "Stockfish already installed or apt error"
+            # Debian installs it outside PATH (/usr/games) — make it findable
+            export PATH="/usr/games:$PATH"
+            if [ -x /usr/games/stockfish ]; then export CHESSSTATS_STOCKFISH=/usr/games/stockfish; fi
         else
-            echo "Warning: apt not found. Install prerequisites manually."
+            echo "Warning: apt-get not found. Install prerequisites manually."
             exit 1
         fi
         ;;
@@ -74,9 +77,9 @@ esac
 # Verify prerequisites
 echo ""
 echo "Verifying prerequisites..."
-python3 --version || echo "Python not installed"
-node --version || echo "Node not installed"
-stockfish --version || echo "Stockfish not installed"
+command -v python3 >/dev/null && python3 --version || echo "Python not installed"
+command -v node >/dev/null && node --version || echo "Node not installed"
+command -v stockfish >/dev/null && echo "Stockfish found: $(command -v stockfish)" || echo "Stockfish not in PATH"
 
 # Install uv for Python virtual environment
 echo ""
@@ -87,7 +90,7 @@ export PATH="$HOME/.local/bin:$PATH"
 # Create Python virtual environment and install deps
 echo ""
 echo "Creating Python virtual environment..."
-uv venv .venv || { echo "uv venv failed"; exit 1; }
+uv venv --python 3.12 .venv || { echo "uv venv failed"; exit 1; }
 
 echo "Installing Python dependencies..."
 uv pip install --python .venv -e ".[api,dev]" || { echo "uv pip install failed"; exit 1; }
@@ -110,5 +113,6 @@ echo "To enable coach later, set the LLM URL in Settings."
 # Run the app (embeddings off unless the user runs llama-server / Ollama)
 echo ""
 echo "Starting chess-stats app..."
+mkdir -p var
 CHESSSTATS_EMBED_URL="" PYTHONPATH=src .venv/bin/python -m chessstats.api --db var/chessstats.db --port 8000 --host 127.0.0.1 &
 wait $(jobs -p)

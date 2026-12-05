@@ -5,6 +5,18 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-05
+- **Share card on the game page** — a "Share card" button in the game
+  header renders a 1080×607 (@2× → 2160×1214 px) social image of the game
+  on a canvas: site wordmark, date, rated/casual, time class, both players
+  with ratings + score glyph (1/0/½), opening (ECO + name), moves, both
+  accuracies, blunder/mistake counts, the eval graph (white above the zero
+  line, black below, cp clamped ±15) with key-moment dots, CHESS-STATS
+  footer. Download as PNG (crisp) or JPG (lighter for messaging apps).
+  Labels follow the app language (FR when the app speaks French).
+  New file `web/src/components/viewer/ShareCard.tsx` (`drawCard` +
+  `ShareCardPreview`); `/games/{id}/analysis` now also returns
+  `start_utc`, `rated`, `moves_ply` (api.py:652-653) so the card needs no
+  second round-trip.
 - **Embeddings on llama.cpp (`llama serve`), Ollama dropped** — the
   embeddings client now speaks OpenAI-compat `/v1/embeddings` as well as
   Ollama-native `/api/embed` (response shape detected, both still work).

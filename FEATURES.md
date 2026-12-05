@@ -142,6 +142,13 @@ Dates refer to when it shipped (see CHANGELOG.md).
   for each side on the same game. *Use: settle the "why does lichess say 91"
   question with one glance.*
 - **Opponent profile links** — jump to chess.com/lichess profile.
+- **Share card** (2026-12-05) — a "Share card" button in the game header
+  draws a 1080×607 social image of the game (@2× → 2160×1214 px): site,
+  date, time class, both
+  players with ratings and the score, opening, moves, both accuracies,
+  blunder/mistake counts, and the full eval graph with the key-moment dots.
+  Download as PNG or JPG. The card follows the app language (FR labels
+  when the app speaks French). *Use: post the game to a group chat.*
 
 ## Dashboard — the numbers
 - **Overview stats** — games, score, accuracy (both scales), errors/game.

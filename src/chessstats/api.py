@@ -649,6 +649,8 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 "players": players, "result": g["result"],
                 "termination": g["termination"],
                 "owner_color": owner["color"] if owner else None,
+                "start_utc": g["start_utc"], "rated": g["rated"],
+                "moves_ply": g["moves_ply"],
                 "favorited": fav is not None and conn.execute(
                     "SELECT 1 FROM game_favorite WHERE game_id=? AND player_id=?",
                     (game_id, fav)).fetchone() is not None,
