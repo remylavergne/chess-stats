@@ -79,16 +79,21 @@ $env:Path += ";$env:USERPROFILE\.local\bin"
 # Create Python virtual environment and install deps
 Write-Host ""
 Write-Host "Creating Python virtual environment..."
-uv venv .venv || { Write-Host "uv venv failed"; exit 1 }
+uv venv .venv
+if ($LASTEXITCODE -ne 0) { Write-Host "uv venv failed"; exit 1 }
 
 Write-Host "Installing Python dependencies..."
-uv pip install --python .venv -e ".[api,dev]" || { Write-Host "uv pip install failed"; exit 1 }
+uv pip install --python .venv -e ".[api,dev]"
+if ($LASTEXITCODE -ne 0) { Write-Host "uv pip install failed"; exit 1 }
 
 # Build frontend SPA
 Write-Host ""
 Write-Host "Installing frontend dependencies..."
-cd web; npm install || { Write-Host "npm install failed"; exit 1 }
-npm run build || { Write-Host "npm build failed"; exit 1 }
+cd web
+npm install
+if ($LASTEXITCODE -ne 0) { Write-Host "npm install failed"; exit 1 }
+npm run build
+if ($LASTEXITCODE -ne 0) { Write-Host "npm build failed"; exit 1 }
 
 # Disable coach (no LLM endpoint)
 Write-Host ""
@@ -101,7 +106,9 @@ Write-Host ""
 Write-Host "Starting chess-stats app..."
 $env:PYTHONPATH = "src"
 $env:CHESSSTATS_EMBED_URL = ""
-$process = Start-Process -NoNewWindow -PassThru -Command ".\.venv\Scripts\python.exe -m chessstats.api --db var/chessstats.db --port 8000 --host 127.0.0.1"
+$process = Start-Process -NoNewWindow -PassThru `
+  -FilePath ".\.venv\Scripts\python.exe" `
+  -ArgumentList "-m chessstats.api --db var/chessstats.db --port 8000 --host 127.0.0.1"
 
 Write-Host ""
 Write-Host "=== Installation complete ==="

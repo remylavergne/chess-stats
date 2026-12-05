@@ -13,6 +13,7 @@ import { EvalChart } from "@/components/viewer/EvalChart";
 import { MomentCard } from "@/components/viewer/MomentCard";
 import { GameChat } from "@/components/viewer/GameChat";
 import { StatsCard } from "@/components/viewer/StatsCard";
+import { ShareCardPreview } from "@/components/viewer/ShareCard";
 import { Def, How } from "@/components/How";
 import { resultGlyph } from "@/components/viewer/bits";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
@@ -141,6 +142,7 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
   const [status, setStatus] = useState<Analysis["moment_status"]>(null);
   const [err, setErr] = useState<string | null>(null);
   const [activePly, setActivePly] = useState<number | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const poll = useRef<number | null>(null);
 
   useEffect(() => {
@@ -260,7 +262,14 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
                 title={t("opens lichess.org/paste with this game (auto-import + analysis via the chess-to-lichess extension)")}>
           {t("Analyze on Lichess ↗")}
         </Button>
+        <Button size="sm" variant="outline" aria-pressed={shareOpen}
+                title={t("draw a shareable image of this game")}
+                onClick={() => setShareOpen((v) => !v)}>
+          {t("Share card")}{shareOpen ? " ✕" : " ↧"}
+        </Button>
       </div>
+
+      {shareOpen && <ShareCardPreview a={a} />}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <PlayerCard a={a} color={a.owner_color === "black" ? "black" : "white"} />

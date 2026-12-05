@@ -33,6 +33,7 @@ export interface Analysis {
   players: Partial<Record<"white" | "black", { name: string | null; rating: number | null }>>;
   result: string | null; termination: string | null;
   owner_color: "white" | "black" | null;
+  start_utc?: number | null; rated?: number | null; moves_ply?: number | null;
   favorited: boolean;
   label_counts: Record<"white" | "black", Partial<Record<Label, number>>>;
   phases: Record<"white" | "black", Partial<Record<"opening" | "middlegame" | "endgame", PhaseGrade>>>;
