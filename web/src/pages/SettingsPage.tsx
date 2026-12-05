@@ -39,12 +39,12 @@ registerFr({
   "5–600. Slow local models need more.": "5–600. Les modèles locaux lents demandent plus.",
   "Embeddings (Patterns page)": "Plongements (page Habitudes)",
   "Embed URL": "URL des plongements",
-  "Ollama-native: http://localhost:11434/api/embed. Empty disables embeddings.":
-    "Natif Ollama : http://localhost:11434/api/embed. Vide désactive les plongements.",
+  "llama.cpp: http://localhost:8081/v1/embeddings — Ollama: http://localhost:11434/api/embed. Empty disables embeddings.":
+    "llama.cpp : http://localhost:8081/v1/embeddings — Ollama : http://localhost:11434/api/embed. Vide désactive les plongements.",
   "Embed model": "Modèle de plongement",
   "Vector cache is keyed by this name.": "Le cache de vecteurs est indexé par ce nom.",
-  "Changing the embed model re-embeds every position on the next refresh (minutes with local Ollama); old vectors are kept but unused.":
-    "Changer le modèle de plongement recalcule toutes les positions au prochain rafraîchissement (quelques minutes avec Ollama en local) ; les anciens vecteurs sont conservés mais inutilisés.",
+  "Changing the embed model re-embeds every position on the next refresh (minutes with a local server); old vectors are kept but unused.":
+    "Changer le modèle de plongement recalcule toutes les positions au prochain rafraîchissement (quelques minutes avec un serveur local) ; les anciens vecteurs sont conservés mais inutilisés.",
   "Automatic sync": "Synchronisation automatique",
   "Fetch + analyze new games automatically": "Récupérer et analyser les nouvelles parties automatiquement",
   "Interval (hours)": "Intervalle (heures)",
@@ -662,12 +662,12 @@ export function SettingsPage({ user, onAccounts }:
         <CardContent className="flex flex-col gap-4">
           <Field label={t("Embed URL")} value={s.embed_url} placeholder={defaults?.embed_url}
                  onChange={(v) => set("embed_url", v)}
-                 hint={t("Ollama-native: http://localhost:11434/api/embed. Empty disables embeddings.") + envHint("embed_url")} />
+                 hint={t("llama.cpp: http://localhost:8081/v1/embeddings — Ollama: http://localhost:11434/api/embed. Empty disables embeddings.") + envHint("embed_url")} />
           <Field label={t("Embed model")} value={s.embed_model} placeholder={defaults?.embed_model}
                  onChange={(v) => set("embed_model", v)}
                  hint={t("Vector cache is keyed by this name.")} />
           <p className="text-xs text-warning">
-            {t("Changing the embed model re-embeds every position on the next refresh (minutes with local Ollama); old vectors are kept but unused.")}
+            {t("Changing the embed model re-embeds every position on the next refresh (minutes with a local server); old vectors are kept but unused.")}
           </p>
         </CardContent>
       </Card>

@@ -17,7 +17,7 @@ adapters/            GameSource plugins: chesscom (v1), lichess, pgn-folder
 ingest/              payload archive + PGN parse + canonical upsert + dedup
 analysis/            Stockfish UCI worker pool + eval providers + LabelPolicy
 stats/               SQL views & feature queries over canonical tables
-coach/               stats JSON -> Ollama -> Markdown report
+coach/               stats JSON -> LLM endpoint -> Markdown report
 api/                 FastAPI, read-only over SQLite + job trigger endpoints
 ui/                  React + Vite + TS + Tailwind + shadcn/ui + Chessground
 ```

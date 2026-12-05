@@ -107,8 +107,8 @@ echo "Setting coach to disabled mode..."
 echo "Coach features require an LLM endpoint. By default, embeddings are off."
 echo "To enable coach later, set the LLM URL in Settings."
 
-# Run the app
+# Run the app (embeddings off unless the user runs llama-server / Ollama)
 echo ""
 echo "Starting chess-stats app..."
-PYTHONPATH=src .venv/bin/python -m chessstats.api --db var/chessstats.db --port 8000 --host 127.0.0.1 &
+CHESSSTATS_EMBED_URL="" PYTHONPATH=src .venv/bin/python -m chessstats.api --db var/chessstats.db --port 8000 --host 127.0.0.1 &
 wait $(jobs -p)

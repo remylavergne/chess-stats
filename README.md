@@ -85,11 +85,13 @@ Without any LLM the app is fully functional except the coach
 features (game debriefs, coach reports, pattern naming): engine analysis,
 dashboard, drills and pattern clustering all work. To enable the coach
 features, serve a model yourself — any OpenAI-compatible chat endpoint works;
-the defaults expect a local Ollama/llama.cpp-class server on `:8080`, and the
+the defaults expect a local llama.cpp/Ollama-class server on `:8080`, and the
 URL and model name are editable in **Settings** (remote endpoints with an API
-key also work). Patterns additionally embed each blunder via an
-Ollama-native embeddings endpoint (default `localhost:11434`,
-`qwen3-embedding:0.6b`); set the embed URL empty in Settings to turn
+key also work). Patterns additionally embed each blunder via an embeddings
+endpoint — Ollama-native `/api/embed` or OpenAI-compat `/v1/embeddings`
+(llama.cpp: `llama serve --embedding -m Qwen3-Embedding-0.6B-Q8_0.gguf
+--port 8081`; default `localhost:8081`, `Qwen3-Embedding-0.6B-Q8_0.gguf`);
+set the embed URL empty in Settings to turn
 embeddings off — nothing else breaks.
 
 ```bash
@@ -135,5 +137,6 @@ anonymized).
 
 Python 3.12+ · FastAPI · SQLite (WAL) · python-chess + Stockfish UCI pool ·
 React + Vite + TS + Tailwind + shadcn/ui + Chessground · any OpenAI-compatible
-LLM endpoint + Ollama-native embeddings endpoint (qwen3-embedding) for habit
+LLM endpoint + embeddings endpoint (OpenAI-compat `/v1/embeddings` or
+Ollama-native; qwen3-embedding GGUF via llama.cpp) for habit
 clustering — both supplied by you, both optional.

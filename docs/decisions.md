@@ -155,6 +155,10 @@ after the stats layer exists.
 *(amendment 2026-12-03 — the embedding model is a setting, not a dependency:
 the running install uses `qwen3-embedding:0.6b` (15.6k stored vectors);
 vectors are keyed by model, so switching re-embeds without breaking history.)*
+*(amendment 2026-12-05 — Ollama uninstalled; the embeddings endpoint is now
+llama.cpp (`llama serve --embedding`, OpenAI-compat /v1/embeddings, port 8081)
+with `Qwen3-Embedding-0.6B-Q8_0.gguf`; embed_texts accepts both response
+shapes, so an Ollama /api/embed endpoint still works if one comes back.)*
 
 ## D-8 (amendment 2026-11-30) — chess.com public API has no per-move evals
 

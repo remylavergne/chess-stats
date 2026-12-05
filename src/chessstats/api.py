@@ -1460,12 +1460,13 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                     threading.Thread(target=_coach_new_games,
                                      args=(path, new_analyses),
                                      daemon=True).start()
-                # habit clusters: best-effort — needs ollama for new
-                # embeddings; never fail the refresh job over it
+                # habit clusters: best-effort — needs the embeddings
+                # endpoint (llama.cpp/Ollama) for new embeddings; never
+                # fail the refresh job over it
                 if fit_habits:
                     try:
                         habit.fit_account(jconn, username)
-                    except Exception as he:  # ollama down / too few positions
+                    except Exception as he:  # embeddings down / too few positions
                         habit_note = repr(he)
                     else:
                         habit_note = None

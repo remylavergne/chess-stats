@@ -21,8 +21,8 @@ DEFAULTS: dict = {
     "temperature": 0.4,
     "max_tokens": 2600,             # default; per-call callers may pass more
     "timeout": 180,                 # seconds
-    "embed_url": "http://localhost:11434/api/embed",
-    "embed_model": "qwen3-embedding:0.6b",
+    "embed_url": "http://localhost:8081/v1/embeddings",
+    "embed_model": "Qwen3-Embedding-0.6B-Q8_0.gguf",  # llama.cpp: llama serve --embedding
     # background sync: fetch+analyze+auto-debrief on a timer (per SESSION:
     # each self player's effective settings decide whether its accounts
     # sync; the server thread polls every account, no restart needed)
