@@ -73,6 +73,7 @@ Write-Host ""
 Write-Host "Installing uv..."
 # Install uv via PowerShell script from astral.sh
 irm https://astral.sh/uv/install.ps1 | iex
+$env:Path += ";$env:USERPROFILE\.local\bin"
 
 # Create Python virtual environment and install deps
 Write-Host ""
@@ -93,6 +94,7 @@ Write-Host ""
 Write-Host "Coach features disabled by default."
 Write-Host "To enable coach later, set LLM URL in Settings."
 
+cd ..
 # Run the app
 Write-Host ""
 Write-Host "Starting chess-stats app..."
