@@ -133,7 +133,7 @@ export default function App() {
                 {accounts.map((a) => (
                   <Button key={a.username} variant="outline" className="justify-start"
                           onClick={() => { localStorage.setItem(LS_KEY, a.username); setUser(a.username); }}>
-                    <span className="flex flex-col items-start gap-1">
+                    <span className="flex flex-wrap items-center gap-2">
                       <SiteTag source="chesscom" name={a.username} games={a.chesscom_games} />
                       {a.lichess_username && a.lichess_username !== a.username && (
                         <SiteTag source="lichess" name={a.lichess_username} games={a.lichess_games} />
