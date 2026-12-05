@@ -2,11 +2,11 @@
 
 ## Standing wishes (user, 2026-12-02)
 
-- **Docker is deferred to the very end of the project.** The container work
-  (Dockerfile/compose, verified once 2026-12-01) stands as done-but-parked:
-  finish it later (compose up + embed_url → host.docker.internal). Do NOT
-  propose, ask about, or touch docker-related things before then — the user
-  runs the app through the Makefile dev flow.
+ - **Container deploy is no longer needed for the app.** User (2026-12-05):
+   for upcoming developments use only the local dev server — the API on
+   127.0.0.1:8000 + vite dev on :5173. Do NOT bring docker/compose into
+   development flow. (The container was verified once 2026-12-01 and
+   rebuilt with the layout fix; it stands as parked.)
 - Keep the companion docs current: **CHANGELOG.md** (dated history of shipped
   features/fixes, newest first) and **FEATURES.md** (catalog of every feature
   available to the user, one short "what/why" entry each). Update both whenever
