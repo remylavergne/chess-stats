@@ -9,6 +9,10 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   `scripts/one-click-install.sh` (macOS/Linux) and `scripts/one-click-install.ps1` (Windows).
   They install uv, Python deps (numpy≥1.24, scikit-learn≥1.3, python-chess≥1.11, httpx≥0.29, fastapi≥0.115, uvicorn≥0.30), Node, Stockfish, build the SPA (`npm run build`), and run the app on single port :8000 (SPA+API same-origin) with coach disabled (embed URL empty, no LLM endpoint).
   README.md updated to mention one-click installers; pyproject.toml deps now include numpy/scikit-learn (habit.py imports them directly).
+- **Fix — login picker stacked its badges** — on a linked session, the
+  chess.com and lichess badges sat on separate lines inside the account
+  card (the card stacked children vertically). The handles now sit side by
+  side on one row, with the total game count right-aligned.
 
 ## 2026-12-04
 - **Settings — per account, with both usernames** — the Settings page now
