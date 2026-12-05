@@ -107,10 +107,13 @@ scripts/one-click-install.ps1   # Windows: winget/uv/npm same path
 
 They install uv, Python deps (numpy, scikit-learn, python-chess, httpx, fastapi, uvicorn), Node, Stockfish, build the SPA (`npm run build`), and run the app on :8000 with coach disabled (embed URL empty, no LLM endpoint).
 
-Open http://localhost:5173, enter your chess.com username — the full archive
+
+Open http://localhost:8000, enter your chess.com username — the full archive
 is fetched and engine-analyzed in the background (first sync of a few hundred
-games takes a while; every later sync is incremental). Set your LLM endpoint
-in **Settings** and click *generate* anywhere you see a debrief.
+games takes a while; every later sync is incremental). For upcoming
+developments, use only the local dev server (API on :8000, vite dev on :5173).
+Set your LLM endpoint in **Settings** and click *generate* anywhere you see a
+debrief.
 
 - `make test` — the whole suite (backend fully tested against fixtures)
 - `make refresh` / `make report` — scripted refresh & report
