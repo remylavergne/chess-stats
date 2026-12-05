@@ -97,8 +97,15 @@ make setup   # venv + python deps + web deps
 make dev     # API on :8000, web on :5173
 ```
 
-Today the install targets terminal-comfortable users; a one-click package
-(hosted app or desktop build) is on the backlog — see AGENTS.md.
+
+One-click installers for non-technical users:
+
+```bash
+scripts/one-click-install.sh   # macOS/Linux: uv + deps + Node + Stockfish + SPA build → app on :8000
+scripts/one-click-install.ps1   # Windows: winget/uv/npm same path
+```
+
+They install uv, Python deps (numpy, scikit-learn, python-chess, httpx, fastapi, uvicorn), Node, Stockfish, build the SPA (`npm run build`), and run the app on :8000 with coach disabled (embed URL empty, no LLM endpoint).
 
 Open http://localhost:5173, enter your chess.com username — the full archive
 is fetched and engine-analyzed in the background (first sync of a few hundred
