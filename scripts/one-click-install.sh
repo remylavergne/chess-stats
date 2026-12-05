@@ -82,6 +82,7 @@ stockfish --version || echo "Stockfish not installed"
 echo ""
 echo "Installing uv (Python package manager)..."
 curl -L https://astral.sh/uv/install.sh | sh || { echo "uv install failed"; exit 1; }
+export PATH="$HOME/.local/bin:$PATH"
 
 # Create Python virtual environment and install deps
 echo ""
