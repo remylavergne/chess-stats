@@ -62,14 +62,15 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
         <div className="h-64 cursor-crosshair rounded bg-[var(--chart-surface)]">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={series} margin={{ top: 8, right: 8, bottom: 0, left: -14 }}>
-              <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" />
+              <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
               {bands.map((b, i) => (
                 <ReferenceArea key={`b${i}`} x1={b.x1} x2={b.x2} fill="var(--foreground)"
                                fillOpacity={b.phase === "opening" ? 0.04 : b.phase === "endgame" ? 0.07 : 0.015} />
               ))}
               <XAxis dataKey="ply" type="number" domain={[series[0]?.ply ?? 0, series[series.length - 1]?.ply ?? 0]}
                      tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} tickLine={false}
-                     interval="preserveStartEnd" minTickGap={40} />
+                     interval="preserveStartEnd" minTickGap={40}
+                     tickFormatter={(v: number) => `${Math.floor(v / 2) + 1}`} />
               <YAxis domain={[-1500, 1500]} ticks={[-600, 0, 600]} width={40}
                      tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false}
                      tickFormatter={(v: number) => v === 0 ? "0" : v > 0 ? `+${v / 100}` : `${v / 100}`} />

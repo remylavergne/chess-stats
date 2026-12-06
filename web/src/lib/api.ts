@@ -184,7 +184,8 @@ export interface DrillItem {
   due_in_min: number | null; scheduled: boolean;
 }
 export interface DrillQueue { items: DrillItem[] }
-export interface StreakDay { day: string; drills: number; hits: number }
+export interface StreakDay { day: string; drills: number; hits: number;
+  solve_avg_ms?: number | null; }
 export interface DrillStats {
   candidates: number; fresh: number; due: number;
   mastered: number; hits: number; misses: number;
@@ -192,11 +193,14 @@ export interface DrillStats {
   streak: number; longest_streak: number;
   today_drills: number; today_hits: number;
   days_active: number; history: StreakDay[];
+  solve_ms: number; solve_n: number;
+  today_solve_avg_ms: number | null;
 }
 export interface DrillAttemptResult {
   move_id: number; verdict: DrillVerdict; wc_loss: number;
   best_uci: string; best_san: string; user_uci: string; after_fen: string;
   hit: boolean; interval_min: number;
+  solve_ms: number | null;
 }
 
 export interface SyncStatus {
@@ -437,10 +441,12 @@ export const api = {
     j<DrillStats>(`/api/drills/stats?account=${encodeURIComponent(account)}`),
   drillsQueue: (account: string, limit = 20) =>
     j<DrillQueue>(`/api/drills/queue?account=${encodeURIComponent(account)}&limit=${limit}`),
-  drillsAttempt: (account: string, moveId: number, uci: string, practice = false) =>
+  drillsAttempt: (account: string, moveId: number, uci: string, practice = false,
+                  solveMs?: number) =>
     j<DrillAttemptResult>("/api/drills/attempt", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ account, move_id: moveId, uci, practice }),
+      body: JSON.stringify({ account, move_id: moveId, uci, practice,
+        ...(solveMs != null ? { solve_ms: solveMs } : {}) }),
     }),
   settings: (account?: string) =>
     j<SettingsResponse>(`/api/settings${account ? `?account=${encodeURIComponent(account)}` : ""}`),

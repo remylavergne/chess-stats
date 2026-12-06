@@ -30,6 +30,10 @@ registerFr({
   "one-ply miss": "manque à 1 ply",
   "the engine's move was a one-ply sight — you only had to see it":
     "le coup du moteur ne voyait qu'un ply — il suffisait de le voir",
+  "time on this position": "temps passé sur cette position",
+  "solved in {s}s": "résolu en {s} s",
+  " · avg {s}s": " · moy. {s} s",
+  " · solved in avg {s}s": " · résolution en moy. {s} s",
   redo: "refaire",
   "next drill": "suivant",
   skip: "passer",
@@ -138,6 +142,17 @@ function DrillCard({ user, item, onDone, onExit }: {
   // showing them makes the free redo a copy-the-arrow exercise, not recall
   const [revealed, setRevealed] = useState(false);
   const [sync, setSync] = useState(0);
+  // solve clock: from card mount to the graded drop (chess.com-style puzzle
+  // timing); only the first graded try is timed — replays are practice
+  const startedAt = useRef(Date.now());
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (result) return;                    // verdict landed: clock stops
+    const tick = () => setElapsed(Math.floor((Date.now() - startedAt.current) / 1000));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [result]);
 
   // legal moves for the current replayed position; feeds chessground's
   // movable.dests so illegal drags never even start (dots mark the options)
@@ -222,7 +237,8 @@ function DrillCard({ user, item, onDone, onExit }: {
     setFen(probe.fen());
     const practice = graded.current;
     try {
-      const r = await api.drillsAttempt(user, item.move_id, uci, practice);
+      const r = await api.drillsAttempt(user, item.move_id, uci, practice,
+        practice ? undefined : Date.now() - startedAt.current);
       game.current = new Chess(r.after_fen);
       setFen(r.after_fen);
       setResult(r);
@@ -269,6 +285,12 @@ function DrillCard({ user, item, onDone, onExit }: {
               {t("one-ply miss")}
             </span>
           )}
+          {/* solve clock: ticks while the position is open, freezes with the
+              verdict — the graded solve_ms sent to the server matches it */}
+          <span title={t("time on this position")}
+                className="px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums bg-muted text-muted-foreground">
+            ⏱ {elapsed.toLocaleString(locale)}s
+          </span>
             <span className="ml-auto flex items-center gap-2">
               {/* redo keeps its (invisible) slot before a verdict: inserting it
                   later can wrap the title row and jump the whole card.
@@ -361,6 +383,9 @@ function DrillCard({ user, item, onDone, onExit }: {
                   </Button>
                 )}
                 <span className="ml-auto text-xs text-muted-foreground">
+                  {!practiced && result.hit && result.solve_ms != null &&
+                    t("solved in {s}s", { s: Math.round(result.solve_ms / 1000).toLocaleString(locale) })}
+                  {!practiced && result.hit && result.solve_ms != null && " · "}
                   {practiced ? t("practice · schedule unchanged")
                              : nextIntervalText(t, result.interval_min)}
                 </span>
@@ -435,7 +460,10 @@ export function DrillsPage({ user }: { user: string }) {
                        title={t("{day}: {d} drill{p}, {h} hit{p2}", {
                          day: new Date(`${d.day}T00:00:00`).toLocaleDateString(locale, { month: "short", day: "numeric" }),
                          d: d.drills.toLocaleString(locale), p: d.drills === 1 ? "" : "s",
-                         h: d.hits.toLocaleString(locale), p2: d.hits === 1 ? "" : "s" })}
+                         h: d.hits.toLocaleString(locale), p2: d.hits === 1 ? "" : "s" }) +
+                       (d.solve_avg_ms != null
+                         ? t(" · avg {s}s", { s: Math.round(d.solve_avg_ms / 1000).toLocaleString(locale) })
+                         : "")}
                        className="flex-1 rounded-sm"
                        style={{
                          height: d.drills ? `${Math.min(100, 25 + d.drills * 12)}%` : "15%",
@@ -450,6 +478,8 @@ export function DrillsPage({ user }: { user: string }) {
                       h: stats!.today_hits.toLocaleString(locale),
                       p2: stats!.today_hits === 1 ? "" : "s" })
                   : stats?.streak ? t("today still open") : t("no drill streak yet")}
+                {stats?.today_solve_avg_ms != null &&
+                  t(" · solved in avg {s}s", { s: Math.round(stats.today_solve_avg_ms / 1000).toLocaleString(locale) })}
                 {t(" · last 14 d: ")}{t("{n} active", { n: (stats?.days_active ?? 0).toLocaleString(locale), p: (stats?.days_active ?? 0) === 1 ? "" : "s" })}
               </div>
             </CardContent>

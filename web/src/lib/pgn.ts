@@ -57,22 +57,48 @@ export function gamePgn(a: Analysis): string {
   return `${head.join("\n")}\n\n${wrap(sanTokens(played, a.start_fen))} ${RESULT[a.result ?? ""] ?? "*"}\n`;
 }
 
+/** Vertical mirror of a FEN (flip the rank order + swap piece colors): an
+ * equivalent position where the mover/owner side plays White. Castling and
+ * en-passant squares swap sides with it. */
+function mirrorFen(fen: string): string | null {
+  const f = fen.split(" ");
+  if (f.length < 4) return null;
+  const rows = f[0].split("/").reverse().map((row) =>
+    row.replace(/[a-z]/gi, (p) => (p === p.toLowerCase() ? p.toUpperCase() : p.toLowerCase())));
+  const side = f[1] === "w" ? "b" : "b" === f[1] ? "w" : f[1];
+  const has = (c: string) => f[2].includes(c);
+  const castle = has("q") || has("k") || has("Q") || has("K")
+    ? [has("q") ? "K" : "", has("k") ? "Q" : "", has("Q") ? "k" : "", has("K") ? "q" : ""].join("")
+    : "-";
+  const ep = f[3] === "-" ? "-" : `${f[3][0]}${9 - parseInt(f[3][1], 10)}`;
+  return [rows.join("/"), side, castle, ep, f[4] ?? "1", f[5] ?? "1"].join(" ");
+}
+
+/** same mirror applied to a UCI move line: files stay, ranks reflect (r → 9-r) */
+function mirrorUciLine(line: string): string {
+  return line.split(/\s+/).map((t) => t.replace(/[1-8]/g, (r) => String(9 - Number(r)))).join(" ");
+}
+
 /**
  * Drill PGN for one moment: position BEFORE the moment's move, continuation =
  * the engine line (FEN header + moves; imports fine through lichess /paste).
  * null when the engine line can't be replayed from the position.
- * The position is imported EXACTLY as played — lichess's puzzle mode orients
- * the board to the side to move on its own, so no color-swap is needed (and
- * the old rank-mirror turned the game into a mirrored board with swapped
- * piece colors).
+ * lichess /paste (the cc2l handoff) imports a game, and a game board always
+ * shows White at the bottom — so for a black-owned account (`mirror`) the
+ * whole puzzle is color-mirrored: the position is equivalent, the engine line
+ * maps to it exactly, and the account's pieces always land at the bottom.
+ * (The old bug was a rank-mirror WITHOUT the color swap — a mirrored board
+ * with swapped pieces; this one is a true color flip of the position.)
  */
 export function momentPuzzlePgn(beforeFen: string, bestLineUci: string | null, ply: number,
-  players?: Analysis["players"]): string | null {
+  players?: Analysis["players"], mirror = false): string | null {
   if (!bestLineUci) return null;
-  const fen = beforeFen;
+  const fen = mirror ? mirrorFen(beforeFen) : beforeFen;
+  if (!fen) return null;
+  const line = mirror ? mirrorUciLine(bestLineUci) : bestLineUci;
   const c = new Chess(fen);
   const sans: { ply: number; san: string }[] = [];
-  for (const tok of bestLineUci.split(" ").slice(0, 4)) {
+  for (const tok of line.split(" ").slice(0, 4)) {
     if (tok.length < 4) break;
     try {
       const mv = c.move({

@@ -15,13 +15,6 @@ Dates refer to when it shipped (see CHANGELOG.md).
 ## Install scripts — one-click for non-technical users (2026-12-05)
 - **macOS/Linux script** (`scripts/one-click-install.sh`) — brew/apt install Python≥3.12, Node, Stockfish; uv install via `curl -L https://astral.sh/uv/install.sh|sh`; `.venv` + deps (`uv pip install -e ".[api,dev]`); npm install + build (`cd web && npm install && npm run build`); app on :8000 (`PYTHONPATH=src .venv/bin/python -m chessstats.api --db var/chessstats.db --port 8000 --host 127.0.0.1`); coach disabled (embed URL empty, no LLM endpoint). *Use: run the app without terminal knowledge.*
 - **Windows script** (`scripts/one-click-install.ps1`) — winget install Python.Python.3.12, NodeJS.NodeJS.LTS, stockfish; uv via PowerShell script; same venv/deps/npm-build/app path as Linux/macOS. *Use: run the app on Windows.*
-- **One FR/EN switch, UI + coach** — Settings picks the interface language
-  per account; every label, table, badge and "how to read this" panel
-  follows it, as do all coach texts generated afterwards (debrief, moment
-  explanations, coach and patterns reports). Coach texts are cached per
-  language — each language keeps its own copy, nothing is lost when you
-  switch. Dates and numbers use the matching locale; the coach chat answers
-  in the language you write in. *Use: review your games entirely in French.*
 
 ## Mobile portrait (2026-12-04)
 - **Whole app on a phone** — fixed bottom tab bar (games · stats · habits ·
@@ -90,8 +83,9 @@ Dates refer to when it shipped (see CHANGELOG.md).
   all. All filters survive a page refresh. *Use: "show me my unanalyzed blitz
   losses" — tomorrow they're still set.*
 - **Site logo** (2026-12-04) — every game card and the game page header show
-  where the game came from: green pawn = chess.com, knight = lichess. *Use:
-  know a game's platform without opening it.*
+  where the game came from: green pawn = chess.com, knight = lichess. The
+  site filter chips carry the same logos (2026-12-06). *Use: know a game's
+  platform without opening it.*
 - **Sync status strip** (2026-12-02) — under the stats: when the last sync ran
   (manual or automatic), how many games it added, or a red "sync failed"
   (hover = the error). *Use: see the nightly pull happened without digging
@@ -114,6 +108,10 @@ Dates refer to when it shipped (see CHANGELOG.md).
   per class, then jump straight to where it started.*
 - **Problem badges** — "problem" letters pinned on the board squares where
   your errors happened, jumping between moments.
+- **Eval chart, share-card style** (2026-12-06) — the game-page chart matches
+  the share card: light surface, horizontal grid only, and the bottom axis
+  counts moves, not plies. The round badge icons now follow chess.com too:
+  brilliant = `!!`, best = star. *Use: one look, same chart everywhere.*
 - **AI debrief + coached moments** — per-game narrative and per-moment
   explanations from the local LLM. Clicking a moment dot on the eval chart
   scrolls to that moment's card and flashes it pale green so you see
@@ -220,6 +218,12 @@ Dates refer to when it shipped (see CHANGELOG.md).
   colour, and on the board only your own pieces can be lifted (opponent
   pieces never respond to drags). *Use: no more clicking around to find
   your side.*
+- **Solve clock** (2026-12-06) — a ⏱ ticks on the card header from the moment
+  the position opens until the verdict; the first graded try stores its time
+  (chess.com-puzzle style). The verdict line shows "resolved in Xs" on a hit,
+  the 14-day streak strip's tooltips and the "today" line carry the day's
+  average solve time. *Use: watch the same positions get faster as the pattern
+  sticks.*
 - **🔥 Streak + 14-day chart** — consecutive days with ≥1 graded drill (today
   stays open until you drill, so it never guilt-trips mid-day), "N today
   (M hits)", best streak. *Use: one visible habit to keep alive.*

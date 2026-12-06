@@ -5,6 +5,22 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-06
+- **Game-page eval chart, share-card style** — the chart now reads like the
+  share card: lighter surface, horizontal grid only, and move numbers on the
+  bottom axis instead of raw ply counts.
+- **Chess.com badge icons on move labels** — the round badges follow chess.com:
+  Brilliant is `!!` and Best is a star (they were swapped before); the list
+  chips already matched.
+- **Drill solve clock** — a ⏱ ticks on every drill card from open to verdict;
+  the first graded try sends its time, hits log it per day (average in the
+  streak strip's tooltips, "resolved in Xs" under the verdict). Speed now
+  tracks alongside the SRS schedule: same position, faster next time = progress.
+- **Fix — "Drill in Lichess" board orientation** — when you played Black, the
+  imported puzzle showed White at the bottom again (the old color-swap was
+  only a rank mirror); the position is now truly mirrored, so your pieces are
+  always at the bottom.
+- **Site logos in the games filter** — the chess.com / lichess filter buttons
+  carry the same logos as the game cards.
 - **Fix — game page no longer scrolls on its own** — opening a game whose
   coach chat already had saved messages jumped the page down to the chat as
   soon as they loaded. The chat now only auto-scrolls to the latest message

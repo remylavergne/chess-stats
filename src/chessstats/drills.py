@@ -101,12 +101,16 @@ def queue(conn, account: str, limit: int = 20,
 
 def attempt(conn, pool, account: str, move_id: int, uci: str,
             practice: bool = False,
-            policy: str = "chesscom_like_v2") -> dict:
+            policy: str = "chesscom_like_v2",
+            solve_ms: int | None = None) -> dict:
     """Grade one attempt against the cached position + one fresh engine line.
 
     Loss = wc_before (stored mover-POV) - wc_after(mover-POV of the attempted
     move), i.e. exactly the labeling metric; verdict bands come from the same
     ChessComLikeV2 policy the labels use.
+    solve_ms: wall time on the client from card open to the graded move (None
+    for practice replays); clamped, then kept on drill_state (last attempt)
+    and summed on drill_day (hits only) for the average-solve progression.
     """
     me, pol = _self_player(conn, account), _policy(conn, policy)
     r = conn.execute(
@@ -179,14 +183,24 @@ def attempt(conn, pool, account: str, move_id: int, uci: str,
 
     now = int(time.time() * 1000)
     hit = verdict in ("best", "excellent", "good")
+    # an idle/backgrounded tab must not poison the speed stats: a "solve"
+    # longer than 10 minutes is not a solve
+    if solve_ms is not None:
+        solve_ms = max(0, min(int(solve_ms), 600_000))
     if not practice:
-        # daily tally for the streak (practice replays don't count)
+        # daily tally for the streak (practice replays don't count); solved
+        # times are summed per day (hits only) so the average can progress
         conn.execute(
-            """INSERT INTO drill_day(day, drills, hits) VALUES(?,?,?)
+            """INSERT INTO drill_day(day, drills, hits, solve_ms, solve_n)
+               VALUES(?,?,?,?,?)
                ON CONFLICT(day) DO UPDATE SET drills=drills+1,
-                                              hits=hits+excluded.hits""",
+                                              hits=hits+excluded.hits,
+                                              solve_ms=solve_ms+excluded.solve_ms,
+                                              solve_n=solve_n+excluded.solve_n""",
             (time.strftime("%Y-%m-%d", time.localtime(now / 1000)), 1,
-             1 if hit else 0))
+             1 if hit else 0,
+             solve_ms if (hit and solve_ms is not None) else 0,
+             1 if (hit and solve_ms is not None) else 0))
     if practice:
         # redo after a verdict: the answer arrow is already on screen, so this
         # rep grades but must NOT move the SRS schedule of the real attempt
@@ -196,20 +210,24 @@ def attempt(conn, pool, account: str, move_id: int, uci: str,
     else:
         _ensure_row(conn, move_id)
         cur = conn.execute(
-            "SELECT lapses, successes, interval_min FROM drill_state "
+            "SELECT lapses, successes, interval_min, last_solve_ms FROM drill_state "
             "WHERE move_id=?", (move_id,)).fetchone()
         if hit:
             interval = _LADDER_UP.get(cur["interval_min"], MASTERED_MIN)
             conn.execute(
                 """UPDATE drill_state SET successes=successes+1, interval_min=?,
-                          due_utc=?, last_utc=?, last_result='hit' WHERE move_id=?""",
-                (interval, now + interval * 60000, now, move_id))
+                          due_utc=?, last_utc=?, last_result='hit',
+                          last_solve_ms=? WHERE move_id=?""",
+                (interval, now + interval * 60000, now,
+                 solve_ms if solve_ms is not None else cur["last_solve_ms"], move_id))
         else:
             interval = _MISS_INTERVAL
             conn.execute(
                 """UPDATE drill_state SET lapses=lapses+1, interval_min=?,
-                          due_utc=?, last_utc=?, last_result='miss' WHERE move_id=?""",
-                (interval, now + interval * 60000, now, move_id))
+                          due_utc=?, last_utc=?, last_result='miss',
+                          last_solve_ms=? WHERE move_id=?""",
+                (interval, now + interval * 60000, now,
+                 solve_ms if solve_ms is not None else cur["last_solve_ms"], move_id))
         conn.commit()
     return {
         "move_id": move_id, "verdict": verdict,
@@ -217,6 +235,7 @@ def attempt(conn, pool, account: str, move_id: int, uci: str,
         "best_uci": r["best_uci"], "best_san": best_san,
         "user_uci": uci, "after_fen": after_fen,
         "hit": hit, "interval_min": interval,
+        "solve_ms": solve_ms,
     }
 
 
@@ -264,7 +283,7 @@ def stats(conn, account: str, policy: str = "chesscom_like_v2") -> dict:
 def streak(conn) -> dict:
     """Consecutive local days with >=1 graded drill. Today not yet drilled does
     NOT break the run (grace); any earlier gap does."""
-    rows = conn.execute("SELECT day, drills, hits FROM drill_day "
+    rows = conn.execute("SELECT day, drills, hits, solve_ms, solve_n FROM drill_day "
                         "ORDER BY day DESC LIMIT 400").fetchall()
     tally = {r["day"]: r for r in rows}
     today = datetime.date.today()
@@ -289,10 +308,20 @@ def streak(conn) -> dict:
     history = []
     for off in range(13, -1, -1):          # last 14 days, zeros included
         r = tally.get(key(today - datetime.timedelta(off)))
-        history.append({"day": key(today - datetime.timedelta(off)),
-                        "drills": r["drills"] if r else 0,
-                        "hits": r["hits"] if r else 0})
+        day = key(today - datetime.timedelta(off))
+        entry = {"day": day,
+                 "drills": r["drills"] if r else 0,
+                 "hits": r["hits"] if r else 0}
+        # average solve time on solved (hit) drills that day, ms; None when
+        # nothing solved — the sparkline stays hidden for that day
+        if r and r["solve_n"]:
+            entry["solve_avg_ms"] = round(r["solve_ms"] / r["solve_n"])
+        history.append(entry)
     return {"streak": current, "longest_streak": max(longest, current),
             "today_drills": t["drills"] if t else 0,
             "today_hits": t["hits"] if t else 0,
-            "days_active": len(rows), "history": history}
+            "days_active": len(rows), "history": history,
+            "solve_ms": t["solve_ms"] if t else 0,
+            "solve_n": t["solve_n"] if t else 0,
+            "today_solve_avg_ms": (round(t["solve_ms"] / t["solve_n"])
+                                   if t and t["solve_n"] else None)}
