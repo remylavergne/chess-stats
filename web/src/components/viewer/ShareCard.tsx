@@ -1,8 +1,10 @@
-import { useMemo } from "react";
+import { createElement, useEffect, useMemo, useState } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Hourglass } from "@icon-park/react";
 import { LABELS, type Label } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { tcLabel } from "@/components/TimeClassBadge";
+import { FILLS, ICONS, tcLabel } from "@/components/TimeClassBadge";
 import { KIND_COLOR, evalSeries, phaseBands } from "@/components/viewer/chart";
 import { type Analysis } from "@/lib/api";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
@@ -97,8 +99,38 @@ function tangents(ys: number[]): number[] {
   return m;
 }
 
-/** the whole card: light panel, players, three stat bands, eval graph */
-export function drawCard(cv: HTMLCanvasElement, a: Analysis, t: T, locale: string): void {
+/** the two-tone time-class icon as a standalone SVG (same markup the app
+ * renders), for canvas drawing; null for pseudo time classes */
+function timeIconSvg(timeClass: string): string | null {
+  const Icon = ICONS[timeClass] ?? (timeClass === "all" ? null : Hourglass);
+  if (!Icon) return null;
+  const fill = FILLS[timeClass] ?? ["#64748b", "#cbd5e1"];
+  // icon-park's server markup wraps the svg in a <span> and omits xmlns;
+  // an <img> data URL needs a bare, namespaced <svg> root
+  const html = renderToStaticMarkup(
+    createElement(Icon, { theme: "two-tone", size: 48, fill }));
+  const svg = html.match(/<svg[\s\S]*<\/svg>/)?.[0];
+  return svg ? svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ') : null;
+}
+
+/** preload images for canvas drawing; missing/failed → null (skip) */
+function loadImages(srcs: (string | null)[]): Promise<(HTMLImageElement | null)[]> {
+  return Promise.all(srcs.map((src) => {
+    if (!src) return Promise.resolve(null);
+    return new Promise<HTMLImageElement | null>((resolve) => {   // executor form: tsconfig lib < ES2024
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }));
+}
+
+/** site logo + time-class icon, preloaded via loadImages before drawCard */
+export type CardImages = { site: HTMLImageElement | null; icon: HTMLImageElement | null };
+
+export function drawCard(cv: HTMLCanvasElement, a: Analysis, t: T, locale: string,
+                         imgs: CardImages): void {
   const S = 2;                       // 2× resolution for crisp text
   cv.width = W * S; cv.height = H * S;
   const ctx = cv.getContext("2d");
@@ -131,6 +163,10 @@ export function drawCard(cv: HTMLCanvasElement, a: Analysis, t: T, locale: strin
   for (let i = rightBits.length - 1; i >= 0; i--) {
     const bw = ctx.measureText(rightBits[i]).width;
     rx -= bw; ctx.fillStyle = C.sub; ctx.fillText(rightBits[i], rx, 58);
+    if (i === 0 && imgs.icon) {          // time-class icon just before it
+      ctx.drawImage(imgs.icon, rx - 22, 44, 18, 18);
+      rx -= 22;
+    }
     rx -= 14;
   }
 
@@ -143,16 +179,17 @@ export function drawCard(cv: HTMLCanvasElement, a: Analysis, t: T, locale: strin
     ctx.strokeStyle = "rgba(20,24,32,0.4)";
     ctx.beginPath(); ctx.arc(PAD + 9, r.y - 6, 9, 0, Math.PI * 2);
     ctx.fill(); ctx.stroke();
+    if (imgs.site) ctx.drawImage(imgs.site, PAD + 26, r.y - 17, 22, 22);
     ctx.font = `650 26px ${FONT}`;
     ctx.fillStyle = C.ink;
     const you = a.owner_color === r.color;
-    const name = clip(ctx, p?.name ?? t(r.color), you ? 470 : 520);
-    ctx.fillText(name, PAD + 30, r.y);
+    const name = clip(ctx, p?.name ?? t(r.color), you ? 444 : 494);
+    ctx.fillText(name, PAD + 56, r.y);
     if (you) {
       const nameW = ctx.measureText(name).width;
       ctx.font = `500 15px ${FONT}`;
       ctx.fillStyle = C.gold;
-      ctx.fillText(`(${t("you")})`, PAD + 40 + nameW, r.y - 1);
+      ctx.fillText(`(${t("you")})`, PAD + 66 + nameW, r.y - 1);
     }
     ctx.font = `500 19px ${FONT}`;
     ctx.fillStyle = C.sub;
@@ -342,11 +379,22 @@ const KIND_NAME_KEY = { blunder: "blunder", mistake: "mistake",
 export function ShareCardPreview({ a }: { a: Analysis }) {
   const t = useT();
   const locale = useLocale();
+  const [imgs, setImgs] = useState<CardImages | null>(null);
+  useEffect(() => {                       // site logo + time icon (both same-origin)
+    let live = true;
+    const svg = timeIconSvg(a.time_class);
+    loadImages([
+      `/${a.source}.png`,
+      svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : null,
+    ]).then(([site, icon]) => live && setImgs({ site, icon }));
+    return () => { live = false; };
+  }, [a.source, a.time_class]);
   const { png, jpg } = useMemo(() => {
+    if (!imgs) return { png: "", jpg: "" };
     const cv = document.createElement("canvas");
-    drawCard(cv, a, t, locale);
+    drawCard(cv, a, t, locale, imgs);
     return { png: cv.toDataURL("image/png"), jpg: cv.toDataURL("image/jpeg", 0.92) };
-  }, [a, t, locale]);
+  }, [a, t, locale, imgs]);
   const name = `chess-stats-game-${a.game_id}`;
   return (
     <Card>

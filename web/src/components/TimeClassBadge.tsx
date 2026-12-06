@@ -3,7 +3,7 @@ import { Calendar, Fire, Hourglass, Lightning, Stopwatch } from "@icon-park/reac
 import { Badge } from "@/components/ui/badge";
 
 /** fancy two-tone icons per time class — colour + shape read at a glance */
-const ICONS: Record<string, ComponentType<any>> = {
+export const ICONS: Record<string, ComponentType<any>> = {
   ultraBullet: Lightning,
   bullet: Fire,
   blitz: Lightning,
@@ -12,7 +12,7 @@ const ICONS: Record<string, ComponentType<any>> = {
   daily: Calendar,
 };
 
-const FILLS: Record<string, [string, string]> = {
+export const FILLS: Record<string, [string, string]> = {
   ultraBullet: ["#f97316", "#fbbf24"],
   bullet: ["#dc2626", "#f97316"],
   blitz: ["#f59e0b", "#fde68a"],

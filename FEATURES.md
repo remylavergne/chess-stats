@@ -144,7 +144,8 @@ Dates refer to when it shipped (see CHANGELOG.md).
 - **Opponent profile links** — jump to chess.com/lichess profile.
 - **Share card** (2026-12-05) — a "Share card" button in the game header
   draws a light 1080×724 social image of the game (@2× → 2160×1448 px):
-  site, date, time class, both players with ratings and the score, the
+  site (logo + name), date, time class (with the app's time-class icon),
+  both players with their site logo, ratings and the score, the
   opening (full name, wrapped), moves, both accuracy scales, the six
   move-quality counts (best → blunder) per side, the per-phase grades,
   and the full eval graph — the same smooth curve, phase bands and
