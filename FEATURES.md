@@ -197,7 +197,11 @@ Dates refer to when it shipped (see CHANGELOG.md).
   **one-ply misses first** (2026-12-02): spots where the engine's move was a
   one-ply sight you simply didn't see (57 % of the deck, amber "one-ply
   miss" badge + header counter) go to the front of the never-drilled tier —
-  highest-ROI reps. *Use: fix blindness before depth.*
+  highest-ROI reps. *Use: fix blindness before depth.* The deck also
+  **never shows one game twice in a row** and caps each game at 3 reps per
+  session (2026-12-06): adjacent blunders of one game differ only by the
+  piece you just dropped, so back-to-back they read as the same drill
+  repeated.
 - **Session UX** — skip; after a verdict: redo (free practice replay that
   doesn't touch the schedule) or next, offered as buttons at the *centre of
   the board* so you don't have to move the mouse after the drag. The same

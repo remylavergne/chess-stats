@@ -44,9 +44,12 @@ def test_queue_only_own_labeled_errors(client):
                    WHERE m.id=? AND a.username=? AND p.kind='self'""",
                 (it["move_id"], USERNAME)).fetchone()
             assert row and row["label"] == it["label"] in ("blunder", "mistake")
-            # deck order: worst first
+    # deck order: worst first, except for the same-game spread (a game's
+    # surplus reps wait behind another game's card — never adjacent)
     losses = [it["wc_loss"] for it in q["items"]]
-    assert losses == sorted(losses, reverse=True)
+    assert losses[0] == max(losses)
+    games = [it["game_id"] for it in q["items"]]
+    assert all(games[i] != games[i + 1] for i in range(len(games) - 1))
     for it in q["items"]:
         assert it["best_uci"] and it["before_fen"] and not it["scheduled"]
         # the opponent's move that produced the position travels with the
@@ -186,3 +189,17 @@ def test_stats_track_deck_and_due(client):
     assert drilled == 3
     assert all(r["due_utc"] > int(time.time() * 1000) for r in rows)
     assert s["due"] == 0 and s["fresh"] == s["candidates"] - drilled
+
+
+def test_spread_same_game_breaks_streaks_and_caps():
+    """Adjacent blunders of one game look like the same repeated drill:
+    the deck must never stack them back-to-back and caps one game's reps."""
+    from chessstats.drills import _spread_same_game
+    rows = [{"game_id": g} for g in ["a", "a", "a", "a", "a", "b", "c"]]
+    games = [r["game_id"] for r in _spread_same_game(rows)]
+    assert games == ["a", "b", "a", "c", "a"]      # priority order kept
+    assert all(games[i] != games[i + 1] for i in range(len(games) - 1))
+    assert games.count("a") == 3                    # cap_per_game=3
+    # one-game deck: only the cap applies (nothing to interleave with)
+    solo = [{"game_id": "x"} for _ in range(6)]
+    assert [r["game_id"] for r in _spread_same_game(solo)] == ["x"] * 3
