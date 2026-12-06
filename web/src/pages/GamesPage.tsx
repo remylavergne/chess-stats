@@ -341,8 +341,8 @@ const FAV_OPTS: SegOpt[] = [
 ];
 const SITE_OPTS: SegOpt[] = [
   { v: "all", label: "all" },
-  { v: "chesscom", label: "chess.com" },
-  { v: "lichess", label: "lichess" },
+  { v: "chesscom", label: "chess.com", icon: <SiteIcon site="chesscom" className="size-3.5" /> },
+  { v: "lichess", label: "lichess", icon: <SiteIcon site="lichess" className="size-3.5" /> },
 ];
 
 export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number) => void }) {

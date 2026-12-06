@@ -79,6 +79,7 @@ class DrillAttempt(BaseModel):
     move_id: int
     uci: str
     practice: bool = False
+    solve_ms: int | None = None
 
 
 class SettingsBody(BaseModel):
@@ -1064,7 +1065,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         try:
             return drills.attempt(conn, pool(), body.account, body.move_id,
                                   body.uci, practice=body.practice,
-                                  policy=policy)
+                                  policy=policy, solve_ms=body.solve_ms)
         except KeyError as e:
             raise HTTPException(404, str(e.args[0] if e.args else e))
         except ValueError as e:

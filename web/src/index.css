@@ -10,12 +10,12 @@
   color-scheme: light;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
-  --chart-surface: oklch(0.86 0 0);
-  --chart-grid: oklch(0 0 0 / 15%);
-  --chart-zero: oklch(0 0 0 / 45%);
-  --chart-white: oklch(0.98 0 0);
+  --chart-surface: oklch(0.955 0.004 265);
+  --chart-grid: oklch(0 0 0 / 9%);
+  --chart-zero: oklch(0 0 0 / 38%);
+  --chart-white: oklch(1 0 0);
   --chart-black: oklch(0.12 0 0);
-  --chart-line: oklch(0.15 0 0);
+  --chart-line: oklch(0.14 0 0);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);

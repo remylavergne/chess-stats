@@ -59,14 +59,20 @@ def test_attempt_best_move_scores_hit_and_schedules(client):
     item = c.get(f"/drills/queue?account={USERNAME}&limit=1").json()["items"][0]
     r = c.post("/drills/attempt", json={
         "account": USERNAME, "move_id": item["move_id"],
-        "uci": item["best_uci"]}).json()
+        "uci": item["best_uci"], "solve_ms": 12000}).json()
     assert r["verdict"] == "best" and r["hit"]
+    assert r["solve_ms"] == 12000
     assert r["after_fen"].split(" ")[1] != item["before_fen"].split(" ")[1]
     with open_db(db) as conn:
         row = conn.execute("SELECT * FROM drill_state WHERE move_id=?",
                            (item["move_id"],)).fetchone()
+        day = conn.execute("SELECT solve_ms, solve_n FROM drill_day WHERE day=?",
+                           (datetime.date.today().isoformat(),)).fetchone()
     assert row["successes"] == 1 and row["interval_min"] == 10
     assert row["due_utc"] > int(time.time() * 1000)
+    # the graded solve time lands on the position and the daily sums
+    assert row["last_solve_ms"] == 12000
+    assert day["solve_ms"] == 12000 and day["solve_n"] == 1
 
 
 def test_attempt_wrong_move_verdict_and_ladder(client):

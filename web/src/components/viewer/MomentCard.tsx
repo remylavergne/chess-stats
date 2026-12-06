@@ -73,7 +73,11 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
   const whoName = isYou ? t("you") : (players?.[mover]?.name ?? t(mover));
 
   function importPuzzle() {
-    const pgn = momentPuzzlePgn(move.eval.before_fen, move.best_line, move.ply, players);
+    // mirror when the account sits black: lichess /paste boards default to
+    // White at the bottom, and a color-flip keeps the position equivalent
+    // while putting the account's pieces down there (see momentPuzzlePgn)
+    const pgn = momentPuzzlePgn(move.eval.before_fen, move.best_line, move.ply, players,
+      view === "black");
     if (!pgn) return;
     // cc2l fragment handoff (chess-to-lichess extension): imports with
     // computer analysis already requested
