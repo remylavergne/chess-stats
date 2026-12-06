@@ -50,11 +50,15 @@ export function GameChat({ gameId, user, focusPly, moves, seed }: {
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const lastSeed = useRef(0);
+  // auto-scroll only after the user engages the thread this visit; loading
+  // a saved thread must not yank the freshly opened game page down to it
+  const engaged = useRef(false);
 
   useEffect(() => {
     if (seed && seed.tick !== lastSeed.current) {
       lastSeed.current = seed.tick;
       setInput(seed.text);
+      engaged.current = true;
       inputRef.current?.focus();
     }
   }, [seed]);
@@ -69,7 +73,7 @@ export function GameChat({ gameId, user, focusPly, moves, seed }: {
   }, [gameId, user]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (engaged.current) endRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [messages, pending]);
 
   const focusMove = focusPly != null
@@ -78,6 +82,7 @@ export function GameChat({ gameId, user, focusPly, moves, seed }: {
   async function send(question: string) {
     const q = question.trim();
     if (!q || pending) return;
+    engaged.current = true;
     setInput("");
     setErr(null);
     setPending(true);
