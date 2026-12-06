@@ -4,6 +4,13 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-06
+- **Fix — game page no longer scrolls on its own** — opening a game whose
+  coach chat already had saved messages jumped the page down to the chat as
+  soon as they loaded. The chat now only auto-scrolls to the latest message
+  after you have actually used it in this visit (asked, seeded a question,
+  or sent one); opening a game always starts at the top.
+
 ## 2026-12-05
 - **Share card — site logos** — the card now shows the chess.com/lichess
   logo before both player names and the app's colored time-class icon
