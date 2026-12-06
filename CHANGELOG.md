@@ -5,6 +5,9 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-05
+- **Share card — site logos** — the card now shows the chess.com/lichess
+  logo before both player names and the app's colored time-class icon
+  next to the time control (same icons as the game list).
 - **Share card — light, denser, same curve as the app** — the card was
   reworked after first use: white paper background (reads in any chat
   thread), taller (1080×724 @2×), opening now wraps to two lines instead
