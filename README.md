@@ -28,7 +28,7 @@ improving. chess-stats turns that archive into a training system.
 | | |
 |---|---|
 | **Full-archive engine analysis** | Stockfish on every move of every game, position-keyed cache so refreshes are incremental and re-analysis is cheap. Move labels follow a chess.com-like policy, calibrated against their own accuracy numbers (±4 pts). |
-| **Game viewer** | eval chart with phase bands, every blunder/mistake/brilliant explained (what you played, what was strongest, what it cost in win %), coach's take per game. |
+| **Game viewer** | eval chart with phase bands, every blunder/mistake/brilliant explained (what you played, what was strongest, what it cost in win %), coach's take per game, a coach chat about the exact position you're looking at, and a share card — a branded image of the game (logos, stats, eval curve) made for group chats. |
 | **Dashboard** | your own Elo model (posted rating vs. rating implied by your accuracy), accuracy over time, skill-profile radar, error rate under clock pressure, big errors by game phase, repertoire performance, opening-book mastery, error cascades. |
 | **Patterns** | every blunder is embedded (local embeddings, no cloud) and clustered: "you sacrifice the exchange in open-ended middlegames and it costs you 21 % win chance" — not a guess, your N most repeated mistakes. |
 | **Drills** | your own blunders come back as spaced-repetition training (10 min → 1 day → 3 days → 1 week → …), streaks, mastered tracking. Practice the exact moves you missed, forever. |
@@ -36,7 +36,8 @@ improving. chess-stats turns that archive into a training system.
 | **Multi-account** | GitHub-style switcher: every chess.com username gets its own library, favorites, drills and reports. |
 
 Every chart and table carries a collapsible **"how to read this"** — no
-mystery numbers.
+mystery numbers. The interface (and the coach) speaks **French or English** —
+pick it in Settings.
 
 <p align="center">
   <img src="docs/screenshots/game-viewer.png" alt="game viewer: eval chart and moments" width="45%">
