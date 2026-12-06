@@ -5,6 +5,11 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-06
+- **Fix — drills from one game no longer stack** — three blunders in a row
+  from the same game (adjacent plies, near-identical positions) came back to
+  back in the deck and read as the same drill repeated. The deck now caps
+  each game at 3 reps per session and never shows the same game twice in a
+  row, while keeping the priority order within every game.
 - **Game-page eval chart, share-card style** — the chart now reads like the
   share card: lighter surface, horizontal grid only, and move numbers on the
   bottom axis instead of raw ply counts.

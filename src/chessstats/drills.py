@@ -36,6 +36,40 @@ def _ensure_row(conn, move_id: int) -> None:
         "interval_min) VALUES (?,0,0,0,0)", (move_id,))
 
 
+def _spread_same_game(rows, cap_per_game: int = 3):
+    """Keep the SRS order but stop one game from stacking near-identical
+    cards: adjacent blunders in the same game differ only by the piece you
+    just dropped, so back-to-back they read as the same drill repeated.
+    A game contributes at most `cap_per_game` reps to a deck, and the deck
+    never shows the same game twice in a row — reps are dealt one at a
+    time, most-represented game first (ties break by SRS priority), which
+    pushes apart every pair unless pigeonhole forces it (one game holding
+    more reps than all the others combined). Priority order within a game
+    is untouched."""
+    kept, count = [], {}
+    for r in rows:
+        if count.get(r["game_id"], 0) < cap_per_game:
+            kept.append(r)
+            count[r["game_id"]] = count.get(r["game_id"], 0) + 1
+    rem = {}
+    for r in kept:
+        rem[r["game_id"]] = rem.get(r["game_id"], 0) + 1
+    out, rest, prev = [], list(kept), None
+    while rest:
+        bi, best = None, 0
+        for k, r in enumerate(rest):
+            g = r["game_id"]
+            if g != prev and rem[g] > best:
+                bi, best = k, rem[g]
+        if bi is None:                    # only prev's game left: unavoidable
+            bi = 0
+        r = rest.pop(bi)
+        out.append(r)
+        prev = r["game_id"]
+        rem[prev] -= 1
+    return out
+
+
 def queue(conn, account: str, limit: int = 20,
           policy: str = "chesscom_like_v2") -> dict:
     """Drill deck for the account: due + never-drilled first."""
@@ -78,7 +112,8 @@ def queue(conn, account: str, limit: int = 20,
                  CASE WHEN ds.due_utc IS NULL
                            AND COALESCE(ml.found_at_depth,999)=1 THEN 0 ELSE 1 END,
                  ds.lapses DESC, ds.due_utc ASC, ml.wc_loss DESC
-        LIMIT ?""", (me, pol, now, limit)).fetchall()
+        LIMIT ?""", (me, pol, now, max(limit * 4, 40))).fetchall()
+    rows = _spread_same_game(rows)[:limit]
     items = []
     for r in rows:
         tier2 = r["interval_min"] > 0 and r["due_utc"] > now
