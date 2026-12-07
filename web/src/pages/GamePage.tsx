@@ -17,6 +17,7 @@ import { ShareCardPreview } from "@/components/viewer/ShareCard";
 import { Def, How } from "@/components/How";
 import { resultGlyph } from "@/components/viewer/bits";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
+import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
 import { gamePgn } from "@/lib/pgn";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 
@@ -122,6 +123,11 @@ function PlayerCard({ a, color, linked }: {
           ) : (p?.name ?? t(color))}
           {a.fair_play?.side === color && (
             <span className="ml-1.5 align-middle"><FairPlayDot fp={a.fair_play} /></span>
+          )}
+          {p?.watch_status && (
+            <span className="ml-1.5 align-middle inline-block">
+              <OpponentWatchBadge status={p.watch_status} site={a.source} />
+            </span>
           )}
         </div>
         <div className="text-xs text-muted-foreground tabular-nums">

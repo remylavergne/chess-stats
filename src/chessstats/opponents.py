@@ -1,0 +1,149 @@
+"""Opponent account watch: every handle ever faced gets a live status check
+(chess.com status/404, lichess 404), stored in opponent_watch. The signal
+users care about — "did that suspicious account get closed or deleted?" —
+is detectable; "flagged as cheater" is NOT exposed by either public API, so
+the honest states are open / closed / gone (renamed or deleted) / unknown.
+
+One sweep is cheap on purpose: ~550 handles, ~1.3 kB each. The job re-checks
+handles it has never resolved (or that failed) first; already-good handles
+are refreshed oldest-first only when the sweep has room (max_new). With a
+weekly job and max_new ~550 a handle is re-verified about weekly and the
+request load is bounded by config, so neither site sees bursts.
+"""
+from __future__ import annotations
+
+import sqlite3
+import time
+
+DAY_MS = 86_400_000
+
+# polite sleep between requests, per source (chess.com public API tolerates
+# ~60/min; lichess likes ~1/s for anonymous calls)
+_SLEEP = {"chesscom": 0.8, "lichess": 1.0}
+
+
+def _clients():
+    # adapters carry their own polite User-Agent; the sweep never fetches
+    # archives, so constructing them is all it takes
+    from .sources.chesscom import ChessComAdapter
+    from .sources.lichess import LichessAdapter
+    return {"chesscom": ChessComAdapter(), "lichess": LichessAdapter()}
+
+
+def opponents(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    """Every (source, username) ever faced in an ingested game, excluding
+    your own accounts and lichess's closed AI bots (they 404 on /api/user
+    and always will — checking them would just churn 'gone' rows)."""
+    rows = conn.execute(
+        """SELECT DISTINCT g.source AS source, p.source_username AS username
+           FROM game g
+           JOIN game_player gp ON gp.game_id = g.id
+           JOIN player p ON p.id = gp.player_id
+           WHERE p.account_id IS NULL AND p.source_username IS NOT NULL
+             AND NOT (g.source = 'lichess'
+                      AND p.source_username LIKE 'lichess AI level%')
+           ORDER BY g.source, p.source_username"""
+    ).fetchall()
+    return [(r["source"], r["username"]) for r in rows]
+
+
+def check_one(adapters: dict, source: str, username: str) -> dict:
+    """One handle's live state: {"status": open|closed|gone, "status_detail",
+    "last_online"}. Raises httpx/http.client network errors — the sweep
+    counts those as 'unknown' (offline != closed)."""
+    from .sources.chesscom import UA as CC_UA
+    from .sources.lichess import UA as LC_UA
+    if source == "chesscom":
+        r = adapters["chesscom"]._client.get(
+            f"https://api.chess.com/pub/player/{username}", headers=CC_UA)
+        if r.status_code == 404:
+            return {"status": "gone", "status_detail": None, "last_online": None}
+        r.raise_for_status()
+        j = r.json()
+        return {"status": "closed" if j.get("isClosed") else "open",
+                "status_detail": j.get("status"),
+                "last_online": j.get("last_online")}
+    if source == "lichess":
+        r = adapters["lichess"]._client.get(
+            f"https://lichess.org/api/user/{username}", headers=LC_UA)
+        if r.status_code == 404:
+            # lichess answers 404 for closed and for missing alike
+            return {"status": "gone", "status_detail": None, "last_online": None}
+        r.raise_for_status()
+        j = r.json()
+        return {"status": "closed" if j.get("disabled") else "open",
+                "status_detail": "disabled" if j.get("disabled") else None,
+                "last_online": j.get("seenAt")}
+    return {"status": "unknown", "status_detail": None, "last_online": None}
+
+
+def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
+          now_ms: int | None = None, sleep_s=None,
+          adapters=None) -> dict:
+    """Check the un-checked handles first, then refresh the oldest-known.
+    Network failures mark 'unknown' (never counted as closed). Returns a
+    result dict for the job cursor + a settings strip."""
+    now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
+    adapters = adapters or _clients()
+    slp = sleep_s if sleep_s is not None else _SLEEP
+    targets = opponents(conn)
+    known = {(r["source"], r["username"]): r for r in conn.execute(
+        "SELECT source, username, status, last_checked_utc FROM opponent_watch")}
+    never = [t for t in targets if t not in known]
+    stale = sorted((t for t in targets if t in known),
+                   key=lambda t: known[t]["last_checked_utc"] or 0)
+    queue = never + stale
+    counts = {"open": 0, "closed": 0, "gone": 0, "unknown": 0}
+    changed: list[str] = []
+    checked = 0
+    for source, username in queue[:max_new]:
+        try:
+            st = check_one(adapters, source, username)
+        except Exception:
+            st = {"status": "unknown", "status_detail": None,
+                  "last_online": None}
+        counts[st["status"]] += 1
+        prev = known.get((source, username))
+        if prev and prev["status"] != st["status"]:
+            changed.append(f"{username} ({source}): {prev['status']} -> "
+                           f"{st['status']}")
+        conn.execute(
+            """INSERT INTO opponent_watch(source, username, status,
+                                          status_detail, last_online,
+                                          first_seen_utc, last_checked_utc)
+               VALUES(?,?,?,?,?,?,?)
+               ON CONFLICT(source, username) DO UPDATE SET
+                 status=excluded.status,
+                 status_detail=excluded.status_detail,
+                 last_online=excluded.last_online,
+                 last_checked_utc=excluded.last_checked_utc""",
+            (source, username, st["status"], st["status_detail"],
+             st["last_online"], now_ms, now_ms))
+        conn.commit()
+        checked += 1
+        time.sleep(slp.get(source, 0.5))
+    n_known = conn.execute("SELECT COUNT(*) n FROM opponent_watch").fetchone()["n"]
+    return {"checked": checked, "total_opponents": len(targets),
+            "known": n_known, **counts,
+            "status_changed": changed[:50],
+            "remaining": max(0, len(queue) - checked)}
+
+
+def last_sweep(conn: sqlite3.Connection) -> "int | None":
+    """Most recent finished opponent_sweep job, for the loop's clock."""
+    r = conn.execute(
+        """SELECT finished_utc FROM job WHERE kind='opponent_sweep'
+           AND status IN ('complete','failed')
+           ORDER BY id DESC LIMIT 1""").fetchone()
+    return r["finished_utc"] if r else None
+
+
+def summary(conn: sqlite3.Connection) -> dict:
+    """Counters for the Settings strip (cheap, indexed by hand)."""
+    r = conn.execute(
+        """SELECT COUNT(*) AS n, COALESCE(SUM(status='open'),0) AS open,
+                  COALESCE(SUM(status='closed'),0) AS closed,
+                  COALESCE(SUM(status='gone'),0) AS gone,
+                  COALESCE(SUM(status='unknown'),0) AS unknown
+           FROM opponent_watch""").fetchone()
+    return dict(r)

@@ -28,6 +28,12 @@ DEFAULTS: dict = {
     # sync; the server thread polls every account, no restart needed)
     "auto_sync_enabled": False,
     "auto_sync_interval_hours": 24.0,
+    # opponent account watch: every handle you faced gets a live status
+    # check (chess.com/lichess public API) on a timer + manually from
+    # Settings. Detects closed/deleted accounts; "flagged" is not public.
+    # Off by default — ~1 polite request per opponent per cycle.
+    "opponent_watch_enabled": False,
+    "opponent_watch_interval_hours": 168.0,   # 1..720 (weekly default)
     # storage: delete generated coach text (moment explanations, debrief,
     # chat thread) of games older than the window. Games + engine analysis
     # are never touched. Off by default — deleting is opt-in (see purge.py)
@@ -173,7 +179,7 @@ def validate(patch: dict) -> dict:
             if not 0.0 <= val <= 2.0:
                 raise ValueError("temperature must be between 0 and 2")
         elif key in ("auto_sync_enabled", "purge_enabled",
-                     "purge_embeddings_enabled"):
+                     "purge_embeddings_enabled", "opponent_watch_enabled"):
             if not isinstance(val, bool):
                 raise ValueError(f"{key} must be a boolean")
         elif key == "purge_older_than_days":
@@ -190,6 +196,13 @@ def validate(patch: dict) -> dict:
                 raise ValueError("auto_sync_interval_hours must be a number")
             if not 1.0 <= val <= 168.0:
                 raise ValueError("auto_sync_interval_hours must be between 1 and 168")
+        elif key == "opponent_watch_interval_hours":
+            try:
+                val = float(val)
+            except (TypeError, ValueError):
+                raise ValueError("opponent_watch_interval_hours must be a number")
+            if not 1.0 <= val <= 720.0:
+                raise ValueError("opponent_watch_interval_hours must be between 1 and 720")
         elif key in INT_KEYS:
             try:
                 val = int(val)

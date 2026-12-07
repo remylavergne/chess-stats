@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
-  api, type Account, type DbLocation, type LlmSettings, type PurgeStatus, type SettingsTestResult,
+  api, type Account, type DbLocation, type LlmSettings, type OpponentWatchStatus,
+  type PurgeStatus, type SettingsTestResult,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +15,19 @@ import { registerFr, useLang, useLocale, useT } from "@/lib/i18n";
 
 registerFr({
   "Settings — LLM": "Réglages — LLM",
+  "Opponent accounts — status watch": "Comptes adverses — veille de statut",
+  "Check opponent accounts automatically": "Vérifier automatiquement les comptes adverses",
+  "One request per opponent handle on each site — the same polite delays as a game sync — then the accounts of your games get a badge (closed / gone) and the games list gets an opp filter. Save first to activate. Off by default.":
+    "Une requête par pseudo adverse sur chaque site — mêmes délais polis qu’une synchro de parties — puis les comptes de vos parties reçoivent un badge (fermé / disparu) et la liste des parties gagne un filtre intégrité. Enregistrez d’abord pour activer. Désactivé par défaut.",
+  "1–720. 168 = once a week. Timer restarts on every check, manual run included.":
+    "1–720. 168 = une fois par semaine. Le minuteur repart à chaque vérification, y compris le déclenchement manuel.",
+  "Check accounts now": "Vérifier les comptes maintenant",
+  "checking every opponent account… a few minutes": "vérification de chaque compte adverse… quelques minutes",
+  "sweep failed: {error}": "vérification échouée : {error}",
+  "last check {when}": "dernière vérification {when}",
+  "{n} opponent account(s) on record": "{n} compte(s) adverse(s) enregistré(s)",
+  "Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted or renamed — the handle 404s), and last-seen timestamps. “unknown” = a network failure, never counted as closed.":
+    "Aucun site ne publie d’état « signalé comme tricheur » — ce qui est détectable : fermé (banni ou fermé à la main, chess.com l’indique), disparu (supprimé ou renommé — le pseudo renvoie un 404), et les dates de dernière connexion. « inconnu » = un échec réseau, jamais compté comme fermé.",
   "Which model writes the coach debriefs, moment explanations and reports, and which model embeds positions for the Patterns page. Saved in the database and used on the next call — no restart. Resolution per field: saved value > environment variable (CHESSSTATS_LLM_URL / _LLM_MODEL / _EMBED_URL) > built-in default.":
     "Quel modèle écrit les bilans du coach, les explications de moment et les rapports, et quel modèle encode les positions pour la page Habitudes. Enregistré en base et utilisé au prochain appel — sans redémarrage. Résolution par champ : valeur enregistrée > variable d’environnement (CHESSSTATS_LLM_URL / _LLM_MODEL / _EMBED_URL) > valeur par défaut.",
   "Chat model": "Modèle de chat",
@@ -372,6 +386,100 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
   );
 }
 
+/** Opponent account watch: one status check per opponent handle (chess.com
+ * isClosed/404, lichess 404), stored locally; badge + filter on the games
+ * list. The sweep runs on its own timer or right here. */
+function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
+  enabled: boolean; interval: number;
+  onEnabled: (v: boolean) => void; onInterval: (v: number) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const [st, setSt] = useState<OpponentWatchStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.opponentsWatch().then(setSt)
+      .catch((e) => setErr(String(e instanceof Error ? e.message : e)));
+  }, []);
+
+  async function runNow() {
+    setBusy(true); setErr(null); setMsg(t("checking every opponent account… a few minutes"));
+    try {
+      const { job_id } = await api.opponentsWatchRun();
+      const timer = setInterval(async () => {
+        try {
+          const j = await api.job(job_id);
+          if (j.status === "complete" || j.status === "failed") {
+            clearInterval(timer);
+            setBusy(false);
+            setSt(await api.opponentsWatch());
+            setMsg(j.status === "failed"
+              ? t("sweep failed: {error}", { error: j.error ?? "unknown error" })
+              : null);
+          }
+        } catch {
+          /* a lost poll just retries */
+        }
+      }, 3000);
+    } catch (e) {
+      setBusy(false); setMsg(null);
+      setErr(String(e instanceof Error ? e.message : e));
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">{t("Opponent accounts — status watch")}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1 size-5" checked={enabled}
+                 onChange={(e) => onEnabled(e.target.checked)} />
+          <span className="text-sm">
+            <span className="font-medium">{t("Check opponent accounts automatically")}</span>
+            <span className="block text-xs text-muted-foreground">
+              {t("One request per opponent handle on each site — the same polite delays as a game sync — then the accounts of your games get a badge (closed / gone) and the games list gets an opp filter. Save first to activate. Off by default.")}
+            </span>
+          </span>
+        </label>
+        <Field label={t("Interval (hours)")} type="number" value={String(interval)}
+               placeholder="168"
+               onChange={(v) => onInterval(Number(v))}
+               hint={t("1–720. 168 = once a week. Timer restarts on every check, manual run included.")} />
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button variant="outline" size="sm" onClick={runNow} disabled={busy}>
+            {busy ? t("checking…") : t("Check accounts now")}
+          </Button>
+          {st?.last_sweep_utc && (
+            <span className="text-xs text-muted-foreground">
+              {t("last check {when}", { when: new Date(st.last_sweep_utc).toLocaleString(locale) })}
+            </span>
+          )}
+        </div>
+        {st && st.n > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {t("{n} opponent account(s) on record", { n: st.n.toLocaleString(locale) })}
+            {": "}
+            <span style={{ color: "var(--success)" }}>{t("open")} {st.open.toLocaleString(locale)}</span>{" · "}
+            <span style={{ color: "var(--error)" }}>{t("closed")} {st.closed.toLocaleString(locale)}</span>{" · "}
+            <span style={{ color: "var(--warning)" }}>{t("gone")} {st.gone.toLocaleString(locale)}</span>{" · "}
+            {t("unknown")} {st.unknown.toLocaleString(locale)}
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">
+          {t("Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted or renamed — the handle 404s), and last-seen timestamps. “unknown” = a network failure, never counted as closed.")}
+        </p>
+        {msg && !err && <p className="text-sm text-success">{msg}</p>}
+        {err && <p className="text-sm text-destructive">{err}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 /** The signed-in session: both handles (chess.com / lichess) it logs in
  * under, and the only place to link or unlink one. Games belong to the
  * session, not the handle — unlinking keeps everything already imported. */
@@ -697,6 +805,11 @@ export function SettingsPage({ user, onAccounts }:
                    onDays={(v) => set("purge_older_than_days", v)}
                    onEnabled={(v) => set("purge_enabled", v)}
                    onEmbeddings={(v) => set("purge_embeddings_enabled", v)} />
+
+      <OpponentsCard enabled={s.opponent_watch_enabled}
+                     interval={s.opponent_watch_interval_hours}
+                     onEnabled={(v) => set("opponent_watch_enabled", v)}
+                     onInterval={(v) => set("opponent_watch_interval_hours", v)} />
 
       <DbCard />
 
