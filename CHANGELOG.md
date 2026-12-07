@@ -10,14 +10,21 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   and mistakes no longer sit there as thin one-line rows (they stay as
   free dots on the eval chart, and the coach chat can still be asked about
   them). Header count follows the displayed list.
-- **Drill in Lichess: opens on the analysis board, your side at the bottom**
-  — the moment card's button now opens the exact position (before your
-  blunder) straight on lichess' analysis board, via a position URL. lichess
-  puts the side to move at the bottom automatically, so the drill always
-  opens from your perspective. The old flow imported the position as a game
-  (/paste), and lichess always draws imports White-at-bottom: when you
+- **Drill in Lichess: opens on the analysis board, side to move at the bottom**
+  — the moment card's button now opens the exact position (before the
+  mistake) straight on lichess' analysis board, via a position URL. lichess
+  puts the side to move at the bottom — your side on your own moments, the
+  opponent's on their brilliants. The old flow imported the position as a
+  game (/paste), and lichess always draws imports White-at-bottom: when you
   played Black it looked like a left-right mirror — the earlier "press
   space to flip" patch is gone, no pressing needed anymore.
+- **Moment cards show the engine's full reply (up to 4 moves)** — the green
+  "engine:" line next to the mini-board now spells out the whole best
+  continuation in readable chess notation (`Qxf6 Qd2 Nc6 h4`), not just the
+  first move. The lichess drill opens a bare position (imports would carry
+  the line but always sit White-at-bottom — the old mirror), so the sequence
+  lives on the card: see the 3–4 move line, then replay the position on
+  lichess. Locked decision + tests: web/tests/engine.test.ts.
 - **PGN export on the game page** — two buttons next to Share card:
   "PGN ↓" saves the game as `chessstats-game-<id>.pgn`, "copy PGN" puts it
   on the clipboard (flashes "copied!"). The PGN now carries the proper
