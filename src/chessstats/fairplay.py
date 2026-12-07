@@ -15,10 +15,10 @@ Signals (gates are percentiles of the reference class, computed per report):
 - flat_clock       : clock CV (stdev/mean) at the LOW extreme -> robotic,
   position-independent time use
 - fast_perfect_burst: longest run of consecutive <2.5s engine-perfect midgame
-  moves that each DEFEND a live position (win chance >= DECISIVE_DIFF): in a
-  dead ending any king shuffle is "perfect", those runs are noise. 2+ in a
-  row +1 (mild), 3+ +2 (strong) — prep looks like this too, so a burst is
-  never decisive alone.
+  moves in CONTESTED positions (win chance 0.1-0.9 before the move): in a
+  dead ending — lost or won — any quiet move is "perfect", those runs are
+  noise. 2+ in a row +1 (mild), 3+ +2 (strong) — prep looks like this too,
+  so a burst is never decisive alone.
 - perfect_rate gates are pool percentiles too (p95 +1, p99 +2); the old
   100%-and-accuracy>=99 gate was unreachable in real pools (dead signal).
 """
@@ -36,8 +36,8 @@ CAVEATS = [
     "suspicion signal, not an accusation — no input telemetry, one game is one sample",
     "engine config depth-10/multipv-3: 'perfect' = matches the top line, not 'inhuman'",
     "preparation and sandbagged ratings can look identical to assistance",
-    "burst signal counts only moves that defend a live position (win chance "
-    ">= 0.1): in dead endings every move is 'perfect'",
+    "burst signal counts only moves in contested positions (win chance "
+    "0.1-0.9 before the move): in dead endings every move is 'perfect'",
 ]
 
 
@@ -56,11 +56,14 @@ def _slot_stats(moves: list[sqlite3.Row]) -> dict | None:
           if len(clocks) >= MIN_MOVES and statistics.mean(clocks) else None)
     run = cur = 0
     for m in moves:
-        # a fast perfect move only means something if it defends a live
-        # position: in dead material (win chance ~0 both ways) every quiet
-        # move is "engine-perfect", and those runs are noise (game 617)
+        # a fast perfect move only means something when the position BEFORE
+        # it was contested: in dead material every quiet move is
+        # "engine-perfect" — both the lost shuffle (game 617) and the won
+        # conversion finish are noise; the 0.1..0.9 window keeps hard moves
+        # (a brillant from wc 0.02->0.90 starts at 0.02 and stays out: the
+        # burst signal is about defending live positions, not winning them)
         live = (m["wc_before"] is not None
-                and max(m["wc_before"], m["wc_after"]) >= DECISIVE_DIFF)
+                and DECISIVE_DIFF <= m["wc_before"] <= 1 - DECISIVE_DIFF)
         fast_perfect = (m["piece_count"] < 28 and not m["is_only_move"]
                         and m["wc_loss"] is not None
                         and m["wc_loss"] <= 0.02
