@@ -120,8 +120,8 @@ registerFr({
   "chess.com's 0–100 scale, recomputed here: each move is charged by how much win chance it gave up, the charge is capped so one blunder can't zero a game, and the average decides the number. Calibrated against the site's own published accuracies (typical gap ≈ 4 points). It compares against your own play, not against a grandmaster.":
     "l’échelle 0–100 de chess.com, recalculée ici : chaque coup est pénalisé selon la part de chances de victoire qu’il a abandonnée, la pénalité est plafonnée pour qu’une seule gaffe ne ramène pas la partie à zéro, et la moyenne donne le chiffre. Calibrée sur les précisions publiées par le site (écart typique ≈ 4 points). Elle vous compare à vous-même, pas à un grand maître.",
   "the filter row": "la rangée de filtres",
-  "closed / renamed / gone narrow by the opponent account watch (Settings): the handle is closed, now belongs to another account, or no longer exists on its site.":
-    "fermé / renommé / disparu filtrent selon la veille des comptes adverses (Réglages) : le pseudo est fermé, désigne un autre compte, ou n’existe plus sur son site.",
+  "closed / gone narrow by the opponent account watch (Settings): the handle is closed or no longer exists on its site.":
+    "fermé / disparu filtrent selon la veille des comptes adverses (Réglages) : le pseudo est fermé ou n’existe plus sur son site.",
   "speed = time class; result / opp / engine / coach / seen / fav all narrow the same loaded list.":
     "cadence = classe de temps ; résultat / intégrité / moteur / coach / vues / favoris restreignent tous la même liste chargée.",
   "is our own fair-play suspicion score (clean → watch → suspicious → highly suspicious), computed here from engine outliers — midgame accuracy vs the rating pool, share of engine-perfect moves, robotic clock patterns. It's a suspicion signal, never an accusation.":
@@ -306,7 +306,6 @@ const FLAG_CHIPS: { v: Chip; label: string }[] = [
   { v: "flagged", label: "flagged" },
   { v: "clear", label: "clean" },
   { v: "closed", label: "closed" },
-  { v: "renamed", label: "renamed" },
   { v: "gone", label: "gone" },
 ];
 const ANALYSIS_CHIPS: { v: Chip; label: string }[] = [
@@ -338,7 +337,7 @@ const RESULT_OPTS: SegOpt[] = [
 ];
 const FLAG_OPTS: SegOpt[] = FLAG_CHIPS.map((c) => ({
   ...c, icon: c.v === "flagged" ? dot("var(--warning)") : c.v === "clear" ? dot("var(--success)")
-    : c.v === "closed" ? dot("var(--error)") : c.v === "renamed" ? dot("var(--warning)") : c.v === "gone" ? dot("var(--warning)") : undefined,
+    : c.v === "closed" ? dot("var(--error)") : c.v === "gone" ? dot("var(--warning)") : undefined,
 }));
 const ENGINE_OPTS: SegOpt[] = ANALYSIS_CHIPS;
 const COACH_OPTS: SegOpt[] = DEBRIEF_CHIPS;
@@ -392,7 +391,6 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
     if (flag === "flagged" && !(g.fair_play_level && FLAGGED[g.fair_play_level])) return false;
     if (flag === "clear" && g.fair_play_level !== "clear") return false;
     if (flag === "closed" && g.opponent_watch_status !== "closed") return false;
-    if (flag === "renamed" && g.opponent_watch_status !== "renamed") return false;
     if (flag === "gone" && g.opponent_watch_status !== "gone") return false;
     if (analysis === "analyzed" && !g.analyzed) return false;
     if (analysis === "pending" && g.analyzed) return false;
@@ -452,7 +450,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
       <How storeKey="chessstats.how.games">
         <Def term={t("every card is one game you own")}>{t("fetched from chess.com and lichess, then run through your local Stockfish — the labels and numbers on the card come from that analysis, not from the sites.")}</Def>
         <Def term={t("accuracy on the card")}>{t("chess.com's 0–100 scale, recomputed here: each move is charged by how much win chance it gave up, the charge is capped so one blunder can't zero a game, and the average decides the number. Calibrated against the site's own published accuracies (typical gap ≈ 4 points). It compares against your own play, not against a grandmaster.")}</Def>
-        <Def term={t("the filter row")}>{t("speed = time class; result / opp / engine / coach / seen / fav all narrow the same loaded list.")} <b>{t("opp")}</b> {t("is our own fair-play suspicion score (clean → watch → suspicious → highly suspicious), computed here from engine outliers — midgame accuracy vs the rating pool, share of engine-perfect moves, robotic clock patterns. It's a suspicion signal, never an accusation.")} {t("closed / renamed / gone narrow by the opponent account watch (Settings): the handle is closed, now belongs to another account, or no longer exists on its site.")}
+        <Def term={t("the filter row")}>{t("speed = time class; result / opp / engine / coach / seen / fav all narrow the same loaded list.")} <b>{t("opp")}</b> {t("is our own fair-play suspicion score (clean → watch → suspicious → highly suspicious), computed here from engine outliers — midgame accuracy vs the rating pool, share of engine-perfect moves, robotic clock patterns. It's a suspicion signal, never an accusation.")} {t("closed / gone narrow by the opponent account watch (Settings): the handle is closed or no longer exists on its site.")}
           <b>{t("seen")}</b> {t("tracks whether you have ever opened the game here.")}
           <b>{t("fav")}</b> {t("shows only games you starred (★ on the card or on the game page).")}</Def>
         <Def term={t("every filter survives a reload")}>{t("they live in localStorage; the data itself lives in the SQLite DB — restart the app and nothing is lost.")}</Def>

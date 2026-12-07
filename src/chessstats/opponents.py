@@ -1,8 +1,14 @@
 """Opponent account watch: every handle ever faced gets a live status check
-(chess.com status/404, lichess 404), stored in opponent_watch. The signal
-users care about — "did that suspicious account get closed or deleted?" —
-is detectable; "flagged as cheater" is NOT exposed by either public API, so
-the honest states are open / closed / gone (renamed or deleted) / unknown.
+(chess.com status/404, lichess by account id), stored in opponent_watch.
+The signal users care about — "did that suspicious account get closed or
+deleted?" — is detectable; "flagged as cheater" is NOT exposed by either
+public API, so the honest states are open / closed / gone / unknown. A
+rename never breaks tracking: each row anchors on the site account id
+(site_id, captured at the first good sighting) — lichess checks query the
+id directly (rename-proof, and the row learns the new handle in
+current_username); a chess.com handle that 200s with a different id is a
+recycled/renamed-away shell, so the tracked account is marked unknown
+rather than judged by the stranger living at the old name now.
 
 One sweep is cheap on purpose: ~550 handles, ~1.3 kB each. The job re-checks
 handles it has never resolved (or that failed) first; already-good handles
@@ -49,14 +55,17 @@ def opponents(conn: sqlite3.Connection) -> list[tuple[str, str]]:
 
 def check_one(adapters: dict, source: str, username: str,
               site_id: str | None = None) -> dict:
-    """One handle's live state: {"status": open|closed|renamed|gone,
-    "status_detail", "last_online", "site_id"}. site_id (the account id
-    recorded at the first good sighting) turns "the handle answers" into
-    "it answers as the SAME account": a renamed or recycled handle either
-    404s (gone), or resolves to a different account (renamed) — for
-    lichess the response even carries the new username in status_detail.
-    Raises httpx/http.client network errors — the sweep counts those as
-    'unknown' (offline != closed)."""
+    """One handle's live state: {"status": open|closed|gone|unresolved,
+    "status_detail", "last_online", "site_id", "current_username"}.
+    site_id (the account id recorded at the first good sighting) turns
+    "the handle answers" into "it answers as the SAME account": a handle
+    that resolves to a different account id is 'unresolved' — the tracked
+    player renamed away (chess.com leaves a shell under the old name) or
+    the name was recycled, and the stranger living there says nothing about
+    the tracked account (the sweep keeps its last known status). lichess
+    ids survive renames, so the same id answers there even after a rename
+    and current_username carries the new handle. Raises httpx/http.client
+    network errors — the sweep counts those as 'unknown' (offline != closed)."""
     from .sources.chesscom import UA as CC_UA
     from .sources.lichess import UA as LC_UA
     if source == "chesscom":
@@ -64,44 +73,46 @@ def check_one(adapters: dict, source: str, username: str,
             f"https://api.chess.com/pub/player/{username}", headers=CC_UA)
         if r.status_code == 404:
             return {"status": "gone", "status_detail": None,
-                    "last_online": None, "site_id": None}
+                    "last_online": None, "site_id": None,
+                    "current_username": None}
         r.raise_for_status()
         j = r.json()
         pid = str(j["player_id"]) if j.get("player_id") else None
-        # the handle resolves, but to a DIFFERENT account than the one the
-        # archived games were played against: the old name was recycled
         if site_id and pid and pid != site_id:
-            return {"status": "renamed", "status_detail": None,
-                    "last_online": j.get("last_online"), "site_id": pid}
+            return {"status": "unresolved", "status_detail": None,
+                    "last_online": j.get("last_online"), "site_id": None,
+                    "current_username": None}
         return {"status": "closed" if j.get("isClosed") else "open",
                 "status_detail": j.get("status"),
-                "last_online": j.get("last_online"), "site_id": pid}
+                "last_online": j.get("last_online"), "site_id": pid,
+                "current_username": j.get("username")}
     if source == "lichess":
         r = adapters["lichess"]._client.get(
             f"https://lichess.org/api/user/{username}", headers=LC_UA)
         if r.status_code == 404:
             # lichess answers 404 for closed and for missing alike
             return {"status": "gone", "status_detail": None,
-                    "last_online": None, "site_id": None}
+                    "last_online": None, "site_id": None,
+                    "current_username": None}
         r.raise_for_status()
         j = r.json()
         rid = j.get("id")
         if site_id and rid and rid != site_id:
-            # handle recycled by another account after the original closed
-            return {"status": "renamed", "status_detail": None,
-                    "last_online": j.get("seenAt"), "site_id": rid}
+            # only reachable when the handle was queried by name after it
+            # was recycled: the stranger's state says nothing about the
+            # tracked account
+            return {"status": "unresolved", "status_detail": None,
+                    "last_online": j.get("seenAt"), "site_id": None,
+                    "current_username": None}
         # lichess keeps the account id across renames (lookups go by id),
-        # so the SAME id under a changed username is a plain rename —
-        # and we learn the new handle for free
-        if rid == (site_id or username.lower()) and \
-                (j.get("username") or "").lower() != username.lower():
-            return {"status": "renamed", "status_detail": j.get("username"),
-                    "last_online": j.get("seenAt"), "site_id": rid}
+        # so the same id under a changed username is a plain rename: the
+        # status stands and current_username records the new handle
         return {"status": "closed" if j.get("disabled") else "open",
                 "status_detail": "disabled" if j.get("disabled") else None,
-                "last_online": j.get("seenAt"), "site_id": rid}
+                "last_online": j.get("seenAt"), "site_id": rid,
+                "current_username": j.get("username")}
     return {"status": "unknown", "status_detail": None,
-            "last_online": None, "site_id": None}
+            "last_online": None, "site_id": None, "current_username": None}
 
 
 def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
@@ -115,13 +126,13 @@ def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
     slp = sleep_s if sleep_s is not None else _SLEEP
     targets = opponents(conn)
     known = {(r["source"], r["username"]): r for r in conn.execute(
-        "SELECT source, username, status, last_checked_utc,"
-        " last_status_utc, site_id FROM opponent_watch")}
+        "SELECT source, username, status, status_detail, last_online,"
+        " last_checked_utc, last_status_utc, site_id FROM opponent_watch")}
     never = [t for t in targets if t not in known]
     stale = sorted((t for t in targets if t in known),
                    key=lambda t: known[t]["last_checked_utc"] or 0)
     queue = never + stale
-    counts = {"open": 0, "closed": 0, "renamed": 0, "gone": 0, "unknown": 0}
+    counts = {"open": 0, "closed": 0, "gone": 0, "unresolved": 0, "unknown": 0}
     changed: list[str] = []
     checked = 0
     for source, username in queue[:max_new]:
@@ -137,6 +148,15 @@ def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
             st = {"status": "unknown", "status_detail": None,
                   "last_online": None, "site_id": None}
         counts[st["status"]] += 1
+        if st["status"] == "unresolved":
+            # the handle now answers for a DIFFERENT account: the tracked
+            # one renamed away or the name was recycled. The stranger's
+            # state says nothing about it — keep the last known status
+            # (chess.com publishes no id lookup to follow the rename).
+            st = {"status": prev["status"], "status_detail": prev["status_detail"],
+                  "last_online": prev["last_online"]} if prev else \
+                 {"status": "unknown", "status_detail": None,
+                  "last_online": None}
         if prev and prev["status"] != st["status"]:
             changed.append(f"{username} ({source}): {prev['status']} -> "
                            f"{st['status']}")
@@ -144,7 +164,7 @@ def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
         # "accounts that went bad since you last looked" on it. First
         # sighting already bad counts as a change (unknown arrival date).
         flipped = (prev is None
-                   and st["status"] in ("closed", "gone", "renamed")) or \
+                   and st["status"] in ("closed", "gone")) or \
                   (prev is not None and prev["status"] != st["status"])
         new_status_utc = now_ms if flipped else (
             prev["last_status_utc"] if prev else None)
@@ -193,7 +213,6 @@ def summary(conn: sqlite3.Connection) -> dict:
     r = conn.execute(
         """SELECT COUNT(*) AS n, COALESCE(SUM(status='open'),0) AS open,
                   COALESCE(SUM(status='closed'),0) AS closed,
-                  COALESCE(SUM(status='renamed'),0) AS renamed,
                   COALESCE(SUM(status='gone'),0) AS gone,
                   COALESCE(SUM(status='unknown'),0) AS unknown
            FROM opponent_watch""").fetchone()
@@ -201,21 +220,23 @@ def summary(conn: sqlite3.Connection) -> dict:
 
 
 def closed_report(conn: sqlite3.Connection) -> dict:
-    """Every closed/gone/renamed opponent handle with the games you played
-    against it (source links included) and your score. Sorted by most
-    recent status change: the 'went bad since you last looked' view."""
+    """Every closed/gone opponent handle you actually played against, with
+    those games (source links included) and your score. Sorted by most
+    recent status change: the 'went bad since you last looked' view.
+    Handles with zero games against you are left out — the report is about
+    accounts you met."""
     handles = conn.execute(
         """SELECT source, username, status, status_detail, site_id,
                   last_status_utc, last_checked_utc
            FROM opponent_watch
-           WHERE status IN ('closed','renamed','gone')
+           WHERE status IN ('closed','gone')
            ORDER BY COALESCE(last_status_utc, last_checked_utc) DESC,
                     username""").fetchall()
     out = []
     for h in handles:
         rows = conn.execute(
-            """SELECT g.id, g.source_game_id, g.start_utc, g.time_class,
-                      g.rated, g.result, gp.color,
+            """SELECT g.id, g.source, g.source_game_id, g.start_utc,
+                      g.time_class, g.rated, g.result, gp.color,
                       json_extract(g.source_extra, '$.url') AS url
                FROM game g
                JOIN game_player gp ON gp.game_id = g.id
@@ -224,6 +245,8 @@ def closed_report(conn: sqlite3.Connection) -> dict:
                  AND p.account_id IS NULL
                ORDER BY g.start_utc""",
             (h["source"], h["username"])).fetchall()
+        if not rows:
+            continue  # no games against you on record: not a met account
         games = []
         score = {"win": 0, "loss": 0, "draw": 0}
         for g in rows:

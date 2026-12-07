@@ -95,21 +95,21 @@ Dates refer to when it shipped (see CHANGELOG.md).
 - **Opponent account watch** (2026-12-07) — the accounts of everyone you
   have played are checked on their site (polite: one request per handle)
   and recorded: open, closed (banned or hand-closed — chess.com labels
-  it), renamed (the handle now points to a different account — the
-  watch anchors on the site's account id, not the name, so renames and
-  recycled handles are caught; on lichess the report shows the new
-  handle), gone (deleted — the handle 404s), unknown (a network
-  failure, never counted as closed). Off by default: Settings turns the
+  it), gone (deleted — the handle 404s), unknown (a network failure,
+  never counted as closed). Tracking anchors on the site's account id,
+  not the handle, so a rename never judges or flips the wrong account:
+  on lichess the lookup itself goes by id (rename-proof); on chess.com a
+  handle that now resolves to a different account leaves the original's
+  last known status standing. Off by default: Settings turns the
   periodic sweep on (interval 1–720 h, weekly by default) and can run it
-  on demand; the games page badges closed/renamed/gone opponents,
-  filters by them, and the game page header carries the badge. The
-  **Opponents tab** (2026-12-07)
-  reports every closed/renamed/gone account: when it turned bad, your
-  score against it, every game you played — opening the game in-app and
-  a ↗ link to the original on chess.com/lichess. Neither site publishes
-  a "flagged as cheater" state — this is the detectable part. *Use: see
-  whether a suspicious opponent's account later closed, and find the
-  games against them.*
+  on demand; the games page badges closed/gone opponents and filters by
+  them, and the game page header carries the badge. The **Opponents tab**
+  (2026-12-07) reports every closed or gone account you actually played:
+  when it turned bad, your score against it, every game you played —
+  opening the game in-app and a ↗ link to the original on
+  chess.com/lichess. Neither site publishes a "flagged as cheater" state
+  — this is the detectable part. *Use: see whether a suspicious
+  opponent's account later closed, and find the games against them.*
 - **Site logo** (2026-12-04) — every game card and the game page header show
   where the game came from: green pawn = chess.com, knight = lichess. The
   site filter chips carry the same logos (2026-12-06). *Use: know a game's

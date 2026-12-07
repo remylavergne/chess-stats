@@ -1377,7 +1377,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     def opponents_status(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
         """Opponent account watch: counters + last sweep for the Settings
         strip. 'flagged' is never detectable on the public APIs; open /
-        closed / gone (deleted or renamed) / unknown are."""
+        closed / gone / unknown are."""
         cfg = llm_config.resolve(conn)
         r = conn.execute(
             """SELECT id, status, cursor FROM job WHERE kind='opponent_sweep'

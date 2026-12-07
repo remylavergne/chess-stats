@@ -18,19 +18,19 @@ registerFr({
   "Settings — LLM": "Réglages — LLM",
   "Opponent accounts — status watch": "Comptes adverses — veille de statut",
   "Check opponent accounts automatically": "Vérifier automatiquement les comptes adverses",
-  "One request per opponent handle on each site — the same polite delays as a game sync — then the accounts of your games get a badge (closed / renamed / gone) and the games list gets an opp filter. Save first to activate. Off by default.":
-    "Une requête par pseudo adverse sur chaque site — mêmes délais polis qu’une synchro de parties — puis les comptes de vos parties reçoivent un badge (fermé / renommé / disparu) et la liste des parties gagne un filtre intégrité. Enregistrez d’abord pour activer. Désactivé par défaut.",
+  "One request per opponent handle on each site — the same polite delays as a game sync — then the accounts of your games get a badge (closed / gone) and the games list gets an opp filter. Save first to activate. Off by default.":
+    "Une requête par pseudo adverse sur chaque site — mêmes délais polis qu’une synchro de parties — puis les comptes de vos parties reçoivent un badge (fermé / disparu) et la liste des parties gagne un filtre intégrité. Enregistrez d’abord pour activer. Désactivé par défaut.",
   "1–720. 168 = once a week. Timer restarts on every check, manual run included.":
     "1–720. 168 = une fois par semaine. Le minuteur repart à chaque vérification, y compris le déclenchement manuel.",
   "Check accounts now": "Vérifier les comptes maintenant",
   "checking every opponent account… a few minutes": "vérification de chaque compte adverse… quelques minutes",
   "sweep failed: {error}": "vérification échouée : {error}",
   "last check {when}": "dernière vérification {when}",
-  "the full report — closed/renamed/gone accounts and the games you played against them — is on the opponents tab":
-    "le compte rendu complet — comptes fermés / renommés / disparus et les parties jouées contre eux — est dans l’onglet Adversaires.",
+  "the full report — closed/gone accounts and the games you played against them — is on the opponents tab":
+    "le compte rendu complet — comptes fermés / disparus et les parties jouées contre eux — est dans l’onglet Adversaires.",
   "{n} opponent account(s) on record": "{n} compte(s) adverse(s) enregistré(s)",
-  "Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), renamed (the handle now points to a different account — the original was renamed or the name recycled), gone (deleted — the handle 404s), and last-seen timestamps. “unknown” = a network failure, never counted as closed.":
-    "Aucun site ne publie d’état « signalé comme tricheur » — ce qui est détectable : fermé (banni ou fermé à la main, chess.com l’indique), renommé (le pseudo désigne un autre compte — le compte d’origine a été renommé ou le pseudo recyclé), disparu (supprimé — le pseudo renvoie un 404), et les dates de dernière connexion. « inconnu » = un échec réseau, jamais compté comme fermé.",
+  "Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted or renamed — the handle 404s), and last-seen timestamps. “unknown” = a network failure, never counted as closed.":
+    "Aucun site ne publie d’état « signalé comme tricheur » — ce qui est détectable : fermé (banni ou fermé à la main, chess.com l’indique), disparu (supprimé ou renommé — le pseudo renvoie un 404), et les dates de dernière connexion. « inconnu » = un échec réseau, jamais compté comme fermé.",
   "Which model writes the coach debriefs, moment explanations and reports, and which model embeds positions for the Patterns page. Saved in the database and used on the next call — no restart. Resolution per field: saved value > environment variable (CHESSSTATS_LLM_URL / _LLM_MODEL / _EMBED_URL) > built-in default.":
     "Quel modèle écrit les bilans du coach, les explications de moment et les rapports, et quel modèle encode les positions pour la page Habitudes. Enregistré en base et utilisé au prochain appel — sans redémarrage. Résolution par champ : valeur enregistrée > variable d’environnement (CHESSSTATS_LLM_URL / _LLM_MODEL / _EMBED_URL) > valeur par défaut.",
   "Chat model": "Modèle de chat",
@@ -408,7 +408,7 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
     api.opponentsWatch().then((s) => {
       setSt(s);
       // the report only matters once the watch actually found something bad
-      if (s.closed + s.renamed + s.gone > 0) api.opponentsClosedReport().then(setReport);
+      if (s.closed + s.gone > 0) api.opponentsClosedReport().then(setReport);
     })
       .catch((e) => setErr(String(e instanceof Error ? e.message : e)));
   };
@@ -451,7 +451,7 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
           <span className="text-sm">
             <span className="font-medium">{t("Check opponent accounts automatically")}</span>
             <span className="block text-xs text-muted-foreground">
-              {t("One request per opponent handle on each site — the same polite delays as a game sync — then the accounts of your games get a badge (closed / renamed / gone) and the games list gets an opp filter. Save first to activate. Off by default.")}
+              {t("One request per opponent handle on each site — the same polite delays as a game sync — then the accounts of your games get a badge (closed / gone) and the games list gets an opp filter. Save first to activate. Off by default.")}
             </span>
           </span>
         </label>
@@ -475,17 +475,16 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
             {": "}
             <span style={{ color: "var(--success)" }}>{t("open")} {st.open.toLocaleString(locale)}</span>{" · "}
             <span style={{ color: "var(--error)" }}>{t("closed")} {st.closed.toLocaleString(locale)}</span>{" · "}
-            <span style={{ color: "var(--warning)" }}>{t("renamed")} {st.renamed.toLocaleString(locale)}</span>{" · "}
             <span style={{ color: "var(--warning)" }}>{t("gone")} {st.gone.toLocaleString(locale)}</span>{" · "}
             {t("unknown")} {st.unknown.toLocaleString(locale)}
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          {t("Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), renamed (the handle now points to a different account — the original was renamed or the name recycled), gone (deleted — the handle 404s), and last-seen timestamps. “unknown” = a network failure, never counted as closed.")}
+          {t("Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted or renamed — the handle 404s), and last-seen timestamps. “unknown” = a network failure, never counted as closed.")}
         </p>
         {report && report.accounts.length > 0 && (
           <p className="text-xs text-muted-foreground">
-            {t("the full report — closed/renamed/gone accounts and the games you played against them — is on the opponents tab",)}
+            {t("the full report — closed/gone accounts and the games you played against them — is on the opponents tab",)}
           </p>
         )}
         {msg && !err && <p className="text-sm text-success">{msg}</p>}

@@ -40,7 +40,7 @@ registerFr({
   "checking…": "vérification…",
   link: "lier",
   "{count} scheduled": "{count} programmés",
-  "{count} closed / renamed / gone opponent account(s)": "{count} compte(s) adverse(s) fermé(s) / renommé(s) / disparu(s)",
+  "{count} closed / gone opponent account(s)": "{count} compte(s) adverse(s) fermé(s) / disparu(s)",
 });
 
 // site logo + handle + that site's game count, repeated per linked handle
@@ -101,7 +101,7 @@ export default function App() {
   // nav badge: opponents whose account watch says closed/gone (global — the
   // watch is server-wide, not per account). Light: one counters call.
   useEffect(() => {
-    api.opponentsWatch().then((s) => setWatchBad(s.closed + s.renamed + s.gone)).catch(() => {});
+    api.opponentsWatch().then((s) => setWatchBad(s.closed + s.gone)).catch(() => {});
   }, [tab]);
 
   const navOpts: { v: typeof tab; label: string; badge?: number; badgeTitle?: string; title?: string }[] = [
@@ -111,7 +111,7 @@ export default function App() {
     { v: "drills", label: t("drills"), badge: dueDrills },
     { v: "coach", label: t("coach") },
     { v: "opponents", label: t("opponents"), badge: watchBad,
-      badgeTitle: t("{count} closed / renamed / gone opponent account(s)", { count: watchBad }) },
+      badgeTitle: t("{count} closed / gone opponent account(s)", { count: watchBad }) },
     { v: "settings", label: t("settings") },
   ];
   const pickTab = (v: string) => {
