@@ -82,45 +82,23 @@ export function gamePgn(a: Analysis): string {
   return `${head.join("\n")}\n\n${wrap(sanTokens(played, a.start_fen))} ${result}\n`;
 }
 
-/** Vertical mirror of a FEN (flip the rank order + swap piece colors): an
- * equivalent position where the mover/owner side plays White. Castling and
- * en-passant squares swap sides with it. */
-function mirrorFen(fen: string): string | null {
-  const f = fen.split(" ");
-  if (f.length < 4) return null;
-  const rows = f[0].split("/").reverse().map((row) =>
-    row.replace(/[a-z]/gi, (p) => (p === p.toLowerCase() ? p.toUpperCase() : p.toLowerCase())));
-  const side = f[1] === "w" ? "b" : "b" === f[1] ? "w" : f[1];
-  const has = (c: string) => f[2].includes(c);
-  const castle = has("q") || has("k") || has("Q") || has("K")
-    ? [has("q") ? "K" : "", has("k") ? "Q" : "", has("Q") ? "k" : "", has("K") ? "q" : ""].join("")
-    : "-";
-  const ep = f[3] === "-" ? "-" : `${f[3][0]}${9 - parseInt(f[3][1], 10)}`;
-  return [rows.join("/"), side, castle, ep, f[4] ?? "1", f[5] ?? "1"].join(" ");
-}
-
-/** same mirror applied to a UCI move line: files stay, ranks reflect (r → 9-r) */
-function mirrorUciLine(line: string): string {
-  return line.split(/\s+/).map((t) => t.replace(/[1-8]/g, (r) => String(9 - Number(r)))).join(" ");
-}
-
 /**
  * Drill PGN for one moment: position BEFORE the moment's move, continuation =
  * the engine line (FEN header + moves; imports fine through lichess /paste).
  * null when the engine line can't be replayed from the position.
- * lichess /paste (the cc2l handoff) imports a game, and a game board always
- * shows White at the bottom — so for a black-owned account (`mirror`) the
- * whole puzzle is color-mirrored: the position is equivalent, the engine line
- * maps to it exactly, and the account's pieces always land at the bottom.
- * (The old bug was a rank-mirror WITHOUT the color swap — a mirrored board
- * with swapped pieces; this one is a true color flip of the position.)
+ * The position and the line are exported EXACTLY as played — true colors,
+ * true squares. lichess draws an imported game with White at the bottom no
+ * matter who is to move (it has no orientation setting for imports): when
+ * the account plays Black, pressing space (or the ⟲ button) on lichess
+ * flips the board to the account's side. The position itself is never
+ * touched (the old color-mirror made pieces change color — a bug, not a
+ * orientation trick).
  */
 export function momentPuzzlePgn(beforeFen: string, bestLineUci: string | null, ply: number,
-  players?: Analysis["players"], mirror = false): string | null {
+  players?: Analysis["players"]): string | null {
   if (!bestLineUci) return null;
-  const fen = mirror ? mirrorFen(beforeFen) : beforeFen;
-  if (!fen) return null;
-  const line = mirror ? mirrorUciLine(bestLineUci) : bestLineUci;
+  const fen = beforeFen;
+  const line = bestLineUci;
   const c = new Chess(fen);
   const sans: { ply: number; san: string }[] = [];
   for (const tok of line.split(" ").slice(0, 4)) {

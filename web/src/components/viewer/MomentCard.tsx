@@ -26,8 +26,8 @@ registerFr({
   "engine:": "moteur :",
   "arrow: engine best · red/orange/yellow: played move":
     "flèche : meilleur coup du moteur · rouge/orange/jaune : coup joué",
-  "open the engine line as a lichess drill":
-    "ouvrir la ligne du moteur comme entraînement sur lichess",
+  "open the engine line as a lichess drill (press space on lichess to flip the board)":
+    "ouvrir la ligne du moteur comme entraînement sur lichess (appuie sur espace sur lichess pour retourner le plateau)",
   "Drill in Lichess": "Entraînement sur Lichess",
   "jump to the chat with this move as the question's focus":
     "aller dans le chat avec ce coup comme cible de la question",
@@ -82,11 +82,10 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
   const whoName = isYou ? t("you") : (players?.[mover]?.name ?? t(mover));
 
   function importPuzzle() {
-    // mirror when the account sits black: lichess /paste boards default to
-    // White at the bottom, and a color-flip keeps the position equivalent
-    // while putting the account's pieces down there (see momentPuzzlePgn)
-    const pgn = momentPuzzlePgn(move.eval.before_fen, move.best_line, move.ply, players,
-      view === "black");
+    // exact position, exact colors (see momentPuzzlePgn): lichess shows
+    // White at the bottom on imports, so the ⟲ hint lives in the button's
+    // title for black-owned games
+    const pgn = momentPuzzlePgn(move.eval.before_fen, move.best_line, move.ply, players);
     if (!pgn) return;
     // cc2l fragment handoff (chess-to-lichess extension): imports with
     // computer analysis already requested
@@ -159,7 +158,7 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={importPuzzle}
                           disabled={!move.best_line}
-                          title={t("open the engine line as a lichess drill")}>
+                          title={t("open the engine line as a lichess drill (press space on lichess to flip the board)")}>
                     {t("Drill in Lichess")}
                   </Button>
                   <Button size="sm" variant="outline"
