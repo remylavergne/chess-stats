@@ -15,7 +15,12 @@ Signals (gates are percentiles of the reference class, computed per report):
 - flat_clock       : clock CV (stdev/mean) at the LOW extreme -> robotic,
   position-independent time use
 - fast_perfect_burst: longest run of consecutive <2.5s engine-perfect midgame
-  moves (prep looks like this too; that's why it's only +2, never decisive)
+  moves that each DEFEND a live position (win chance >= DECISIVE_DIFF): in a
+  dead ending any king shuffle is "perfect", those runs are noise. 2+ in a
+  row +1 (mild), 3+ +2 (strong) — prep looks like this too, so a burst is
+  never decisive alone.
+- perfect_rate gates are pool percentiles too (p95 +1, p99 +2); the old
+  100%-and-accuracy>=99 gate was unreachable in real pools (dead signal).
 """
 from __future__ import annotations
 
@@ -24,12 +29,15 @@ import statistics
 
 MIN_MOVES = 16           # qualifying midgame moves needed for a verdict
 MIN_PERFECT_MOVES = 24   # perfect-rate needs a bigger sample to mean anything
+DECISIVE_DIFF = 0.10     # win-chance spread a "perfect" burst move must defend
 
 LEVELS = ("clear", "watch", "suspicious", "highly_suspicious")
 CAVEATS = [
     "suspicion signal, not an accusation — no input telemetry, one game is one sample",
     "engine config depth-10/multipv-3: 'perfect' = matches the top line, not 'inhuman'",
     "preparation and sandbagged ratings can look identical to assistance",
+    "burst signal counts only moves that defend a live position (win chance "
+    ">= 0.1): in dead endings every move is 'perfect'",
 ]
 
 
@@ -48,11 +56,17 @@ def _slot_stats(moves: list[sqlite3.Row]) -> dict | None:
           if len(clocks) >= MIN_MOVES and statistics.mean(clocks) else None)
     run = cur = 0
     for m in moves:
+        # a fast perfect move only means something if it defends a live
+        # position: in dead material (win chance ~0 both ways) every quiet
+        # move is "engine-perfect", and those runs are noise (game 617)
+        live = (m["wc_before"] is not None
+                and max(m["wc_before"], m["wc_after"]) >= DECISIVE_DIFF)
         fast_perfect = (m["piece_count"] < 28 and not m["is_only_move"]
                         and m["wc_loss"] is not None
                         and m["wc_loss"] <= 0.02
                         and m["clock_ms"] is not None
-                        and m["clock_ms"] < 2500)
+                        and m["clock_ms"] < 2500
+                        and live)
         cur = cur + 1 if fast_perfect else 0
         run = max(run, cur)
     return {"midgame_acc": acc, "perfect_rate": perfect, "clock_cv": cv,
@@ -69,7 +83,8 @@ def _slots(conn: sqlite3.Connection, policy: str) -> dict[tuple[int, str], list[
         """SELECT m.game_id AS gid,
                   (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
                       AS color,
-                  pp.piece_count, m.clock_ms, ml.wc_loss, ml.is_only_move
+                  pp.piece_count, m.clock_ms, ml.wc_loss, ml.is_only_move,
+                  ml.wc_before, ml.wc_after
            FROM move m
            JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
            JOIN game g ON g.id=m.game_id AND g.rules='chess'
@@ -97,9 +112,10 @@ def _score(st: dict, ref: dict) -> tuple[int, list[dict]]:
         add("midgame_accuracy", "mild" if p == 1 else "strong" if p else "normal",
             {"value": round(st["midgame_acc"], 1), "percentile": round(pa)}, p)
     if st["perfect_rate"] is not None:
-        p = 1 if (st["perfect_rate"] == 1.0 and (st["midgame_acc"] or 0) >= 99) else 0
-        add("perfect_rate", "strong" if p else "normal",
-            {"value": round(st["perfect_rate"], 3),
+        pp = _pct_rank(st["perfect_rate"], ref["perfect"])
+        p = 2 if pp >= 99 else 1 if pp >= 95 else 0
+        add("perfect_rate", "mild" if p == 1 else "strong" if p else "normal",
+            {"value": round(st["perfect_rate"], 3), "percentile": round(pp),
              "pool_perfect_share": ref["perfect_share"]}, p)
     if st["clock_cv"] is not None:
         pc = 100.0 - _pct_rank(st["clock_cv"], ref["cv"])  # low cv = flat = up
@@ -119,6 +135,8 @@ def _ref(ref_stats: list[dict]) -> dict:
                       if s["midgame_acc"] is not None),
         "cv": sorted(s["clock_cv"] for s in ref_stats
                      if s["clock_cv"] is not None),
+        "perfect": sorted(s["perfect_rate"] for s in ref_stats
+                          if s["perfect_rate"] is not None),
         "perfect_share": round(
             sum(1 for s in ref_stats if s["perfect_rate"] == 1.0)
             / max(1, sum(1 for s in ref_stats

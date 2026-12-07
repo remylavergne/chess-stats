@@ -4,6 +4,21 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-07
+- **Fair-play burst: only live positions count** — a game 617-style "worth
+  a second look" came from a 4-move fast "engine-perfect" burst that was
+  just a king shuffle in a dead 4-piece ending (every move there is
+  "perfect"). Bursts now need a live position (win chance ≥ 0.1 on the move
+  they defend): game 617 goes to no-flags, and across the reference pool
+  the 3+ "strong" burst tier dropped from 5 slots to 0 (dead noise gone).
+- **Fair-play perfect-rate: pool tail replaces the dead gate** — the old
+  rule (100% engine-perfect AND accuracy ≥ 99) matched literally zero real
+  players in a 1,232-slot pool, so the signal could never fire. It now
+  scores like the other signals: percentile ≥ p95 +1, ≥ p99 +2. Effect:
+  suspicious opponent slots 1 → 7 (high-accuracy + metronome-clock tails
+  now actually surface); "watch" 85 → 87; game 617 clear (burst 0,
+  perfect-rate p33).
+
 ## 2026-12-06
 - **Coach explanations: your moments, not the opponent's mistakes** —
   moment explanations used to cover every flagged moment, and roughly half
