@@ -14,6 +14,15 @@
 
 ## Editing rules
 
+- **Plan before touching code — plan mode, every task.** Before writing any
+  code, state clearly what will be done (files, behavior changes, approach)
+  and ask the user's approval; only then edit. Reading, investigating and
+  running checks are fine without asking; CHANGING code is not. No work is
+  authorized until the user signs off on the stated plan — an approved plan
+  for feature X does not authorize drive-by "improvements" around it. (User,
+  2026-12-07, after the opponent-watch agent added an unrequested "renamed"
+  status across the whole UI; reconfirmed demand: "Dis moi ce que tu va faire
+  avant de le faire comme avec le mode PLAN.")
 - **Never touch code unrelated to the requested change.** Keep the diff
   scoped to the files/lines the task needs; incidental "improvements",
   reformatting or renames in unrelated code are off-limits. (User,
