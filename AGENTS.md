@@ -74,3 +74,11 @@
   instance vs packaged desktop app vs install script). Repo already
   multi-account; hosting is the cheapest route; parked by user ("keep it as
   todo"), no work to do now.
+- Settled 2026-12-07 (drill design, do not re-open): the engine's 3–4 move
+  reply lives on the moment card as SAN (`engineLineSan`, web/src/lib/engine.ts,
+  tests web/tests/engine.test.ts); the lichess drill button stays a bare
+  position URL (`/analysis/standard/<FEN>`). Move-carrying lichess imports
+  (/paste AND /analysis?ucichess=) always render White-at-bottom — the old
+  mirror — and ucichess imports error outright; both probed in a real browser.
+  Any proposal to move the sequence back into the lichess link must re-run
+  those probes first.
