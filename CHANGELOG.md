@@ -5,6 +5,12 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-07
+- **PGN export on the game page** — two buttons next to Share card:
+  "PGN ↓" saves the game as `chessstats-game-<id>.pgn`, "copy PGN" puts it
+  on the clipboard (flashes "copied!"). The PGN now carries the proper
+  headers — Site (the original game link), UTCDate/UTCTime, TimeControl
+  (`blitz+5+0`), rated/casual, ECO/Opening, and the always-required Result
+  tag — so chess.com and lichess import it cleanly.
 - **Coached moments: costlier errors only, sequences merged** — a game no
   longer gets a card per labeled mistake. The 12 costliest errors (by win-
   chance loss) get cards; brilliants always do; cheap mistakes ride on the
