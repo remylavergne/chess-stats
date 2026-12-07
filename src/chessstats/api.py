@@ -18,6 +18,7 @@ from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import chess
@@ -30,6 +31,7 @@ from .ingest import Ingestor
 from .labeling import ChessComLikeV2, accuracy_from_losses
 from .opening import assign_openings
 from . import coach
+from . import backups
 from . import drills
 from . import book as bookmod
 from . import fairplay
@@ -1438,6 +1440,52 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             jconn.close()
             _OPPONENT_SWEEP_LOCK.release()
 
+    # ------------------------------------------------------------- backups
+
+    @app.get("/settings/backups")
+    def backups_get() -> dict:
+        """Snapshots on disk, newest-first (Settings → backups)."""
+        return {"backups": backups.list_snapshots(current_db())}
+
+    def _backup_busy(conn: sqlite3.Connection):
+        return conn.execute(
+            "SELECT id FROM job WHERE status IN ('queued','running') "
+            "ORDER BY id DESC LIMIT 1").fetchone()
+
+    @app.post("/settings/backups/run")
+    def backups_run(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """One verified snapshot NOW (VACUUM INTO — consistent even while
+        the app writes; quick_check + game count must agree or the file is
+        deleted and the call fails). Refused while a sync/analysis job is
+        running, the same courtesy as the relocation flow."""
+        running = _backup_busy(conn)
+        if running:
+            raise HTTPException(409, f"a sync/analysis job (#{running['id']}) "
+                                     "is running — back up after it finishes")
+        cfg = llm_config.resolve(conn)
+        try:
+            res = backups.create(current_db(), keep=cfg["backup_keep"])
+        except (RuntimeError, sqlite3.Error) as e:
+            raise HTTPException(500, f"backup failed: {e}") from e
+        return res
+
+    @app.get("/settings/backups/{name}/download")
+    def backups_download(name: str) -> FileResponse:
+        try:
+            path = backups.snapshot_path(current_db(), name)
+        except (ValueError, FileNotFoundError) as e:
+            raise HTTPException(404, "no such backup") from e
+        return FileResponse(path, media_type="application/x-sqlite3",
+                            filename=path.name)
+
+    @app.delete("/settings/backups/{name}")
+    def backups_delete(name: str) -> dict:
+        try:
+            backups.delete(current_db(), name)
+        except (ValueError, FileNotFoundError) as e:
+            raise HTTPException(404, "no such backup") from e
+        return {"deleted": name}
+
     @app.get("/jobs/{job_id}")
     def get_job(job_id: int) -> dict:
         j = jobs.get(job_id)
@@ -1683,6 +1731,22 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                                AND status IN ('queued','running') LIMIT 1""").fetchone()
                         if due_sw <= now_ms and not busy:
                             due_opponents = True
+                    # database backup due? global setting; clock = newest
+                    # snapshot file itself (manual runs count, restarts
+                    # survive). Skipped while any job runs — the snapshot
+                    # would race a relocation, and VACUUM is cheapest when
+                    # the app is idle.
+                    if gcfg["backup_enabled"] \
+                            and (backups.latest_utc(current_db()) or 0) \
+                            + gcfg["backup_interval_hours"] * 3_600_000 <= now_ms \
+                            and not sconn.execute(
+                                "SELECT 1 FROM job "
+                                "WHERE status IN ('queued','running') LIMIT 1"
+                            ).fetchone():
+                        try:  # a failed backup retries on the next poll
+                            backups.create(current_db(), keep=gcfg["backup_keep"])
+                        except Exception:
+                            pass
                 finally:
                     sconn.close()
                 for account in due_accounts:

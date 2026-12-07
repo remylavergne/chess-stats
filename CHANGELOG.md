@@ -5,6 +5,17 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-07
+- **Database backups** — Settings gets a Backups card: one verified
+  snapshot of the whole database (games, analysis, settings) per period in
+  a `backups/` folder next to the database. Every snapshot passes
+  quick_check + a game-count match before it counts; a copy that
+  disagrees with its source is deleted and the run reports the failure.
+  "Back up now" runs one immediately; the automatic weekly backup is
+  opt-in (Settings → Database backups, interval 1–720 h, default 168; the
+  timer restarts on every snapshot, manual included) and keeps the newest
+  1–100 snapshots (default 10), pruning the rest. Each listed snapshot can
+  be downloaded or deleted; restoring = pointing Settings → Database at a
+  snapshot file.
 - **Account watch tracks by account id, not handle** — players rename, and a
   bare handle check then quietly judges the wrong account. Each watched
   handle stores the site's account id from the first good sighting

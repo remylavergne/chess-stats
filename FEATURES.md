@@ -301,6 +301,13 @@ Dates refer to when it shipped (see CHANGELOG.md).
   are swept too). "Run sweep now" + a due-count for each half.
   Off by default. *Use: keep every game and engine fact while shedding the
   bulky generated prose and, optionally, the embedding cache you can rebuild.*
+- **Database backups** (2026-12-07) — one verified snapshot of the whole
+  database per period in `backups/` next to the database (quick_check +
+  game-count must match, or the copy is discarded); "Back up now" runs one
+  immediately, the automatic backup is opt-in (interval 1–720 h, default
+  weekly; keeps the newest 1–100, default 10). Each snapshot can be
+  downloaded or deleted. *Use: an undo button for the whole library —
+  restoring is pointing Settings → Database at a snapshot file.*
 - **Database location** (2026-12-03) — shows the live SQLite path + size; move
   the whole library to a new path (verified copy, instant switch, startup
   follows via a `.location` redirect) or start an empty database there. The
