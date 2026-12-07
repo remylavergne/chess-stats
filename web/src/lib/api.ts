@@ -30,7 +30,7 @@ export interface Analysis {
   lichess_accuracy: { white: number | null; black: number | null } | null;
   site_accuracy: { white: number; black: number } | null;
   source: string;
-  players: Partial<Record<"white" | "black", { name: string | null; rating: number | null }>>;
+  players: Partial<Record<"white" | "black", { name: string | null; rating: number | null; watch_status?: string | null }>>;
   result: string | null; termination: string | null;
   owner_color: "white" | "black" | null;
   start_utc?: number | null; rated?: number | null; moves_ply?: number | null;
@@ -86,6 +86,7 @@ export interface GameRow {
   last_opened_utc?: number | null;
   favorited?: number;
   fair_play_level: FairPlayLevel | null;
+  opponent_watch_status?: string | null;
 }
 
 export interface GamesStats {
@@ -291,6 +292,7 @@ export interface LlmSettings {
   auto_sync_enabled: boolean; auto_sync_interval_hours: number;
   purge_enabled: boolean; purge_older_than_days: number;
   purge_embeddings_enabled: boolean;
+  opponent_watch_enabled: boolean; opponent_watch_interval_hours: number;
   language: "en" | "fr";
 }
 
@@ -305,6 +307,12 @@ export interface PurgeResult {
   games: number; positions?: number; stale_vectors?: number;
   cutoff?: number; freed_bytes?: number;
   vacuum_error?: string;
+}
+export interface OpponentWatchStatus {
+  enabled: boolean; interval_hours: number;
+  last_sweep_utc: number | null;
+  last_job: { id: number; status: string; result: Record<string, unknown> | null } | null;
+  n: number; open: number; closed: number; gone: number; unknown: number;
 }
 export interface SettingsResponse {
   settings: LlmSettings; defaults: LlmSettings; env: Partial<LlmSettings>;
@@ -452,6 +460,9 @@ export const api = {
     j<SettingsResponse>(`/api/settings${account ? `?account=${encodeURIComponent(account)}` : ""}`),
   purgeStatus: () => j<PurgeStatus>("/api/settings/purge"),
   purgeRun: () => j<PurgeResult>("/api/settings/purge/run", { method: "POST" }),
+  opponentsWatch: () => j<OpponentWatchStatus>("/api/settings/opponents"),
+  opponentsWatchRun: () => j<{ job_id: number; status: string }>(
+    "/api/settings/opponents/run", { method: "POST" }),
   dbLocation: () => j<DbLocation>("/api/settings/db"),
   setDbLocation: (path: string, mode: "move" | "new") =>
     j<DbMoveResult>("/api/settings/db", {

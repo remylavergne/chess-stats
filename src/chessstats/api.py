@@ -37,6 +37,7 @@ from . import gamechat
 from . import habit
 from . import lichess_acc
 from . import llm_config
+from . import opponents
 from . import purge
 from . import report
 from . import stats
@@ -50,6 +51,13 @@ UA = {"User-Agent": "chess-stats/0.1 (personal coach)"}
 class RefreshBody(BaseModel):
     username: str
     analyze: bool = True
+
+
+class OpponentSweepBody(BaseModel):
+    # handles checked per run: never-checked ones first, then oldest-known
+    # (549 opponents today => one weekly run refreshes everyone; raising it
+    # only re-verified faster, never in bursts)
+    max_new: int = 600
 
 
 class SessionLinkBody(BaseModel):
@@ -467,6 +475,17 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                                   policy)
             for gid, level in lvl.items():
                 extra[gid]["fair_play_level"] = level
+        # opponent account-watch status for the card badge (opponent side =
+        # the player row with no account attached, same-site handle)
+        for r in conn.execute(
+            f"""SELECT g.id AS gid, ow.status
+                FROM game g
+                JOIN game_player gp ON gp.game_id=g.id
+                JOIN player p ON p.id=gp.player_id
+                JOIN opponent_watch ow ON ow.source=g.source
+                     AND ow.username=p.source_username
+                WHERE p.account_id IS NULL AND g.id IN ({marks})""", ids):
+            extra[r["gid"]]["opponent_watch_status"] = r["status"]
         for g in games:
             g.update(extra.get(g["id"], {}))
         return games
@@ -1353,6 +1372,53 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         t.start()
         return {"job_id": job_id, "status": "queued"}
 
+    @app.get("/settings/opponents")
+    def opponents_status(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Opponent account watch: counters + last sweep for the Settings
+        strip. 'flagged' is never detectable on the public APIs; open /
+        closed / gone (deleted or renamed) / unknown are."""
+        cfg = llm_config.resolve(conn)
+        r = conn.execute(
+            """SELECT id, status, cursor FROM job WHERE kind='opponent_sweep'
+               ORDER BY id DESC LIMIT 1""").fetchone()
+        return {"enabled": cfg["opponent_watch_enabled"],
+                "interval_hours": cfg["opponent_watch_interval_hours"],
+                "last_sweep_utc": opponents.last_sweep(conn),
+                "last_job": ({"id": r["id"], "status": r["status"],
+                              "result": json.loads(r["cursor"]) if r["cursor"] else None}
+                             if r else None),
+                **opponents.summary(conn)}
+
+    @app.post("/settings/opponents/run")
+    def opponents_run(body: OpponentSweepBody = OpponentSweepBody(),
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """One status sweep NOW, in the background (one polite request per
+        opponent, ~9 min for a full pass — same courtesy delays as sync)."""
+        running = conn.execute(
+            "SELECT id FROM job WHERE kind='opponent_sweep' "
+            "AND status IN ('queued','running') ORDER BY id DESC LIMIT 1").fetchone()
+        if running:
+            raise HTTPException(409, f"an opponent sweep (#{running['id']}) "
+                                     "is already running")
+        job_id = jobs.create("opponent_sweep", {"max_new": body.max_new})
+        threading.Thread(target=_run_opponent_sweep,
+                         args=(job_id, body.max_new, current_db()),
+                         daemon=True).start()
+        return {"job_id": job_id, "status": "queued"}
+
+    def _run_opponent_sweep(job_id: int, max_new: int,
+                            path: str | Path) -> None:
+        jconn = open_db(path)
+        jconn.execute("PRAGMA busy_timeout = 15000;")
+        try:
+            jobs.start(job_id)
+            res = opponents.sweep(jconn, max_new=max_new)
+            jobs.finish(job_id, "complete", cursor=res)
+        except Exception as e:
+            jobs.finish(job_id, "failed", repr(e))
+        finally:
+            jconn.close()
+
     @app.get("/jobs/{job_id}")
     def get_job(job_id: int) -> dict:
         j = jobs.get(job_id)
@@ -1526,7 +1592,10 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     # sync, so the timer never double-fetches right after a click. Disabled
     # by default.
     # The loop also carries the once-a-day storage purge (Settings →
-    # storage): same cheap-poll pattern, gated by purge_enabled.
+    # storage): same cheap-poll pattern, gated by purge_enabled. And the
+    # periodic opponent account watch (Settings → opponents): gated by
+    # opponent_watch_enabled, due on opponent_watch_interval_hours after the
+    # last finished opponent_sweep job — a manual run resets the clock too.
 
     _stop = threading.Event()
     _purged_ms = 0.0
@@ -1537,6 +1606,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             try:
                 sconn = open_db(current_db())
                 due_accounts: list[str] = []
+                due_opponents = False
                 try:
                     if _purged_ms == 0.0:
                         # survive restarts: the day clock starts at the last
@@ -1583,12 +1653,29 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                         due = (last or 0) + cfg["auto_sync_interval_hours"] * 3_600_000
                         if due <= now_ms:
                             due_accounts.append(row["handle"])
+                    # opponent watch due? global setting; clock = last
+                    # finished sweep job (manual runs count, restarts survive)
+                    if gcfg["opponent_watch_enabled"]:
+                        last_sw = opponents.last_sweep(sconn)
+                        due_sw = (last_sw or 0) \
+                            + gcfg["opponent_watch_interval_hours"] * 3_600_000
+                        busy = sconn.execute(
+                            """SELECT 1 FROM job WHERE kind='opponent_sweep'
+                               AND status IN ('queued','running') LIMIT 1""").fetchone()
+                        if due_sw <= now_ms and not busy:
+                            due_opponents = True
                 finally:
                     sconn.close()
                 for account in due_accounts:
                     jid = jobs.create("fetch", {"username": account,
                                                 "analyze": True, "auto": True})
                     _run_refresh(jid, account, True, current_db(), pool)
+                if due_opponents:
+                    jid = jobs.create("opponent_sweep", {"max_new": 600,
+                                                         "auto": True})
+                    threading.Thread(target=_run_opponent_sweep,
+                                     args=(jid, 600, current_db()),
+                                     daemon=True).start()
             except Exception:  # a bad poll must never kill the loop
                 continue
 
@@ -1611,18 +1698,24 @@ def _start_fen(conn: sqlite3.Connection, game_id: int) -> str:
 
 def _game_players(conn: sqlite3.Connection, game_id: int) -> dict:
     """Same name resolution as the games-list query (account username, else
-    the scraped source username) plus rating and result glyph inputs."""
+    the scraped source username) plus rating and result glyph inputs, and
+    the account-watch status for opponent-side players (None for myself or
+    handles the sweep has not seen)."""
     rows = conn.execute(
         """SELECT gp.color, gp.rating,
                   COALESCE((SELECT a.username FROM account a
                             WHERE a.self_player_id=p.id AND a.source=g.source),
-                           a.username, p.source_username) AS name
+                           a.username, p.source_username) AS name,
+                  ow.status AS watch_status
            FROM game_player gp
            JOIN player p ON p.id=gp.player_id
            JOIN game g ON g.id=gp.game_id
            LEFT JOIN account a ON a.id=p.account_id
+           LEFT JOIN opponent_watch ow ON ow.source=g.source
+                AND ow.username=p.source_username AND p.account_id IS NULL
            WHERE gp.game_id=?""", (game_id,)).fetchall()
-    return {r["color"]: {"name": r["name"], "rating": r["rating"]} for r in rows}
+    return {r["color"]: {"name": r["name"], "rating": r["rating"],
+                         "watch_status": r["watch_status"]} for r in rows}
 
 
 def main() -> None:  # python -m chessstats.api [--db PATH] [--port N]

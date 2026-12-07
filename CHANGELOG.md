@@ -5,6 +5,17 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-07
+- **Opponent account watch** — the app now checks the chess.com/lichess
+  accounts of every opponent you have played (polite paced: one request per
+  handle, same delays as a sync) and records open / closed (banned or
+  hand-closed — chess.com says so) / gone (deleted or renamed — the handle
+  404s) / unknown (network failure, never counted as closed). A Settings
+  card turns the periodic sweep on (default off, interval 1–720 h, default
+  weekly) with a "Check accounts now" button and counters; the games page
+  badges closed/gone opponents, gains two integrity filter chips, and the
+  game page shows the badge in the player header. Sites publish no
+  "flagged as cheater" state — this is the detectable part. Existing DBs
+  migrate in place (job.kind CHECK widened for the sweep job).
 - **Fair-play clock: spend per move, not the remaining clock** — deep-diving
   the two "suspicious" opponents (games 200/253) showed the "metronome
   clock" flag was an artifact: chess.com ships the REMAINING clock per move,

@@ -38,6 +38,7 @@ def open_db(path: str | Path, *, create: bool = True,
     _ensure_columns(conn)
     _ensure_tables(conn)
     _ensure_coach_pk(conn)
+    _ensure_job_kinds(conn)
     return conn
 
 
@@ -229,6 +230,17 @@ CREATE TABLE IF NOT EXISTS game_favorite (
     favorited_utc INTEGER NOT NULL,
     PRIMARY KEY (game_id, player_id)
 );""",
+    "opponent_watch": """
+CREATE TABLE IF NOT EXISTS opponent_watch (
+    source           TEXT NOT NULL,          -- 'chesscom' | 'lichess'
+    username         TEXT NOT NULL,          -- same handle on both sites = 2 rows
+    status           TEXT NOT NULL,          -- open | closed | gone | unknown
+    status_detail    TEXT,                   -- chess.com status / lichess 'disabled'
+    last_online      INTEGER,                -- ms, when the site reports it
+    first_seen_utc   INTEGER NOT NULL,       -- first sweep that recorded it
+    last_checked_utc INTEGER NOT NULL,       -- last sweep that resolved it
+    PRIMARY KEY (source, username)
+);""",
 }
 
 
@@ -295,6 +307,41 @@ def _ensure_coach_pk(conn: sqlite3.Connection) -> None:
         conn.execute(
             f"INSERT INTO {table} ({cols}) SELECT {cols} FROM {table}_old")
         conn.execute(f"DROP TABLE {table}_old")
+    conn.commit()
+
+
+# job.kind gained 'opponent_sweep' (the opponent account watch). SQLite cannot
+# edit a CHECK, so existing DBs rebuild job in place (same rename/copy pattern
+# as _ensure_coach_pk; nothing references job, so no FK clauses get rewritten).
+_JOB_DDL = """
+CREATE TABLE job (
+    id          INTEGER PRIMARY KEY,
+    kind        TEXT NOT NULL CHECK (kind IN ('fetch','ingest','analyze','embed','cluster','report','opponent_sweep')),
+    status      TEXT NOT NULL DEFAULT 'queued'
+                CHECK (status IN ('queued','running','complete','failed','cancelled')),
+    params      TEXT,
+    cursor      TEXT,
+    error       TEXT,
+    created_utc INTEGER NOT NULL,
+    started_utc INTEGER,
+    finished_utc INTEGER
+);"""
+
+
+def _ensure_job_kinds(conn: sqlite3.Connection) -> None:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='job'"
+    ).fetchone()
+    if row is None or "opponent_sweep" in (row["sql"] or ""):
+        return
+    conn.execute("DROP INDEX IF EXISTS job_status")
+    cols = ("id, kind, status, params, cursor, error,"
+            " created_utc, started_utc, finished_utc")
+    conn.execute("ALTER TABLE job RENAME TO job_old")
+    conn.executescript(_JOB_DDL)
+    conn.execute(f"INSERT INTO job ({cols}) SELECT {cols} FROM job_old")
+    conn.execute("DROP TABLE job_old")
+    conn.execute("CREATE INDEX IF NOT EXISTS job_status ON job(kind, status)")
     conn.commit()
 
 
