@@ -307,7 +307,8 @@ Dates refer to when it shipped (see CHANGELOG.md).
   immediately, the automatic backup is opt-in (interval 1–720 h, default
   weekly; keeps the newest 1–100, default 10). Each snapshot can be
   downloaded or deleted. *Use: an undo button for the whole library —
-  restoring is pointing Settings → Database at a snapshot file.*
+  restoring = stop the app, copy a snapshot over the live database file
+  (path shown on the Database card), start again.*
 - **Database location** (2026-12-03) — shows the live SQLite path + size; move
   the whole library to a new path (verified copy, instant switch, startup
   follows via a `.location` redirect) or start an empty database there. The

@@ -47,8 +47,8 @@ registerFr({
   "deleted {name}": "{name} supprimée",
   "download": "télécharger",
   "delete": "supprimer",
-  "A snapshot is a complete verified copy of everything (games, analysis, settings). Restore = copy the file over the database path — Settings → Database can point the app at it.":
-    "Une copie est un double complet et vérifié de tout (parties, analyses, réglages). Restaurer = remplacer le fichier de la base par la copie — Réglages → Base peut pointer l’application dessus.",
+  "A snapshot is a complete verified copy of everything (games, analysis, settings). Restore = stop the app, copy the snapshot over the live database file (the path on the Database card), start again.":
+    "Une copie est un double complet et vérifié de tout (parties, analyses, réglages). Restaurer = arrêter l’application, remplacer le fichier de la base (chemin sur la carte Base) par la copie, puis redémarrer.",
   "{n} opponent account(s) on record": "{n} compte(s) adverse(s) enregistré(s)",
   "Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted or renamed — the handle 404s), and last-seen timestamps. “unknown” = a network failure, never counted as closed.":
     "Aucun site ne publie d’état « signalé comme tricheur » — ce qui est détectable : fermé (banni ou fermé à la main, chess.com l’indique), disparu (supprimé ou renommé — le pseudo renvoie un 404), et les dates de dernière connexion. « inconnu » = un échec réseau, jamais compté comme fermé.",
@@ -411,8 +411,8 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
 }
 
 /** Database backups: one verified VACUUM INTO snapshot per period (timer
- * or this button), newest kept. Download/delete per snapshot; restoring is
- * pointing Settings → Database at the file. */
+ * or this button), newest kept. Download/delete per snapshot; restoring =
+ * copying a snapshot over the live db file while the app is stopped. */
 function BackupsCard({ enabled, interval, keep, onEnabled, onInterval,
                       onKeep }: {
   enabled: boolean; interval: number; keep: number;
@@ -527,7 +527,7 @@ function BackupsCard({ enabled, interval, keep, onEnabled, onInterval,
           </ul>
         )}
         <p className="text-xs text-muted-foreground">
-          {t("A snapshot is a complete verified copy of everything (games, analysis, settings). Restore = copy the file over the database path — Settings → Database can point the app at it.")}
+          {t("A snapshot is a complete verified copy of everything (games, analysis, settings). Restore = stop the app, copy the snapshot over the live database file (the path on the Database card), start again.")}
         </p>
         {msg && !err && <p className="text-sm text-success">{msg}</p>}
         {err && <p className="text-sm text-destructive">{err}</p>}
