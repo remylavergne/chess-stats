@@ -7,20 +7,21 @@ multipv-3, so "perfect" means "matches Stockfish-10's top line", not
 telemetry. This is a suspicion signal, never an accusation. D-19: pure
 numbers, no LLM.
 
-Signals (gates are percentiles of the reference class, computed per report):
-- midgame_accuracy : D-7 accuracy over midgame+ non-forced moves (top of pool
-  for sub-600 opponents = engine-level play at their posted rating)
-- perfect_rate     : share of midgame moves within 0.02 win-chance of the
-  engine top choice; 100% at depth 10 is ~4.5% of pool slots
-- flat_clock       : clock CV (stdev/mean) at the LOW extreme -> robotic,
-  position-independent time use
-- fast_perfect_burst: longest run of consecutive <2.5s engine-perfect midgame
-  moves in CONTESTED positions (win chance 0.1-0.9 before the move): in a
-  dead ending — lost or won — any quiet move is "perfect", those runs are
-  noise. 2+ in a row +1 (mild), 3+ +2 (strong) — prep looks like this too,
-  so a burst is never decisive alone.
-- perfect_rate gates are pool percentiles too (p95 +1, p99 +2); the old
-  100%-and-accuracy>=99 gate was unreachable in real pools (dead signal).
+Signals (gates are percentiles of the reference class, computed per report;
+"contested" = win chance 0.1-0.9 BEFORE the move, gating every move signal:
+in dead material — lost or won — any quiet move is "engine-perfect", so
+quality stats there are noise):
+- midgame_accuracy : D-7 accuracy over contested non-forced moves (top of
+  pool for sub-600 opponents = engine-level play at their posted rating)
+- perfect_rate     : share of contested moves within 0.02 win-chance of the
+  engine top choice; scored on the pool tail (p95/p99)
+- flat_clock       : per-move TIME SPENT CV (stdev/mean) at the LOW extreme
+  -> robotic, position-independent time use. chess.com gives the REMAINING
+  clock, so spend is derived (prev_own_clock + inc - cur_own_clock): CV on
+  the remaining clock is meaningless (it shrinks just because a game is long)
+- fast_perfect_burst: longest run of consecutive <2.5s engine-perfect
+  contested moves. 2+ in a row +1 (mild), 3+ +2 (strong) — prep looks like
+  this too, so a burst is never decisive alone.
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ import statistics
 
 MIN_MOVES = 16           # qualifying midgame moves needed for a verdict
 MIN_PERFECT_MOVES = 24   # perfect-rate needs a bigger sample to mean anything
-DECISIVE_DIFF = 0.10     # win-chance spread a "perfect" burst move must defend
+DECISIVE_DIFF = 0.10     # contested window: 0.1 <= wc_before <= 0.9
 
 LEVELS = ("clear", "watch", "suspicious", "highly_suspicious")
 CAVEATS = [
@@ -41,39 +42,55 @@ CAVEATS = [
 ]
 
 
-def _slot_stats(moves: list[sqlite3.Row]) -> dict | None:
+def _slot_stats(moves: list[dict]) -> dict | None:
     """Per-color-slot move stats; None if the slot is too short to judge."""
+    # clock_ms is the REMAINING clock (chess.com [%clk]), not time spent:
+    # spend per move = prev_own_clock + inc - cur_own_clock, with inc
+    # (seconds added per move) recovered as the max positive clock jump
+    # (spend >= 0 means a clock can rise by at most inc); first own move
+    # is skipped (its spend needs the game's base time).
+    inc = 0
+    for a, b in zip(moves, moves[1:]):
+        if a["clock_ms"] is not None and b["clock_ms"] is not None:
+            inc = max(inc, b["clock_ms"] - a["clock_ms"])
+    spent: list[int] = []
+    prev = None
+    for m in moves:
+        if m["clock_ms"] is not None:
+            if prev is not None:
+                s = prev + inc - m["clock_ms"]
+                if s >= 0:
+                    m["spent_ms"] = s
+                    spent.append(s)
+            prev = m["clock_ms"] + inc
+    contested = (lambda m: m["wc_before"] is not None
+                 and DECISIVE_DIFF <= m["wc_before"] <= 1 - DECISIVE_DIFF)
     qual = [m for m in moves
-            if m["piece_count"] < 28 and not m["is_only_move"]
-            and m["wc_loss"] is not None]
+            if contested(m) and m["piece_count"] < 28
+            and not m["is_only_move"] and m["wc_loss"] is not None]
     acc = (100.0 * (1.0 - sum(min(1.5, 10.0 * max(0.0, m["wc_loss"]))
                               for m in qual) / len(qual))
            if len(qual) >= MIN_MOVES else None)
     perfect = (sum(1 for m in qual if m["wc_loss"] <= 0.02) / len(qual)
                if len(qual) >= MIN_PERFECT_MOVES else None)
-    clocks = [m["clock_ms"] for m in moves if m["clock_ms"] is not None]
-    cv = (statistics.pstdev(clocks) / statistics.mean(clocks)
-          if len(clocks) >= MIN_MOVES and statistics.mean(clocks) else None)
+    cv = (statistics.pstdev(spent) / statistics.mean(spent)
+          if len(spent) >= MIN_MOVES and statistics.mean(spent) else None)
     run = cur = 0
     for m in moves:
         # a fast perfect move only means something when the position BEFORE
         # it was contested: in dead material every quiet move is
         # "engine-perfect" — both the lost shuffle (game 617) and the won
-        # conversion finish are noise; the 0.1..0.9 window keeps hard moves
-        # (a brillant from wc 0.02->0.90 starts at 0.02 and stays out: the
-        # burst signal is about defending live positions, not winning them)
-        live = (m["wc_before"] is not None
-                and DECISIVE_DIFF <= m["wc_before"] <= 1 - DECISIVE_DIFF)
-        fast_perfect = (m["piece_count"] < 28 and not m["is_only_move"]
+        # conversion finish are noise
+        fast_perfect = (contested(m) and m["piece_count"] < 28
+                        and not m["is_only_move"]
                         and m["wc_loss"] is not None
                         and m["wc_loss"] <= 0.02
-                        and m["clock_ms"] is not None
-                        and m["clock_ms"] < 2500
-                        and live)
+                        and m.get("spent_ms") is not None
+                        and m["spent_ms"] < 2500)
         cur = cur + 1 if fast_perfect else 0
         run = max(run, cur)
     return {"midgame_acc": acc, "perfect_rate": perfect, "clock_cv": cv,
-            "burst": run, "qual_moves": len(qual), "clock_moves": len(clocks)}
+            "burst": run, "qual_moves": len(qual), "clock_moves": len(spent)}
 
 
 def _slots(conn: sqlite3.Connection, policy: str) -> dict[tuple[int, str], list[dict]]:
@@ -125,9 +142,10 @@ def _score(st: dict, ref: dict) -> tuple[int, list[dict]]:
         p = 2 if pc >= 98 else 1 if pc >= 95 else 0
         add("flat_clock", "mild" if p == 1 else "strong" if p else "normal",
             {"value": round(st["clock_cv"], 2), "percentile": round(pc)}, p)
-    p = 2 if st["burst"] >= 3 else 1 if st["burst"] >= 2 else 0
-    add("fast_perfect_burst", "strong" if p == 2 else "mild" if p else "normal",
-        {"value": st["burst"], "pool_burst_p99": ref["burst_p99"]}, p)
+    pb = _pct_rank(st["burst"], ref["burst"])
+    add("fast_perfect_burst", "strong" if pb >= 99 else "mild" if pb >= 95 else "normal",
+        {"value": st["burst"], "percentile": round(pb)},
+        2 if pb >= 99 else 1 if pb >= 95 else 0)
     return pts, signals
 
 
@@ -140,11 +158,11 @@ def _ref(ref_stats: list[dict]) -> dict:
                      if s["clock_cv"] is not None),
         "perfect": sorted(s["perfect_rate"] for s in ref_stats
                           if s["perfect_rate"] is not None),
+        "burst": sorted(s["burst"] for s in ref_stats if s is not None),
         "perfect_share": round(
-            sum(1 for s in ref_stats if s["perfect_rate"] == 1.0)
+            sum(1 for s in ref_stats if s and s["perfect_rate"] == 1.0)
             / max(1, sum(1 for s in ref_stats
-                         if s["perfect_rate"] is not None)), 3),
-        "burst_p99": 3,
+                         if s and s["perfect_rate"] is not None)), 3),
         "n_slots": len(ref_stats),
     }
 

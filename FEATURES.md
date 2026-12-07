@@ -83,12 +83,13 @@ Dates refer to when it shipped (see CHANGELOG.md).
   all. All filters survive a page refresh. *Use: "show me my unanalyzed blitz
   losses" — tomorrow they're still set.*
 - **Fair-play suspicion dot** (2026-12-07) — each analyzed game's opponent is
-  scored against your own 1,200-game reference pool: midgame-accuracy tail,
-  engine-perfect rate, metronome clock, fast perfect-move bursts. A colored
-  dot + tooltip ("no flags" … "highly suspicious"); the game page lists every
-  signal with its percentile. Bursts only count moves in contested
-  positions (a king shuffle in a dead ending — lost or won — is not
-  "engine-perfect"). It is
+  scored against your own reference pool: accuracy tail, engine-perfect rate,
+  metronome clock (per-move TIME SPENT — chess.com only ships the remaining
+  clock, so spend is derived), fast perfect-move bursts. Every move signal
+  counts only contested positions (win chance 0.1-0.9): in a dead ending —
+  lost or won — any quiet move is "engine-perfect", so shuffles there are
+  noise. A colored dot + tooltip ("no flags" … "highly suspicious"); the
+  game page lists every signal with its percentile. It is
   a suspicion signal, never an accusation. *Use: spot which opponents' play
   deserved a second look.*
 - **Site logo** (2026-12-04) — every game card and the game page header show
