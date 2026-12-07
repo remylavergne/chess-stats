@@ -14,8 +14,8 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   opt-in (Settings → Database backups, interval 1–720 h, default 168; the
   timer restarts on every snapshot, manual included) and keeps the newest
   1–100 snapshots (default 10), pruning the rest. Each listed snapshot can
-  be downloaded or deleted; restoring = pointing Settings → Database at a
-  snapshot file.
+  be downloaded or deleted; restoring = stop the app, copy a snapshot over
+  the live database file (path shown on the Database card), start again.
 - **Account watch tracks by account id, not handle** — players rename, and a
   bare handle check then quietly judges the wrong account. Each watched
   handle stores the site's account id from the first good sighting
