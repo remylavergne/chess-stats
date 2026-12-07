@@ -26,7 +26,8 @@ from .report import chat
 MISSED_WIN_BEFORE = 0.65
 MISSED_WIN_LOSS = 0.06
 NON_ERROR_LABELS = ("brilliant", "best", "excellent", "good", "dubious", "inaccuracy")
-MAX_MOMENTS = 12          # blunders + brilliants + missed wins, then worst mistakes
+MAX_MOMENTS = 12          # costliest errors kept; brilliant is unconditional
+MERGE_GAP = 2             # same-side errors within this many plies = one episode
 TIME_TROUBLE_MS = 30_000  # clock left AFTER the move
 
 COACH_SYSTEM = """You are a chess coach writing ONE debrief of a full \
@@ -157,27 +158,59 @@ def is_missed_win(label: str, wc_before: float, wc_loss: float) -> bool:
 
 def significant_moments(conn: sqlite3.Connection, game_id: int, pol_id: int,
                         run_id: int) -> list[dict]:
-    """Dashboard markers, ply order: every blunder and brilliant, every missed
-    win, then the worst mistakes until MAX_MOMENTS. Each entry {ply, kind}
-    with kind in blunder/brilliant/missed_win/mistake."""
+    """Chart markers / narration units, ply order. Brilliant is unconditional;
+    errors (blunder, missed win, mistake) compete on real cost: the
+    MAX_MOMENTS costliest ones by win-chance loss are kept, and same-side
+    errors within MERGE_GAP plies collapse into ONE episode — a single card,
+    a single explanation — anchored on the costliest ply with the absorbed
+    plies listed in `merged`. Entries {ply, kind[, merged]} with kind in
+    blunder/brilliant/missed_win/mistake."""
     rows = conn.execute(
         """SELECT m.ply, ml.label, ml.wc_before, ml.wc_loss FROM move m
            JOIN move_label ml ON ml.move_id=m.id
             AND ml.policy_id=? AND ml.eval_run_id=?
            WHERE m.game_id=?""", (pol_id, run_id, game_id)).fetchall()
-    must: list[dict] = []
-    mistakes: list[tuple[int, float]] = []
+    brilliant: list[dict] = []
+    errors: list[dict] = []
     for r in rows:
-        if r["label"] in ("blunder", "brilliant"):
-            must.append({"ply": r["ply"], "kind": r["label"]})
-        elif is_missed_win(r["label"], r["wc_before"], r["wc_loss"]):
-            must.append({"ply": r["ply"], "kind": "missed_win"})
+        if r["label"] == "brilliant":
+            brilliant.append({"ply": r["ply"], "kind": "brilliant"})
+        elif r["label"] == "blunder" or is_missed_win(
+                r["label"], r["wc_before"], r["wc_loss"]):
+            kind = "blunder" if r["label"] == "blunder" else "missed_win"
+            errors.append({"ply": r["ply"], "kind": kind,
+                           "cost": r["wc_loss"] or 0.0})
         elif r["label"] == "mistake":
-            mistakes.append((r["ply"], r["wc_loss"] or 0.0))
-    mistakes.sort(key=lambda t: -t[1])
-    for ply, _ in mistakes[:max(0, MAX_MOMENTS - len(must))]:
-        must.append({"ply": ply, "kind": "mistake"})
-    return sorted(must, key=lambda m: m["ply"])
+            errors.append({"ply": r["ply"], "kind": "mistake",
+                           "cost": r["wc_loss"] or 0.0})
+    # costliest errors kept; the rest ride on the chart labels only
+    keep = sorted(sorted(errors, key=lambda e: -e["cost"])[:MAX_MOMENTS],
+                  key=lambda e: e["ply"])
+    merged: list[dict] = []
+    taken = [False] * len(keep)
+    for i, e in enumerate(keep):
+        if taken[i]:
+            continue
+        group = [e]
+        taken[i] = True
+        parity, last = e["ply"] % 2, e["ply"]
+        for j in range(i + 1, len(keep)):
+            if taken[j] or keep[j]["ply"] % 2 != parity:
+                continue  # opponent ply: never in this episode, own groups later
+            if keep[j]["ply"] - last > MERGE_GAP:
+                break     # sorted: same-side errors only get further away
+            group.append(keep[j])
+            taken[j] = True
+            last = keep[j]["ply"]
+        if len(group) == 1:
+            merged.append({"ply": e["ply"], "kind": e["kind"]})
+        else:
+            anchor = max(group, key=lambda x: x["cost"])
+            merged.append({
+                "ply": anchor["ply"], "kind": anchor["kind"],
+                "merged": sorted(x["ply"] for x in group
+                                 if x["ply"] != anchor["ply"])})
+    return sorted(brilliant + merged, key=lambda m: m["ply"])
 
 
 def _pattern_hint(conn: sqlite3.Connection, position_id: int) -> str | None:
@@ -192,8 +225,11 @@ def _pattern_hint(conn: sqlite3.Connection, position_id: int) -> str | None:
 
 
 def moment_payload(conn: sqlite3.Connection, game_id: int, ply: int,
-                   kind: str, policy: str = "chesscom_like_v2") -> dict:
-    """All facts for ONE moment + enough game context for one LLM call."""
+                   kind: str, policy: str = "chesscom_like_v2",
+                   merged: list[int] | None = None) -> dict:
+    """All facts for ONE moment + enough game context for one LLM call.
+    `merged` = plies absorbed into this episode (same side, nearby): they
+    arrive as `neighbours` so the one explanation covers the sequence."""
     pol_id, run_id = resolve_run(conn, game_id, policy)
     facts = _move_facts(conn, game_id, pol_id, run_id, ply)
     g = conn.execute("SELECT result, termination FROM game WHERE id=?",
@@ -204,13 +240,19 @@ def moment_payload(conn: sqlite3.Connection, game_id: int, ply: int,
     pid = conn.execute("SELECT played_position_id p FROM move WHERE game_id=? AND ply=?",
                        (game_id, ply)).fetchone()["p"]
     facts["kind"] = kind
-    return {
+    out = {
         "result": g["result"], "termination": g["termination"],
         "owner_color": owner,
         "opening": {"eco": op["eco"], "name": op["name"]} if op else None,
         "moment": facts,
         "pattern": _pattern_hint(conn, pid),
     }
+    if merged:
+        out["neighbours"] = [
+            {k: _move_facts(conn, game_id, pol_id, run_id, p)[k]
+             for k in ("ply", "san", "label", "wc_loss_pct")}
+            for p in sorted(merged)]
+    return out
 
 
 MOMENT_SYSTEM = """You are a chess coach explaining ONE critical moment of a \
@@ -232,7 +274,10 @@ check the rook lift one rank up"), never generic ("be more careful").
 If kind is "missed_win": the player was clearly winning and this move let the \
 win slip without an outright error — say what the winning idea was. If kind \
 is "brilliant": explain why the move deserves the badge. If the move belongs \
-to the opponent, frame it as what the owner must recognize and respond to.
+to the opponent, frame it as what the owner must recognize and respond to. \
+If the facts carry "neighbours", this is ONE episode: the anchor move plus \
+nearby same-side moves — weave them into the single explanation (name each \
+neighbour by its SAN), it is one bad sequence, not separate games.
 
 Rules: second person ("you") for the owner's moves. Percentages are win \
 chances — phrase them as percentages. Mention the clock/time-trouble fact \
@@ -254,7 +299,8 @@ def owner_player_id(conn: sqlite3.Connection, game_id: int) -> int | None:
 
 def generate_moment(conn: sqlite3.Connection, game_id: int, ply: int,
                     kind: str, policy: str = "chesscom_like_v2",
-                    force: bool = False) -> dict:
+                    force: bool = False,
+                    merged: list[int] | None = None) -> dict:
     """One LLM call per moment; cached in moment_coach per language."""
     owner = owner_player_id(conn, game_id)
     lang = llm_config.current_language(conn, owner)
@@ -267,7 +313,7 @@ def generate_moment(conn: sqlite3.Connection, game_id: int, ply: int,
             return {"game_id": game_id, "ply": ply, "title": row["title"],
                     "body_md": row["body_md"], "model": row["model"],
                     "updated_utc": row["updated_utc"], "cached": True}
-    payload = moment_payload(conn, game_id, ply, kind, policy)
+    payload = moment_payload(conn, game_id, ply, kind, policy, merged=merged)
     reply = chat(
         [{"role": "system",
           "content": MOMENT_SYSTEM + llm_config.language_instruction(lang)},
@@ -319,7 +365,8 @@ def generate_moments(conn: sqlite3.Connection, game_id: int,
     out = []
     for i, m in enumerate(moments):
         out.append(generate_moment(conn, game_id, m["ply"], m["kind"],
-                                   policy, force=force))
+                                   policy, force=force,
+                                   merged=m.get("merged")))
         if progress_cb:
             progress_cb(i + 1, len(moments), m["ply"])
     return out

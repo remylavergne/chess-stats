@@ -5,6 +5,15 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-07
+- **Coached moments: costlier errors only, sequences merged** — a game no
+  longer gets a card per labeled mistake. The 12 costliest errors (by win-
+  chance loss) get cards; brilliants always do; cheap mistakes ride on the
+  chart's label dots only. Two of your own errors within 2 plies of each
+  other collapse into ONE episode — one card anchored on the costlier move,
+  the absorbed plies listed as `+N` in its header — and the LLM is told
+  they are one bad sequence (it sees each absorbed move's SAN and cost), so
+  a 4-error scramble gets one focused explanation instead of four
+  near-identical ones (game 518: 22 markers → 11 cards).
 - **Database backups** — Settings gets a Backups card: one verified
   snapshot of the whole database (games, analysis, settings) per period in
   a `backups/` folder next to the database. Every snapshot passes

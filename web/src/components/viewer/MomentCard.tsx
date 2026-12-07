@@ -40,6 +40,8 @@ registerFr({
   "opponent error — engine facts only; ask the coach about it below.":
     "erreur de l’adversaire — seuls les faits du moteur ; interrogez le coach à ce sujet ci-dessous.",
   "Coach this game's moments": "Commenter les moments de cette partie",
+  "merged with your nearby errors: one explanation for the sequence":
+    "fusionné avec tes erreurs proches : une seule explication pour la séquence",
 });
 
 /** first square pair of a UCI token ('e2e4' -> [from,to]) */
@@ -101,6 +103,12 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
             {t(KIND_NAME[mark.kind])}
           </span>
           <span className="font-semibold">{moveNo(move.ply)}{move.san}</span>
+          {mark.merged && mark.merged.length > 0 && (
+            <span className="text-xs text-muted-foreground"
+                  title={t("merged with your nearby errors: one explanation for the sequence")}>
+              (+{mark.merged.map((p) => moveNo(p)).join(" +")})
+            </span>
+          )}
           <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${isYou ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"}`}>
             {whoName}{isYou ? "" : ` (${t(mover)})`}
           </span>

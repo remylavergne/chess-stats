@@ -59,7 +59,7 @@ export interface FairPlay {
 }
 
 export type MomentKind = "blunder" | "brilliant" | "missed_win" | "mistake";
-export interface MomentMark { ply: number; kind: MomentKind; }
+export interface MomentMark { ply: number; kind: MomentKind; merged?: number[]; }
 export interface MomentEntry {
   ply: number; title: string | null; body_md: string;
   model: string; updated_utc: number;
