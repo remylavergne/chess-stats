@@ -5,20 +5,22 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-07
-- **Fair-play burst: only contested positions count** — a game 617-style
-  "worth a second look" came from a 4-move fast "engine-perfect" burst that
-  was just a king shuffle in a dead 4-piece ending (every move there is
-  "perfect"). Bursts now need a contested position before the move (win
-  chance 0.1-0.9 — the dead-WON conversion finish is the same noise class):
-  game 617 goes to no-flags, and across the reference pool the 3+ "strong"
-  burst tier dropped from 5 slots to 0 (dead noise gone).
-- **Fair-play perfect-rate: pool tail replaces the dead gate** — the old
-  rule (100% engine-perfect AND accuracy ≥ 99) matched literally zero real
-  players in a 1,232-slot pool, so the signal could never fire. It now
-  scores like the other signals: percentile ≥ p95 +1, ≥ p99 +2. Effect:
-  suspicious opponent slots 1 → 7 (high-accuracy + metronome-clock tails
-  now actually surface); "watch" 85 → 87; game 617 clear (burst 0,
-  perfect-rate p33).
+- **Fair-play clock: spend per move, not the remaining clock** — deep-diving
+  the two "suspicious" opponents (games 200/253) showed the "metronome
+  clock" flag was an artifact: chess.com ships the REMAINING clock per move,
+  and its CV shrinks just because a long rapid game runs at even pace —
+  every slow game looked robotic. Spend is now derived
+  (prev_own_clock + inc − cur_own_clock; the increment is recovered from the
+  clock jumps) and the pool re-scored: "suspicious" drops from 7 slots to 2,
+  and game 200 (tanmay8280) is clear — its blunders at move 6/16/20 had been
+  ignored because opening moves fell outside the midgame sample.
+- **Fair-play signals all gated on contested positions + pool-tail bursts** —
+  accuracy/perfect-rate/burst now share the contested window (win chance
+  0.1-0.9 before the move), and burst tiers are pool percentiles (p95 +1,
+  p99 +2) instead of fixed 2/3-move counts (the old fixed tier-2 fired on
+  ~8% of slots — noise). Net pool effect: clear 1021 → 1110, "watch" 206 →
+  120, "suspicious" 4 → 2, game 617 → "watch" again (its 3-move shuffle run
+  is now only a mild +1, percentile-honest).
 
 ## 2026-12-06
 - **Coach explanations: your moments, not the opponent's mistakes** —

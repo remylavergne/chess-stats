@@ -48,7 +48,7 @@ export interface Analysis {
 export type FairPlayLevel = "clear" | "watch" | "suspicious" | "highly_suspicious" | "unknown";
 export interface FairPlaySignal {
   key: string; verdict: "normal" | "mild" | "strong";
-  value?: number; percentile?: number; gate?: number; pool_burst_p99?: number;
+  value?: number; percentile?: number; gate?: number;
 }
 export interface FairPlay {
   side: "white" | "black" | null;
