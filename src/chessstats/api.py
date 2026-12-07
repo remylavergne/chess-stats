@@ -857,7 +857,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             pol_id, run_id = coach.resolve_run(conn, game_id, "chesscom_like_v2")
         except LookupError as e:
             raise HTTPException(404, str(e))
-        if not coach.significant_moments(conn, game_id, pol_id, run_id):
+        if not coach.moments_to_narrate(conn, game_id, pol_id, run_id):
             coach.set_request_status(conn, game_id, "done")
             return {"game_id": game_id, "status": "done"}
         coach.set_request_status(conn, game_id, "queued")
@@ -1502,14 +1502,14 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 except LookupError:
                     continue
                 if coach.cached_debrief(w, gid) is not None:
-                    km = coach.significant_moments(w, gid, pol_id, run_id)
+                    km = coach.moments_to_narrate(w, gid, pol_id, run_id)
                     cm = coach.cached_moments(w, gid)
                     if all(m["ply"] in cm for m in km):
                         continue  # fully covered (manual generate / backfill)
                 coach.set_request_status(w, gid, "running")
                 try:
                     coach.generate_debrief(w, gid, "chesscom_like_v2")
-                    if coach.significant_moments(w, gid, pol_id, run_id):
+                    if coach.moments_to_narrate(w, gid, pol_id, run_id):
                         coach.generate_moments(w, gid, "chesscom_like_v2")
                     coach.set_request_status(w, gid, "done")
                 except Exception as e:

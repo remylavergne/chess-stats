@@ -5,6 +5,16 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-06
+- **Coach explanations: your moments, not the opponent's mistakes** —
+  moment explanations used to cover every flagged moment, and roughly half
+  of them (47%) narrated the opponent's blunders and mistakes at your own
+  LLM cost. Now explanations are generated only for your moments and your
+  opponent's brilliants; opponent errors keep their chart marker but show
+  as one thin line (move, win%, clock, label) instead of a full board card.
+  "Ask the coach" still answers about any move on demand. Note: the moment
+  list itself is uncapped — every blunder, brilliant and missed win always
+  makes it (only the mistakes filler stops at 12), so long games keep all
+  their turning points, just mostly as thin lines now.
 - **Fix — drills from one game no longer stack** — three blunders in a row
   from the same game (adjacent plies, near-identical positions) came back to
   back in the deck and read as the same drill repeated. The deck now caps

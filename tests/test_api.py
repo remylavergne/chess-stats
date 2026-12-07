@@ -439,6 +439,20 @@ def _analyzed_game(c: TestClient) -> dict:
     return next(x for x in games if x["analyzed"] and x["plies"])
 
 
+def _narratable_game(c: TestClient) -> dict:
+    """First analyzed game with >=1 narratable moment (owner's side, or an
+    opponent brilliant) — the narration filter leaves the other games'
+    moment lists unexplained on purpose."""
+    for x in c.get("/games", params={"limit": 500}).json():
+        if not (x["analyzed"] and x["plies"]):
+            continue
+        a = c.get(f"/games/{x['id']}/analysis").json()
+        if any(("white" if mm["ply"] % 2 == 0 else "black") == a["owner_color"]
+               or mm["kind"] == "brilliant" for mm in a["moments"]):
+            return x
+    raise AssertionError("fixture has no analyzed game with narratable moments")
+
+
 def test_moment_endpoints_and_cache(client, monkeypatch):
     """POST /moments runs the LLM per significant moment (thread), GET polls;
     second POST is cached, chat call count proves it."""
@@ -450,7 +464,7 @@ def test_moment_endpoints_and_cache(client, monkeypatch):
         return "Quiet win gone.\nBody prose about the missed idea."
 
     monkeypatch.setattr(coach, "chat", fake_chat)
-    g = _analyzed_game(c)
+    g = _narratable_game(c)
     gid = g["id"]
     a = c.get(f"/games/{gid}/analysis").json()
     assert a["moments"] and a["moment_coach"] == {}
@@ -468,7 +482,11 @@ def test_moment_endpoints_and_cache(client, monkeypatch):
             break
         time.sleep(0.2)
     assert m["status"] == "done", m
-    expected = {mm["ply"] for mm in a["moments"]}
+    # only own-side moments (+opponent brilliants) get narrated; the marker
+    # list (a["moments"]) stays whole
+    expected = {mm["ply"] for mm in a["moments"]
+                if ("white" if mm["ply"] % 2 == 0 else "black")
+                == a["owner_color"] or mm["kind"] == "brilliant"}
     assert {int(k) for k in m["moments"]} == expected
     entry = m["moments"][str(next(iter(expected)))]
     assert entry["title"] == "Quiet win gone."
@@ -519,7 +537,7 @@ def test_significant_moments_kinds(client):
 def test_moment_payload_facts(client, monkeypatch):
     """What the LLM is shown: engine facts, phase, clock, pattern, result."""
     c, _ = client
-    g = _analyzed_game(c)
+    g = _narratable_game(c)
     a = c.get(f"/games/{g['id']}/analysis").json()
     mm = a["moments"][0]
     payload = coach.moment_payload(open_db(client_db(client)), g["id"], mm["ply"], mm["kind"])
@@ -586,8 +604,16 @@ def test_auto_coach_after_refresh(tmp_path, monkeypatch):
         d = c.get(f"/games/{g}/coach").json()
         assert d and d["title"] == "Auto title.", g
         m = c.get(f"/games/{g}/moments").json()
-        assert m["status"] == "done" and m["moments"], g
-        assert m["moments"][next(iter(m["moments"]))]["body_md"] == "Auto body prose."
+        assert m["status"] == "done", g
+        # narrated = own-side moments + opponent brilliants; games whose
+        # significant moments are all opponent errors stay empty (no payment)
+        a = c.get(f"/games/{g}/analysis").json()
+        expected = {mm["ply"] for mm in a["moments"]
+                    if ("white" if mm["ply"] % 2 == 0 else "black")
+                    == a["owner_color"] or mm["kind"] == "brilliant"}
+        assert {int(k) for k in m["moments"]} == expected, g
+        if expected:
+            assert m["moments"][next(iter(m["moments"]))]["body_md"] == "Auto body prose."
 
 
 def test_auto_coach_skips_fully_covered(tmp_path, monkeypatch):
