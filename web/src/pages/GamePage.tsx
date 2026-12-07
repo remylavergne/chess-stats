@@ -83,8 +83,8 @@ registerFr({
   "your winning probability before and after the move, straight from the engine evaluation. The board shows your move in its label colour and the engine's best move as a green arrow.":
     "votre probabilité de victoire avant et après le coup, directement issue de l’évaluation du moteur. L’échiquier affiche votre coup dans la couleur de son libellé et le meilleur coup du moteur par une flèche verte.",
   explanations: "explications",
-  "written by the local coach model on request (Explain all moments); they are stored per game, ↻ redo regenerates them.":
-    "rédigées par le modèle coach local à la demande (Expliquer tous les moments) ; elles sont stockées par partie, ↻ refaire les régénère.",
+  "written by the local coach model on request (Explain all moments); they are stored per game, ↻ redo regenerates them. Opponent errors keep only the engine facts — explanations cover your moments and opponent brilliants.":
+    "rédigées par le modèle coach local à la demande (Expliquer tous les moments) ; elles sont stockées par partie, ↻ refaire les régénère. Les erreurs de l'adversaire gardent seuls les faits du moteur — les explications couvrent vos moments et les coups brillants de l'adversaire.",
 });
 
 /** Public player page for the scraped source (pgn imports have none). */
@@ -226,6 +226,13 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
   if (!a) return <div className="p-8 text-muted-foreground">{t("loading game…")}</div>;
 
   const sortedMoments = [...a.moments].sort((x, y) => x.ply - y.ply);
+  // moments the coach actually narrates (your side + opponent brilliants);
+  // the rest are thin opponent rows — progress counts and the explain
+  // buttons follow the narrated subset, not the whole marker list
+  const narratable = a.owner_color == null ? sortedMoments
+    : sortedMoments.filter((m) =>
+        (m.ply % 2 === 0 ? "white" : "black") === a.owner_color
+        || m.kind === "brilliant");
   const running = status === "queued" || status === "running";
 
   return (
@@ -328,9 +335,9 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
       {/* significant moments */}
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-base font-semibold">{t("Significant moments ({n})", { n: sortedMoments.length })}</h2>
-        {running && <span className="text-sm text-muted-foreground animate-pulse">{t("coach is writing the explanations… ({a}/{b})", { a: Object.keys(moments).length, b: sortedMoments.length })}</span>}
+        {running && <span className="text-sm text-muted-foreground animate-pulse">{t("coach is writing the explanations… ({a}/{b})", { a: Object.keys(moments).length, b: narratable.length })}</span>}
         {status === "failed" && <span className="text-sm text-destructive">{t("generation failed — retry")}</span>}
-        {!running && sortedMoments.length > 0 && Object.keys(moments).length < sortedMoments.length && (
+        {!running && narratable.length > 0 && Object.keys(moments).length < narratable.length && (
           <Button size="sm" onClick={generateMoments}>{t("Explain all moments")}</Button>
         )}
         {status === "done" && Object.keys(moments).length > 0 && (
@@ -343,7 +350,7 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
       <How storeKey="chessstats.how.moments">
         <Def term={t("what makes a moment")}>{t("every blunder, every brilliant move, and every missed win — you were winning (≥65%) and threw away ≥6 points of win chance without blundering. If the list is long, the worst mistakes fill the remaining slots (max 12), so the games' real turning points always make it.")}</Def>
         <Def term={t("win X → Y%")}>{t("your winning probability before and after the move, straight from the engine evaluation. The board shows your move in its label colour and the engine's best move as a green arrow.")}</Def>
-        <Def term={t("explanations")}>{t("written by the local coach model on request (Explain all moments); they are stored per game, ↻ redo regenerates them.")}</Def>
+        <Def term={t("explanations")}>{t("written by the local coach model on request (Explain all moments); they are stored per game, ↻ redo regenerates them. Opponent errors keep only the engine facts — explanations cover your moments and opponent brilliants.")}</Def>
       </How>
       <div className="flex flex-col gap-4">
         {sortedMoments.map((m) => {

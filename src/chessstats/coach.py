@@ -81,6 +81,15 @@ def resolve_run(conn: sqlite3.Connection, game_id: int,
     return pol["id"], run["e"]
 
 
+def owner_color(conn: sqlite3.Connection, game_id: int) -> str | None:
+    """The account owner's color in a game (None if no self side)."""
+    r = conn.execute(
+        """SELECT gp.color FROM game_player gp JOIN player p ON p.id=gp.player_id
+           WHERE gp.game_id=? AND p.account_id IS NOT NULL LIMIT 1""",
+        (game_id,)).fetchone()
+    return r["color"] if r else None
+
+
 def _move_facts(conn: sqlite3.Connection, game_id: int, pol_id: int,
                 run_id: int, ply: int) -> dict:
     """Engine facts for one ply (same join as the analysis endpoint) plus the
@@ -189,10 +198,7 @@ def moment_payload(conn: sqlite3.Connection, game_id: int, ply: int,
     facts = _move_facts(conn, game_id, pol_id, run_id, ply)
     g = conn.execute("SELECT result, termination FROM game WHERE id=?",
                      (game_id,)).fetchone()
-    owner = conn.execute(
-        """SELECT gp.color FROM game_player gp JOIN player p ON p.id=gp.player_id
-           WHERE gp.game_id=? AND p.account_id IS NOT NULL LIMIT 1""",
-        (game_id,)).fetchone()
+    owner = owner_color(conn, game_id)
     op = conn.execute("SELECT eco, name FROM opening WHERE game_id=?",
                       (game_id,)).fetchone()
     pid = conn.execute("SELECT played_position_id p FROM move WHERE game_id=? AND ply=?",
@@ -200,7 +206,7 @@ def moment_payload(conn: sqlite3.Connection, game_id: int, ply: int,
     facts["kind"] = kind
     return {
         "result": g["result"], "termination": g["termination"],
-        "owner_color": owner["color"] if owner else None,
+        "owner_color": owner,
         "opening": {"eco": op["eco"], "name": op["name"]} if op else None,
         "moment": facts,
         "pattern": _pattern_hint(conn, pid),
@@ -285,14 +291,31 @@ def generate_moment(conn: sqlite3.Connection, game_id: int, ply: int,
             "cached": False}
 
 
+def moments_to_narrate(conn: sqlite3.Connection, game_id: int,
+                       pol_id: int, run_id: int) -> list[dict]:
+    """Which significant moments get an LLM explanation: every moment on the
+    owner's side, plus opponent BRILLIANTS only (worth recognizing when they
+    land on you). Opponent blunders/mistakes/missed wins stay as chart
+    markers (engine facts, free): paying the coach model to essay on their
+    errors was ~47 % of the calls (188/403 corpus rows) and teaches less
+    than it costs. A game with no self side (browsing) keeps everything."""
+    sig = significant_moments(conn, game_id, pol_id, run_id)
+    color = owner_color(conn, game_id)
+    if color is None:
+        return sig
+    return [m for m in sig
+            if ("white" if m["ply"] % 2 == 0 else "black") == color
+            or m["kind"] == "brilliant"]
+
+
 def generate_moments(conn: sqlite3.Connection, game_id: int,
                      policy: str = "chesscom_like_v2", force: bool = False,
                      progress_cb=None) -> list[dict]:
-    """Generate every significant moment's explanation, sequentially; each
-    row commits on its own so partial results are usable. progress_cb(done,
-    total, ply) for callers that poll."""
+    """Generate every narration-worthy moment's explanation, sequentially;
+    each row commits on its own so partial results are usable. progress_cb
+    (done, total, ply) for callers that poll."""
     pol_id, run_id = resolve_run(conn, game_id, policy)
-    moments = significant_moments(conn, game_id, pol_id, run_id)
+    moments = moments_to_narrate(conn, game_id, pol_id, run_id)
     out = []
     for i, m in enumerate(moments):
         out.append(generate_moment(conn, game_id, m["ply"], m["kind"],
@@ -343,10 +366,7 @@ def debrief_payload(conn: sqlite3.Connection, game_id: int,
     if not g:
         raise LookupError("game not found")
     # which side is the account owner (the player linked to an account)
-    owner = conn.execute(
-        """SELECT gp.color FROM game_player gp JOIN player p ON p.id=gp.player_id
-           WHERE gp.game_id=? AND p.account_id IS NOT NULL LIMIT 1""",
-        (game_id,)).fetchone()
+    owner = owner_color(conn, game_id)
 
     losses: dict[str, list[float]] = {"white": [], "black": []}
     label_counts: dict[str, dict[str, int]] = {"white": {}, "black": {}}
@@ -393,7 +413,7 @@ def debrief_payload(conn: sqlite3.Connection, game_id: int,
         moments.append(facts)
     return {
         "result": g["result"], "termination": g["termination"],
-        "owner_color": owner["color"] if owner else None,
+        "owner_color": owner,
         "opening": {"eco": op["eco"], "name": op["name"]} if op else None,
         "accuracy": {c: round(accuracy_from_losses(v), 1) if v else 0.0
                      for c, v in losses.items()},
