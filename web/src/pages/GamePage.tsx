@@ -39,6 +39,12 @@ registerFr({
   "Analyze on Lichess ↗": "Analyser sur Lichess ↗",
   "opens lichess.org/paste with this game (auto-import + analysis via the chess-to-lichess extension)":
     "ouvre lichess.org/paste avec cette partie (import + analyse automatiques via l’extension chess-to-lichess)",
+  "PGN ↓": "PGN ↓",
+  "save this game as a PGN file (importable on chess.com / lichess)":
+    "enregistrer cette partie en fichier PGN (importable sur chess.com / lichess)",
+  "copy PGN": "copier le PGN",
+  "copy the PGN to the clipboard": "copier le PGN dans le presse-papier",
+  "copied!": "copié !",
   "no moves in this game": "aucun coup dans cette partie",
   // PGN termination values (same keys/values as GamesPage; last-wins merge)
   normal: "fin normale", Normal: "fin normale",
@@ -149,6 +155,7 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
   const [err, setErr] = useState<string | null>(null);
   const [activePly, setActivePly] = useState<number | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [pgnCopied, setPgnCopied] = useState(false);
   const poll = useRef<number | null>(null);
 
   useEffect(() => {
@@ -181,6 +188,29 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
 
   const moveByPly = useMemo(
     () => new Map((a?.moves ?? []).map((m) => [m.ply, m])), [a]);
+
+  function downloadPgn() {
+    if (!a) return;
+    const url = URL.createObjectURL(new Blob([gamePgn(a)], { type: "application/x-chess-pgn" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `chessstats-game-${a.game_id}.pgn`;
+    // Firefox ignores clicks on detached anchors; Safari can race an
+    // immediate revoke — append, click, remove, revoke after the handoff
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function copyPgn() {
+    if (!a) return;
+    try {
+      await navigator.clipboard.writeText(gamePgn(a));
+      setPgnCopied(true);
+      setTimeout(() => setPgnCopied(false), 1500);
+    } catch { /* clipboard blocked (no permission): the download button remains */ }
+  }
 
   function openInLichess() {
     if (!a) return;
@@ -274,6 +304,14 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
         <Button size="sm" variant="outline" onClick={openInLichess}
                 title={t("opens lichess.org/paste with this game (auto-import + analysis via the chess-to-lichess extension)")}>
           {t("Analyze on Lichess ↗")}
+        </Button>
+        <Button size="sm" variant="outline" onClick={downloadPgn}
+                title={t("save this game as a PGN file (importable on chess.com / lichess)")}>
+          {t("PGN ↓")}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={copyPgn}
+                title={t("copy the PGN to the clipboard")}>
+          {pgnCopied ? t("copied!") : t("copy PGN")}
         </Button>
         <Button size="sm" variant="outline" aria-pressed={shareOpen}
                 title={t("draw a shareable image of this game")}

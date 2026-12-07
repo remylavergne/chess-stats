@@ -174,6 +174,11 @@ Dates refer to when it shipped (see CHANGELOG.md).
   for each side on the same game. *Use: settle the "why does lichess say 91"
   question with one glance.*
 - **Opponent profile links** — jump to chess.com/lichess profile.
+- **PGN export** (2026-12-07) — "PGN ↓" saves the game as a standard PGN
+  file (`chessstats-game-<id>.pgn`) with the full header block (site, date,
+  time control, rated/casual, ECO/opening, result), and "copy PGN" puts the
+  same text on the clipboard. Importable on chess.com and lichess.
+  *Use: keep or share the raw game, not just the picture.*
 - **Share card** (2026-12-05) — a "Share card" button in the game header
   draws a light 1080×724 social image of the game (@2× → 2160×1448 px):
   site (logo + name), date, time class (with the app's time-class icon),
