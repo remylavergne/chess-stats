@@ -293,6 +293,7 @@ export interface LlmSettings {
   purge_enabled: boolean; purge_older_than_days: number;
   purge_embeddings_enabled: boolean;
   opponent_watch_enabled: boolean; opponent_watch_interval_hours: number;
+  backup_enabled: boolean; backup_interval_hours: number; backup_keep: number;
   language: "en" | "fr";
 }
 
@@ -326,6 +327,12 @@ export interface ClosedAccount {
 }
 export interface OpponentClosedReport {
   accounts: ClosedAccount[]; n_games: number;
+}
+export interface BackupFile {
+  name: string; utc: number; bytes: number; games: number | null;
+}
+export interface BackupRunResult {
+  name: string; utc: number; bytes: number; games: number; pruned: string[];
 }
 export interface SettingsResponse {
   settings: LlmSettings; defaults: LlmSettings; env: Partial<LlmSettings>;
@@ -478,6 +485,12 @@ export const api = {
     j<OpponentClosedReport>("/api/settings/opponents/report"),
   opponentsWatchRun: () => j<{ job_id: number; status: string }>(
     "/api/settings/opponents/run", { method: "POST" }),
+  backups: () => j<{ backups: BackupFile[] }>("/api/settings/backups"),
+  backupRun: () => j<BackupRunResult>("/api/settings/backups/run",
+    { method: "POST" }),
+  backupDelete: (name: string) =>
+    j<{ deleted: string }>(`/api/settings/backups/${encodeURIComponent(name)}`,
+      { method: "DELETE" }),
   dbLocation: () => j<DbLocation>("/api/settings/db"),
   setDbLocation: (path: string, mode: "move" | "new") =>
     j<DbMoveResult>("/api/settings/db", {

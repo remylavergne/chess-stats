@@ -34,6 +34,12 @@ DEFAULTS: dict = {
     # Off by default — ~1 polite request per opponent per cycle.
     "opponent_watch_enabled": False,
     "opponent_watch_interval_hours": 168.0,   # 1..720 (weekly default)
+    # database backups: VACUUM INTO snapshot in <db-dir>/backups/ on a
+    # timer (Settings → backups runs one now too). Keeps the newest
+    # backup_keep files. Off by default — a snapshot is ~db-size on disk.
+    "backup_enabled": False,
+    "backup_interval_hours": 168.0,           # 1..720 (weekly default)
+    "backup_keep": 10,                        # 1..100
     # storage: delete generated coach text (moment explanations, debrief,
     # chat thread) of games older than the window. Games + engine analysis
     # are never touched. Off by default — deleting is opt-in (see purge.py)
@@ -179,7 +185,8 @@ def validate(patch: dict) -> dict:
             if not 0.0 <= val <= 2.0:
                 raise ValueError("temperature must be between 0 and 2")
         elif key in ("auto_sync_enabled", "purge_enabled",
-                     "purge_embeddings_enabled", "opponent_watch_enabled"):
+                     "purge_embeddings_enabled", "opponent_watch_enabled",
+                     "backup_enabled"):
             if not isinstance(val, bool):
                 raise ValueError(f"{key} must be a boolean")
         elif key == "purge_older_than_days":
@@ -203,6 +210,20 @@ def validate(patch: dict) -> dict:
                 raise ValueError("opponent_watch_interval_hours must be a number")
             if not 1.0 <= val <= 720.0:
                 raise ValueError("opponent_watch_interval_hours must be between 1 and 720")
+        elif key == "backup_interval_hours":
+            try:
+                val = float(val)
+            except (TypeError, ValueError):
+                raise ValueError("backup_interval_hours must be a number")
+            if not 1.0 <= val <= 720.0:
+                raise ValueError("backup_interval_hours must be between 1 and 720")
+        elif key == "backup_keep":
+            try:
+                val = int(val)
+            except (TypeError, ValueError):
+                raise ValueError("backup_keep must be an integer")
+            if not 1 <= val <= 100:
+                raise ValueError("backup_keep must be between 1 and 100")
         elif key in INT_KEYS:
             try:
                 val = int(val)

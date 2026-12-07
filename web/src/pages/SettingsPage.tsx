@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  api, type Account, type DbLocation, type LlmSettings,
+  api, type Account, type BackupFile, type DbLocation, type LlmSettings,
   type OpponentClosedReport, type OpponentWatchStatus,
   type PurgeStatus, type SettingsTestResult,
 } from "@/lib/api";
@@ -28,6 +28,27 @@ registerFr({
   "last check {when}": "dernière vérification {when}",
   "the full report — closed/gone accounts and the games you played against them — is on the opponents tab":
     "le compte rendu complet — comptes fermés / disparus et les parties jouées contre eux — est dans l’onglet Adversaires.",
+  "Database backups": "Sauvegardes de la base",
+  "Back the database up automatically": "Sauvegarder la base automatiquement",
+  "One verified snapshot per period in the backups/ folder next to the database — the newest ones are kept, older ones pruned. Save first to activate. Off by default.":
+    "Une copie vérifiée par période dans le dossier backups/ à côté de la base — les plus récentes sont gardées, les anciennes supprimées. Enregistrez d’abord pour activer. Désactivé par défaut.",
+  "1–720. 168 = once a week. Timer restarts on every backup, manual run included.":
+    "1–720. 168 = une fois par semaine. Le minuteur repart à chaque sauvegarde, y compris le déclenchement manuel.",
+  "Snapshots kept": "Copies conservées",
+  "1–100": "1–100",
+  "{n} game(s)": "{n} partie(s)",
+  "Back up now": "Sauvegarder maintenant",
+  "backing up…": "sauvegarde…",
+  "snapshot saved — {name} ({mb} MB, {n} games)": "copie enregistrée — {name} ({mb} Mo, {n} partie(s))",
+  " — {count} old backup(s) pruned": " — {count} sauvegarde(s) ancienne(s) supprimée(s)",
+  "{count} backup(s) on disk": "{count} sauvegarde(s) sur disque",
+  "no backup yet — run one now or turn on the weekly backup": "aucune sauvegarde — lancez-en une ou activez la sauvegarde hebdomadaire",
+  "delete backup {name}?": "supprimer la sauvegarde {name} ?",
+  "deleted {name}": "{name} supprimée",
+  "download": "télécharger",
+  "delete": "supprimer",
+  "A snapshot is a complete verified copy of everything (games, analysis, settings). Restore = copy the file over the database path — Settings → Database can point the app at it.":
+    "Une copie est un double complet et vérifié de tout (parties, analyses, réglages). Restaurer = remplacer le fichier de la base par la copie — Réglages → Base peut pointer l’application dessus.",
   "{n} opponent account(s) on record": "{n} compte(s) adverse(s) enregistré(s)",
   "Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted or renamed — the handle 404s), and last-seen timestamps. “unknown” = a network failure, never counted as closed.":
     "Aucun site ne publie d’état « signalé comme tricheur » — ce qui est détectable : fermé (banni ou fermé à la main, chess.com l’indique), disparu (supprimé ou renommé — le pseudo renvoie un 404), et les dates de dernière connexion. « inconnu » = un échec réseau, jamais compté comme fermé.",
@@ -382,6 +403,132 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
             </span>
           )}
         </div>
+        {msg && !err && <p className="text-sm text-success">{msg}</p>}
+        {err && <p className="text-sm text-destructive">{err}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Database backups: one verified VACUUM INTO snapshot per period (timer
+ * or this button), newest kept. Download/delete per snapshot; restoring is
+ * pointing Settings → Database at the file. */
+function BackupsCard({ enabled, interval, keep, onEnabled, onInterval,
+                      onKeep }: {
+  enabled: boolean; interval: number; keep: number;
+  onEnabled: (v: boolean) => void; onInterval: (v: number) => void;
+  onKeep: (v: number) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const [files, setFiles] = useState<BackupFile[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.backups().then((r) => setFiles(r.backups))
+      .catch((e) => setErr(String(e instanceof Error ? e.message : e)));
+  }, []);
+
+  async function runNow() {
+    setBusy(true); setErr(null); setMsg(null);
+    try {
+      const r = await api.backupRun();
+      setMsg(t("snapshot saved — {name} ({mb} MB, {n} games)",
+        { name: r.name, mb: (r.bytes / 1048576).toFixed(0),
+          n: r.games.toLocaleString(locale) })
+        + (r.pruned.length
+            ? t(" — {count} old backup(s) pruned",
+                { count: r.pruned.length }) : ""));
+      setFiles((await api.backups()).backups);
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(name: string) {
+    if (!window.confirm(t("delete backup {name}?", { name }))) return;
+    setErr(null); setMsg(null);
+    try {
+      await api.backupDelete(name);
+      setMsg(t("deleted {name}", { name }));
+      setFiles((await api.backups()).backups);
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">{t("Database backups")}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1 size-5" checked={enabled}
+                 onChange={(e) => onEnabled(e.target.checked)} />
+          <span className="text-sm">
+            <span className="font-medium">{t("Back the database up automatically")}</span>
+            <span className="block text-xs text-muted-foreground">
+              {t("One verified snapshot per period in the backups/ folder next to the database — the newest ones are kept, older ones pruned. Save first to activate. Off by default.")}
+            </span>
+          </span>
+        </label>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label={t("Interval (hours)")} type="number" value={String(interval)}
+                 onChange={(v) => onInterval(Number(v))}
+                 hint={t("1–720. 168 = once a week. Timer restarts on every backup, manual run included.")} />
+          <Field label={t("Snapshots kept")} type="number" value={String(keep)}
+                 onChange={(v) => onKeep(Number(v))}
+                 hint={t("1–100")} />
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={runNow} disabled={busy}>
+            {busy ? t("backing up…") : t("Back up now")}
+          </Button>
+          {files != null && !busy && (
+            <span className="text-xs text-muted-foreground">
+              {t("{count} backup(s) on disk", { count: files.length })}
+            </span>
+          )}
+        </div>
+        {files != null && files.length === 0 && (
+          <p className="text-xs text-muted-foreground">
+            {t("no backup yet — run one now or turn on the weekly backup")}
+          </p>
+        )}
+        {files != null && files.length > 0 && (
+          <ul className="flex flex-col gap-1">
+            {files.map((f) => (
+              <li key={f.name}
+                  className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-mono text-xs">{f.name}</span>
+                <span className="text-xs text-muted-foreground">
+                  {new Date(f.utc).toLocaleString(locale)} ·{" "}
+                  {(f.bytes / 1048576).toFixed(0)} MB{" "}
+                  {f.games != null && t("{n} game(s)", { n: f.games.toLocaleString(locale) })}
+                </span>
+                <span className="ml-auto flex items-center gap-1">
+                  <a href={`/api/settings/backups/${encodeURIComponent(f.name)}/download`}
+                     className="text-xs text-primary underline underline-offset-2">
+                    {t("download")}
+                  </a>
+                  <button type="button"
+                          className="text-xs text-destructive underline underline-offset-2"
+                          onClick={() => remove(f.name)}>
+                    {t("delete")}
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-xs text-muted-foreground">
+          {t("A snapshot is a complete verified copy of everything (games, analysis, settings). Restore = copy the file over the database path — Settings → Database can point the app at it.")}
+        </p>
         {msg && !err && <p className="text-sm text-success">{msg}</p>}
         {err && <p className="text-sm text-destructive">{err}</p>}
       </CardContent>
@@ -824,6 +971,12 @@ export function SettingsPage({ user, onAccounts }:
                      interval={s.opponent_watch_interval_hours}
                      onEnabled={(v) => set("opponent_watch_enabled", v)}
                      onInterval={(v) => set("opponent_watch_interval_hours", v)} />
+
+      <BackupsCard enabled={s.backup_enabled}
+                   interval={s.backup_interval_hours} keep={s.backup_keep}
+                   onEnabled={(v) => set("backup_enabled", v)}
+                   onInterval={(v) => set("backup_interval_hours", v)}
+                   onKeep={(v) => set("backup_keep", v)} />
 
       <DbCard />
 
