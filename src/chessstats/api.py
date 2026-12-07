@@ -215,6 +215,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     jobs = JobStore(current_db)
     _job_lock = threading.Lock()
     _pool_lock = threading.Lock()
+    _OPPONENT_SWEEP_LOCK = threading.Lock()
     _pool: Optional[StockfishPool] = None
 
     def pool() -> StockfishPool:
@@ -1389,6 +1390,13 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                              if r else None),
                 **opponents.summary(conn)}
 
+    @app.get("/settings/opponents/report")
+    def opponents_report(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Closed/gone opponent accounts and the games you played against
+        them (source links + score) — the report for "who got banned?".
+        last_status_utc = when the watch noticed the account turn bad."""
+        return opponents.closed_report(conn)
+
     @app.post("/settings/opponents/run")
     def opponents_run(body: OpponentSweepBody = OpponentSweepBody(),
                       conn: sqlite3.Connection = Depends(get_conn)) -> dict:
@@ -1408,6 +1416,16 @@ def create_app(db_path: str | Path = DEFAULT_DB,
 
     def _run_opponent_sweep(job_id: int, max_new: int,
                             path: str | Path) -> None:
+        # The manual endpoint and the autosync loop each pre-check for an
+        # active sweep, but the loop pre-checks minutes before starting
+        # (it sits behind the refresh loop). The lock closes that window:
+        # a second concurrent sweep would double the request rate, the
+        # exact thing the polite pacing exists to prevent.
+        if not _OPPONENT_SWEEP_LOCK.acquire(blocking=False):
+            jobs.finish(job_id, "complete", None,
+                        {"skipped": True,
+                         "reason": "another opponent sweep is already running"})
+            return
         jconn = open_db(path)
         jconn.execute("PRAGMA busy_timeout = 15000;")
         try:
@@ -1418,6 +1436,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             jobs.finish(job_id, "failed", repr(e))
         finally:
             jconn.close()
+            _OPPONENT_SWEEP_LOCK.release()
 
     @app.get("/jobs/{job_id}")
     def get_job(job_id: int) -> dict:

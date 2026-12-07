@@ -5,6 +5,14 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-07
+- **Closed-account report** — the Settings watch card now lists every
+  closed/gone opponent with the date the account turned bad and every game
+  you played against them: score (win–loss–draw), a button that opens the
+  game in-app, and a ↗ link to the original game on chess.com/lichess.
+  Status changes are timestamped (`opponent_watch.last_status_utc`, added
+  in place) so the report sorts the most recent bans first. A sweep lock
+  prevents a manual run and the periodic timer from ever racing each other
+  (a second sweep would double the polite request rate).
 - **Opponent account watch** — the app now checks the chess.com/lichess
   accounts of every opponent you have played (polite paced: one request per
   handle, same delays as a sync) and records open / closed (banned or

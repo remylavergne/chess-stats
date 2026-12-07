@@ -99,9 +99,13 @@ Dates refer to when it shipped (see CHANGELOG.md).
   failure, never counted as closed). Off by default: Settings turns the
   periodic sweep on (interval 1–720 h, weekly by default) and can run it
   on demand; the games page badges closed/gone opponents, filters by them,
-  and the game page header carries the badge. Neither site publishes a
+  and the game page header carries the badge. The Settings card also
+  reports every closed/gone account: when it turned bad, your score
+  against it, every game you played — opening the game in-app and a ↗
+  link to the original on chess.com/lichess. Neither site publishes a
   "flagged as cheater" state — this is the detectable part. *Use: see
-  whether a suspicious opponent's account later closed.*
+  whether a suspicious opponent's account later closed, and find the
+  games against them.*
 - **Site logo** (2026-12-04) — every game card and the game page header show
   where the game came from: green pawn = chess.com, knight = lichess. The
   site filter chips carry the same logos (2026-12-06). *Use: know a game's

@@ -281,7 +281,7 @@ export default function App() {
           ) : tab === "coach" ? (
             <CoachPage user={user} />
           ) : (
-            <SettingsPage user={user} onAccounts={setAccounts} />
+            <SettingsPage user={user} onAccounts={setAccounts} onOpen={openGame} />
           )}
           {/* layout spacer AFTER the page: keeps the fixed bottom bar above
               from covering the last card when scrolled to the end */}
