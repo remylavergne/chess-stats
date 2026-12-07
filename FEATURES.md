@@ -165,11 +165,13 @@ Dates refer to when it shipped (see CHANGELOG.md).
   no explanation exists yet): it focuses that ply, jumps to the chat with
   "why was this move a {label}?" prefilled. *Use: "why was this a
   blunder — and is it the same mistake I always make?"*
-- **Drill in Lichess** (2026-12-02) — every moment card exports the position
-  + engine line as a lichess puzzle import (cc2l handoff). The puzzle is
-  always oriented with **your pieces at the bottom**: play the moment as
-  Black and it's color-swapped (same position mirrored), so no manual board
-  flip on lichess.
+- **Drill in Lichess** (2026-12-02, orientation fixed 2026-12-07) — every
+  moment card exports the position + engine line as a lichess puzzle import
+  (cc2l handoff). The exported position is EXACT — the colors and squares
+  you actually had (the old color-mirror made your black pieces white on a
+  flipped board: wrong). lichess draws imported games White-at-bottom; when
+  you played Black, press space (or the ⟲ button) on lichess to flip the
+  board to your side — the button's tooltip reminds you.
 - **Both accuracy scales** (2026-12-02) — chess.com-style and lichess-style
   for each side on the same game. *Use: settle the "why does lichess say 91"
   question with one glance.*

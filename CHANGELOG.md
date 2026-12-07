@@ -5,6 +5,13 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-07
+- **Drill in Lichess: true colors again** — the orientation "fix" of
+  2026-12-02 exported black games as a color-mirror: pieces changed color
+  and the board was rank-flipped (your black knight arrived as a white one).
+  Removed — the drill PGN now exports the exact position and the exact
+  engine line. lichess always draws imports White-at-bottom, so on black
+  games one press of space (or ⟲) on lichess flips the board; the button's
+  tooltip says so.
 - **PGN export on the game page** — two buttons next to Share card:
   "PGN ↓" saves the game as `chessstats-game-<id>.pgn`, "copy PGN" puts it
   on the clipboard (flashes "copied!"). The PGN now carries the proper
