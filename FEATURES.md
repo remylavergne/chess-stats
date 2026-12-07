@@ -167,12 +167,15 @@ Dates refer to when it shipped (see CHANGELOG.md).
   blunder — and is it the same mistake I always make?"*
 - **Drill in Lichess** (2026-12-02, orientation fixed 2026-12-07) — every
   moment card's "Drill in Lichess" button opens the exact position (before
-  your blunder) on lichess' analysis board — a position URL, no import step.
-  Lichess puts the side to move at the bottom automatically, so the board
-  always opens from YOUR perspective (the old /paste import was stuck
-  White-at-bottom: looked like a left-right mirror when you played Black).
-  Replay the engine line (shown on the card here) against the lichess
-  engine.
+  the mistake) on lichess' analysis board — a position URL, no import step.
+  Lichess puts the side to move at the bottom: your side on your own
+  moments, the opponent's on their brilliants (the old /paste import was
+  stuck White-at-bottom: looked like a left-right mirror when you played
+  Black). The engine's full best reply — up to 4 moves, readable notation —
+  is shown on the card next to the mini-board (the position URL carries no
+  moves, and move-carrying imports reintroduce the mirror), then replay it
+  against the lichess engine. *Use: see the whole line you missed, drill it
+  from your own side.*
 - **Both accuracy scales** (2026-12-02) — chess.com-style and lichess-style
   for each side on the same game. *Use: settle the "why does lichess say 91"
   question with one glance.*
