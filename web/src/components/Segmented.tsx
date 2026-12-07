@@ -6,6 +6,7 @@ import { useT } from "@/lib/i18n";
     nav). Style must stay identical to the games-list toolbar. */
 export type SegOpt = {
   v: string; label: string; icon?: ReactNode; title?: string; badge?: number;
+  badgeTitle?: string;
 };
 
 export function Segmented({ label, value, onChange, options }: {
@@ -28,7 +29,7 @@ export function Segmented({ label, value, onChange, options }: {
             {o.icon}{o.label}
             {o.badge != null && o.badge > 0 && value !== o.v && (
               <span className="rounded-full bg-emerald-600 text-white text-[10px] leading-none px-1.5 py-0.5"
-                    title={t("{count} scheduled", { count: o.badge })}>{o.badge}</span>
+                    title={o.badgeTitle ?? t("{count} scheduled", { count: o.badge })}>{o.badge}</span>
             )}
           </button>
         ))}

@@ -6,6 +6,7 @@ import { DashboardPage } from "@/pages/DashboardPage";
 import { HabitsPage } from "@/pages/HabitsPage";
 import { DrillsPage } from "@/pages/DrillsPage";
 import { CoachPage } from "@/pages/CoachPage";
+import { OpponentsPage } from "@/pages/OpponentsPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { Segmented } from "@/components/Segmented";
 import { SiteIcon, SITE_LABEL } from "@/components/SiteIcon";
@@ -39,6 +40,7 @@ registerFr({
   "checking…": "vérification…",
   link: "lier",
   "{count} scheduled": "{count} programmés",
+  "{count} closed / gone opponent account(s)": "{count} compte(s) adverse(s) fermé(s) / disparu(s)",
 });
 
 // site logo + handle + that site's game count, repeated per linked handle
@@ -65,8 +67,9 @@ export default function App() {
   const [name, setName] = useState("");
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [gameId, setGameId] = useState<number | null>(null);
-  const [tab, setTab] = useState<"games" | "dashboard" | "patterns" | "drills" | "coach" | "settings">("games");
+  const [tab, setTab] = useState<"games" | "dashboard" | "patterns" | "drills" | "coach" | "opponents" | "settings">("games");
   const [dueDrills, setDueDrills] = useState(0);
+  const [watchBad, setWatchBad] = useState(0);
   // "link a lichess username…" inline form (POST /sessions)
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkName, setLinkName] = useState("");
@@ -95,22 +98,31 @@ export default function App() {
     return () => { stop = true; clearInterval(h); };
   }, [user, tab]);
 
-  const navOpts: { v: typeof tab; label: string; badge?: number; title?: string }[] = [
+  // nav badge: opponents whose account watch says closed/gone (global — the
+  // watch is server-wide, not per account). Light: one counters call.
+  useEffect(() => {
+    api.opponentsWatch().then((s) => setWatchBad(s.closed + s.gone)).catch(() => {});
+  }, [tab]);
+
+  const navOpts: { v: typeof tab; label: string; badge?: number; badgeTitle?: string; title?: string }[] = [
     { v: "games", label: t("games") },
     { v: "dashboard", label: t("dashboard") },
     { v: "patterns", label: t("patterns") },
     { v: "drills", label: t("drills"), badge: dueDrills },
     { v: "coach", label: t("coach") },
+    { v: "opponents", label: t("opponents"), badge: watchBad,
+      badgeTitle: t("{count} closed / gone opponent account(s)", { count: watchBad }) },
     { v: "settings", label: t("settings") },
   ];
   const pickTab = (v: string) => {
     if (v === "drills") setDueDrills(0);
     setTab(v as typeof tab);
   };
-  // mobile portrait: short labels so the six tabs fit one row on a phone
+  // mobile portrait: short labels so the seven tabs fit one row on a phone
   const mobileNavOpts = navOpts.map((o) =>
     o.v === "dashboard" ? { ...o, label: t("stats"), title: t("dashboard") }
     : o.v === "patterns" ? { ...o, label: t("habits"), title: t("patterns") }
+    : o.v === "opponents" ? { ...o, label: t("opp"), title: t("Opponents — account watch") }
     : o.v === "settings" ? { ...o, label: "⚙", title: t("settings") }
     : o);
 
@@ -255,7 +267,7 @@ export default function App() {
               visible, the Segmented nav above is hidden under sm */}
           <nav className="sm:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-[var(--background)]/95 backdrop-blur supports-[backdrop-filter]:bg-[var(--background)]/80 pb-[env(safe-area-inset-bottom)]"
                aria-label={t("sections")}>
-            <div className="grid grid-cols-6">
+            <div className="grid grid-cols-7">
               {mobileNavOpts.map((o) => (
                 <button key={o.v} onClick={() => pickTab(o.v)} aria-pressed={tab === o.v}
                         title={o.title ?? o.label}
@@ -264,7 +276,7 @@ export default function App() {
                   {o.label}
                   {o.badge != null && o.badge > 0 && tab !== o.v && (
                     <span className="absolute top-1 right-2 rounded-full bg-emerald-600 text-white text-[10px] leading-none px-1.5 py-0.5"
-                          title={t("{count} scheduled", { count: o.badge })}>{o.badge}</span>
+                          title={o.badgeTitle ?? t("{count} scheduled", { count: o.badge })}>{o.badge}</span>
                   )}
                 </button>
               ))}
@@ -280,8 +292,10 @@ export default function App() {
             <DrillsPage user={user} />
           ) : tab === "coach" ? (
             <CoachPage user={user} />
+          ) : tab === "opponents" ? (
+            <OpponentsPage onOpen={openGame} />
           ) : (
-            <SettingsPage user={user} onAccounts={setAccounts} onOpen={openGame} />
+            <SettingsPage user={user} onAccounts={setAccounts} />
           )}
           {/* layout spacer AFTER the page: keeps the fixed bottom bar above
               from covering the last card when scrolled to the end */}

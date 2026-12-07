@@ -18,7 +18,7 @@ Dates refer to when it shipped (see CHANGELOG.md).
 
 ## Mobile portrait (2026-12-04)
 - **Whole app on a phone** — fixed bottom tab bar (games · stats · habits ·
-  drills · coach · settings) instead of the header pill nav, thumb-sized
+  drills · coach · opp · settings) instead of the header pill nav, thumb-sized
   filter buttons, moment dots with a finger-sized hit area on the eval
   chart, and swipe hints on the wide tables. *Use: the whole app on the go,
   no zooming.*
@@ -99,7 +99,7 @@ Dates refer to when it shipped (see CHANGELOG.md).
   failure, never counted as closed). Off by default: Settings turns the
   periodic sweep on (interval 1–720 h, weekly by default) and can run it
   on demand; the games page badges closed/gone opponents, filters by them,
-  and the game page header carries the badge. The Settings card also
+  and the game page header carries the badge. The **Opponents tab** (2026-12-07)
   reports every closed/gone account: when it turned bad, your score
   against it, every game you played — opening the game in-app and a ↗
   link to the original on chess.com/lichess. Neither site publishes a
