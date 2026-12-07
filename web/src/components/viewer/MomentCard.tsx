@@ -37,8 +37,6 @@ registerFr({
   "recurring pattern:": "motif récurrent :",
   "No explanation yet for this moment.":
     "Pas encore d’explication pour ce moment.",
-  "opponent error — engine facts only; ask the coach about it below.":
-    "erreur de l’adversaire — seuls les faits du moteur ; interrogez le coach à ce sujet ci-dessous.",
   "Coach this game's moments": "Commenter les moments de cette partie",
   "merged with your nearby errors: one explanation for the sequence":
     "fusionné avec tes erreurs proches : une seule explication pour la séquence",
@@ -62,11 +60,6 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
   const t = useT();
   const locale = useLocale();
   const mover: "white" | "black" = move.ply % 2 === 0 ? "white" : "black";
-  // moments the account side did NOT play (opponent errors, not brilliant)
-  // render as thin rows: no board block, no prose slot — just the header
-  // facts + ask. Their chart dot keeps its place either way.
-  const thin = ownerColor != null && mover !== ownerColor
-    && mark.kind !== "brilliant" && entry == null;
   // always view from the account's side (own pieces at the bottom) so
   // positions read consistently across moments of the same game
   const view: "white" | "black" = ownerColor ?? mover;
@@ -94,8 +87,8 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
   }
 
   return (
-    <Card id={`moment-${mark.ply}`} className={thin ? "bg-card/70 py-0 scroll-mt-20" : "scroll-mt-20"}>
-      <CardContent className={thin ? "py-2" : "pt-4"}>
+    <Card id={`moment-${mark.ply}`} className="scroll-mt-20">
+      <CardContent className="pt-4">
         <div className="flex flex-wrap items-center gap-2 mb-3">
           <span className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-bold"
                 style={{ background: KIND_COLOR[mark.kind], color: "#fff" }}>
@@ -119,21 +112,6 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
           {LABELS[move.label] && <span className="text-[11px] text-muted-foreground">{t("label:")} {t(LABELS[move.label].name)}</span>}
         </div>
 
-        {thin ? (
-          /* opponent error: kept as a chart marker + this thin line — no
-             board block, no prose slot (the explanation filter skips them) */
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground">{t("opponent error — engine facts only; ask the coach about it below.")}</span>
-            <Button size="sm" variant="outline"
-                    title={t("jump to the chat with this move as the question's focus")}
-                    onClick={() => onAsk(mark.ply,
-                      t("why was ply {ply} ({no}{san}) a {label}?",
-                        { ply: mark.ply, no: moveNo(move.ply), san: move.san,
-                          label: t(LABELS[move.label]?.name ?? move.label) }))}>
-              {t("Ask the coach")}
-            </Button>
-          </div>
-        ) : (
         <div className="grid gap-4 md:grid-cols-[minmax(220px,280px)_1fr]">
           <div>
             <div className="mx-auto w-full max-w-[280px]">
@@ -193,7 +171,6 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
             )}
           </div>
         </div>
-        )}
       </CardContent>
     </Card>
   );
