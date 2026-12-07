@@ -82,6 +82,14 @@ Dates refer to when it shipped (see CHANGELOG.md).
   search box; pagination; "✕ clear" resets
   all. All filters survive a page refresh. *Use: "show me my unanalyzed blitz
   losses" — tomorrow they're still set.*
+- **Fair-play suspicion dot** (2026-12-07) — each analyzed game's opponent is
+  scored against your own 1,200-game reference pool: midgame-accuracy tail,
+  engine-perfect rate, metronome clock, fast perfect-move bursts. A colored
+  dot + tooltip ("no flags" … "highly suspicious"); the game page lists every
+  signal with its percentile. Bursts only count moves that defend a live
+  position (a king shuffle in a dead ending is not "engine-perfect"). It is
+  a suspicion signal, never an accusation. *Use: spot which opponents' play
+  deserved a second look.*
 - **Site logo** (2026-12-04) — every game card and the game page header show
   where the game came from: green pawn = chess.com, knight = lichess. The
   site filter chips carry the same logos (2026-12-06). *Use: know a game's
