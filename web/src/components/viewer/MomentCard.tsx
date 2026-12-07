@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Md } from "@/components/markdown";
 import { KIND_COLOR, KIND_NAME } from "@/components/viewer/chart";
 import { moveNo } from "@/components/viewer/bits";
-import { momentPuzzlePgn } from "@/lib/pgn";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 
 // panel-local FR entries (label/kind names come from the LABELS/KIND_NAME
@@ -26,8 +25,8 @@ registerFr({
   "engine:": "moteur :",
   "arrow: engine best · red/orange/yellow: played move":
     "flèche : meilleur coup du moteur · rouge/orange/jaune : coup joué",
-  "open the engine line as a lichess drill (press space on lichess to flip the board)":
-    "ouvrir la ligne du moteur comme entraînement sur lichess (appuie sur espace sur lichess pour retourner le plateau)",
+  "replay the exact position on the lichess analysis board (your side at the bottom)":
+    "rejouer la position exacte sur le tableau d'analyse lichess (ton camp en bas)",
   "Drill in Lichess": "Entraînement sur Lichess",
   "jump to the chat with this move as the question's focus":
     "aller dans le chat avec ce coup comme cible de la question",
@@ -75,14 +74,10 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
   const whoName = isYou ? t("you") : (players?.[mover]?.name ?? t(mover));
 
   function importPuzzle() {
-    // exact position, exact colors (see momentPuzzlePgn): lichess shows
-    // White at the bottom on imports, so the ⟲ hint lives in the button's
-    // title for black-owned games
-    const pgn = momentPuzzlePgn(move.eval.before_fen, move.best_line, move.ply, players);
-    if (!pgn) return;
-    // cc2l fragment handoff (chess-to-lichess extension): imports with
-    // computer analysis already requested
-    window.open(`https://lichess.org/paste#cc2l=${encodeURIComponent(pgn)}`,
+    // lichess analysis board, position from the FEN: the side to move is put
+    // at the bottom automatically, so the drill always shows your perspective
+    // (no import, no ⟲ pressing needed)
+    window.open(`https://lichess.org/analysis/standard/${move.eval.before_fen.replace(/ /g, "_")}`,
       "_blank", "noopener");
   }
 
@@ -135,8 +130,7 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={importPuzzle}
-                          disabled={!move.best_line}
-                          title={t("open the engine line as a lichess drill (press space on lichess to flip the board)")}>
+                          title={t("replay the exact position on the lichess analysis board (your side at the bottom)")}>
                     {t("Drill in Lichess")}
                   </Button>
                   <Button size="sm" variant="outline"
