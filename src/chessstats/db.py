@@ -118,7 +118,7 @@ ADDITIVE_V1 = {  # column -> table; safe in-place additions under schema v1
     # closed/gone, not just that it is; rows already bad at add time
     # (feature shipped same session) date to first detection below
     "opponent_watch": ["last_status_utc INTEGER",
-                       # id anchor for rename detection (see opponent_watch DDL)
+                       # id anchor for rename-resistant tracking (see DDL)
                        "site_id TEXT"],
 }
 
@@ -240,14 +240,16 @@ CREATE TABLE IF NOT EXISTS game_favorite (
 CREATE TABLE IF NOT EXISTS opponent_watch (
     source           TEXT NOT NULL,          -- 'chesscom' | 'lichess'
     username         TEXT NOT NULL,          -- same handle on both sites = 2 rows
-    status           TEXT NOT NULL,          -- open | closed | renamed | gone | unknown
+    status           TEXT NOT NULL,          -- open | closed | gone | unknown
     status_detail    TEXT,                   -- chess.com status / lichess 'disabled'
     site_id          TEXT,                   -- account id at the first good sighting:
                                              -- chess.com player_id / lichess id. Never
-                                             -- overwritten: it anchors "renamed" (the
-                                             -- handle 200s but now carries a different
-                                             -- account — a renamed chess.com player
-                                             -- leaves an empty shell under the old name)
+                                             -- overwritten: it anchors the tracked
+                                             -- account across renames (lichess lookups
+                                             -- go by id; a chess.com handle answering
+                                             -- with a different id is a recycled/
+                                             -- renamed-away shell, not the tracked
+                                             -- account)
     last_online      INTEGER,                -- ms, when the site reports it
     first_seen_utc   INTEGER NOT NULL,       -- first sweep that recorded it
     last_checked_utc INTEGER NOT NULL,       -- last sweep that resolved it
