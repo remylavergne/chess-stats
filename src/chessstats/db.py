@@ -114,6 +114,10 @@ ADDITIVE_V1 = {  # column -> table; safe in-place additions under schema v1
     "drill_state": ["last_solve_ms INTEGER"],
     "drill_day": ["solve_ms INTEGER NOT NULL DEFAULT 0",
                   "solve_n INTEGER NOT NULL DEFAULT 0"],
+    # the closed-account report wants to know WHEN a handle flipped to
+    # closed/gone, not just that it is; rows already bad at add time
+    # (feature shipped same session) date to first detection below
+    "opponent_watch": ["last_status_utc INTEGER"],
 }
 
 # tables added to v1 after first release: dev DBs keep their data, fresh
@@ -239,6 +243,8 @@ CREATE TABLE IF NOT EXISTS opponent_watch (
     last_online      INTEGER,                -- ms, when the site reports it
     first_seen_utc   INTEGER NOT NULL,       -- first sweep that recorded it
     last_checked_utc INTEGER NOT NULL,       -- last sweep that resolved it
+    last_status_utc  INTEGER,                -- when the status last CHANGED;
+                                             -- first-seen as closed/gone counts
     PRIMARY KEY (source, username)
 );""",
 }
@@ -273,6 +279,13 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
                 """UPDATE account SET self_player_id = (
                        SELECT id FROM player
                        WHERE account_id = account.id AND kind='self')""")
+        if added and table == "opponent_watch":
+            # rows already bad when the column was added: the check that
+            # found them bad is the only honest date we have
+            conn.execute(
+                """UPDATE opponent_watch
+                   SET last_status_utc = last_checked_utc
+                   WHERE status IN ('closed','gone') AND last_status_utc IS NULL""")
         conn.commit()
 
 

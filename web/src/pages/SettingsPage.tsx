@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
-  api, type Account, type DbLocation, type LlmSettings, type OpponentWatchStatus,
+  api, type Account, type DbLocation, type LlmSettings,
+  type OpponentClosedReport, type OpponentWatchStatus,
   type PurgeStatus, type SettingsTestResult,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,11 @@ registerFr({
   "checking every opponent account… a few minutes": "vérification de chaque compte adverse… quelques minutes",
   "sweep failed: {error}": "vérification échouée : {error}",
   "last check {when}": "dernière vérification {when}",
+  "Closed / gone accounts — {n} game(s) you played against them":
+    "Comptes fermés / disparus — {n} partie(s) jouée(s) contre eux",
+  "{when}": "{when}",
+  "{win}–{loss}–{draw}": "{win}–{loss}–{draw}",
+  win: "victoire", loss: "défaite", draw: "nulle", casual: "amicale",
   "{n} opponent account(s) on record": "{n} compte(s) adverse(s) enregistré(s)",
   "Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted or renamed — the handle 404s), and last-seen timestamps. “unknown” = a network failure, never counted as closed.":
     "Aucun site ne publie d’état « signalé comme tricheur » — ce qui est détectable : fermé (banni ou fermé à la main, chess.com l’indique), disparu (supprimé ou renommé — le pseudo renvoie un 404), et les dates de dernière connexion. « inconnu » = un échec réseau, jamais compté comme fermé.",
@@ -389,21 +395,28 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
 /** Opponent account watch: one status check per opponent handle (chess.com
  * isClosed/404, lichess 404), stored locally; badge + filter on the games
  * list. The sweep runs on its own timer or right here. */
-function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
+function OpponentsCard({ enabled, interval, onEnabled, onInterval, onOpen }: {
   enabled: boolean; interval: number;
   onEnabled: (v: boolean) => void; onInterval: (v: number) => void;
+  onOpen: (id: number) => void;
 }) {
   const t = useT();
   const locale = useLocale();
   const [st, setSt] = useState<OpponentWatchStatus | null>(null);
+  const [report, setReport] = useState<OpponentClosedReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    api.opponentsWatch().then(setSt)
+  const refresh = () => {
+    api.opponentsWatch().then((s) => {
+      setSt(s);
+      // the report only matters once the watch actually found something bad
+      if (s.closed + s.gone > 0) api.opponentsClosedReport().then(setReport);
+    })
       .catch((e) => setErr(String(e instanceof Error ? e.message : e)));
-  }, []);
+  };
+  useEffect(refresh, []);
 
   async function runNow() {
     setBusy(true); setErr(null); setMsg(t("checking every opponent account… a few minutes"));
@@ -415,7 +428,7 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
           if (j.status === "complete" || j.status === "failed") {
             clearInterval(timer);
             setBusy(false);
-            setSt(await api.opponentsWatch());
+            refresh();
             setMsg(j.status === "failed"
               ? t("sweep failed: {error}", { error: j.error ?? "unknown error" })
               : null);
@@ -473,6 +486,52 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
         <p className="text-xs text-muted-foreground">
           {t("Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted or renamed — the handle 404s), and last-seen timestamps. “unknown” = a network failure, never counted as closed.")}
         </p>
+        {report && report.accounts.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <p className="text-xs font-medium">
+              {t("Closed / gone accounts — {n} game(s) you played against them",
+                 { n: report.n_games.toLocaleString(locale) })}
+            </p>
+            {report.accounts.map((a) => (
+              <div key={`${a.source}:${a.username}`}
+                   className="rounded-md border bg-card/50 px-3 py-2 text-sm">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-medium">{a.username}</span>
+                  <span style={{ color: a.status === "closed" ? "var(--error)" : "var(--warning)" }}>
+                    {t(a.status)}
+                  </span>
+                  {a.last_status_utc && (
+                    <span className="text-xs text-muted-foreground">
+                      {t("{when}", { when: new Date(a.last_status_utc).toLocaleString(locale) })}
+                    </span>
+                  )}
+                  <span className="text-xs text-muted-foreground">
+                    {t("{win}–{loss}–{draw}", { win: a.win, loss: a.loss, draw: a.draw })}
+                  </span>
+                </div>
+                <div className="mt-1 flex flex-col gap-1">
+                  {a.games.map((g) => (
+                    <div key={g.game_id} className="flex items-center gap-2 text-xs">
+                      <button className="underline underline-offset-2 text-left"
+                              onClick={() => onOpen(g.game_id)}>
+                        {g.start_utc ? new Date(g.start_utc).toLocaleDateString(locale) : `#${g.game_id}`}
+                      </button>
+                      <span className="text-muted-foreground">
+                        {g.time_class}{g.rated ? "" : " · " + t("casual")} · {t(g.result)}
+                      </span>
+                      {g.url && (
+                        <a href={g.url} target="_blank" rel="noreferrer"
+                           className="text-muted-foreground underline decoration-dotted underline-offset-2">
+                          {a.source === "chesscom" ? "chess.com" : "lichess"} ↗
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {msg && !err && <p className="text-sm text-success">{msg}</p>}
         {err && <p className="text-sm text-destructive">{err}</p>}
       </CardContent>
@@ -612,8 +671,9 @@ function AccountCard({ user, onAccounts }:
   );
 }
 
-export function SettingsPage({ user, onAccounts }:
-  { user: string; onAccounts: (a: Account[]) => void }) {
+export function SettingsPage({ user, onAccounts, onOpen }:
+  { user: string; onAccounts: (a: Account[]) => void;
+    onOpen: (id: number) => void }) {
   const t = useT();
   const { lang, setLang } = useLang();
   const [s, setS] = useState<LlmSettings | null>(null);
@@ -809,7 +869,8 @@ export function SettingsPage({ user, onAccounts }:
       <OpponentsCard enabled={s.opponent_watch_enabled}
                      interval={s.opponent_watch_interval_hours}
                      onEnabled={(v) => set("opponent_watch_enabled", v)}
-                     onInterval={(v) => set("opponent_watch_interval_hours", v)} />
+                     onInterval={(v) => set("opponent_watch_interval_hours", v)}
+                     onOpen={onOpen} />
 
       <DbCard />
 

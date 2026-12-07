@@ -314,6 +314,19 @@ export interface OpponentWatchStatus {
   last_job: { id: number; status: string; result: Record<string, unknown> | null } | null;
   n: number; open: number; closed: number; gone: number; unknown: number;
 }
+export interface ClosedGame {
+  game_id: number; start_utc: number | null; time_class: string | null;
+  rated: number | null; result: "win" | "loss" | "draw"; url: string | null;
+}
+export interface ClosedAccount {
+  source: string; username: string; status: "closed" | "gone";
+  status_detail: string | null; last_status_utc: number | null;
+  last_checked_utc: number | null;
+  games: ClosedGame[]; win: number; loss: number; draw: number;
+}
+export interface OpponentClosedReport {
+  accounts: ClosedAccount[]; n_games: number;
+}
 export interface SettingsResponse {
   settings: LlmSettings; defaults: LlmSettings; env: Partial<LlmSettings>;
   account_keys?: string[] | null;
@@ -461,6 +474,8 @@ export const api = {
   purgeStatus: () => j<PurgeStatus>("/api/settings/purge"),
   purgeRun: () => j<PurgeResult>("/api/settings/purge/run", { method: "POST" }),
   opponentsWatch: () => j<OpponentWatchStatus>("/api/settings/opponents"),
+  opponentsClosedReport: () =>
+    j<OpponentClosedReport>("/api/settings/opponents/report"),
   opponentsWatchRun: () => j<{ job_id: number; status: string }>(
     "/api/settings/opponents/run", { method: "POST" }),
   dbLocation: () => j<DbLocation>("/api/settings/db"),

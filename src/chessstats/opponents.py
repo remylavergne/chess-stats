@@ -88,7 +88,8 @@ def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
     slp = sleep_s if sleep_s is not None else _SLEEP
     targets = opponents(conn)
     known = {(r["source"], r["username"]): r for r in conn.execute(
-        "SELECT source, username, status, last_checked_utc FROM opponent_watch")}
+        "SELECT source, username, status, last_checked_utc,"
+        " last_status_utc FROM opponent_watch")}
     never = [t for t in targets if t not in known]
     stale = sorted((t for t in targets if t in known),
                    key=lambda t: known[t]["last_checked_utc"] or 0)
@@ -107,18 +108,27 @@ def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
         if prev and prev["status"] != st["status"]:
             changed.append(f"{username} ({source}): {prev['status']} -> "
                            f"{st['status']}")
+        # a status CHANGE gets a timestamp — the Settings report orders
+        # "accounts that went bad since you last looked" on it. First
+        # sighting already bad counts as a change (unknown arrival date).
+        flipped = (prev is None and st["status"] in ("closed", "gone")) or \
+                  (prev is not None and prev["status"] != st["status"])
+        new_status_utc = now_ms if flipped else (
+            prev["last_status_utc"] if prev else None)
         conn.execute(
             """INSERT INTO opponent_watch(source, username, status,
                                           status_detail, last_online,
-                                          first_seen_utc, last_checked_utc)
-               VALUES(?,?,?,?,?,?,?)
+                                          first_seen_utc, last_checked_utc,
+                                          last_status_utc)
+               VALUES(?,?,?,?,?,?,?,?)
                ON CONFLICT(source, username) DO UPDATE SET
                  status=excluded.status,
                  status_detail=excluded.status_detail,
                  last_online=excluded.last_online,
-                 last_checked_utc=excluded.last_checked_utc""",
+                 last_checked_utc=excluded.last_checked_utc,
+                 last_status_utc=excluded.last_status_utc""",
             (source, username, st["status"], st["status_detail"],
-             st["last_online"], now_ms, now_ms))
+             st["last_online"], now_ms, now_ms, new_status_utc))
         conn.commit()
         checked += 1
         time.sleep(slp.get(source, 0.5))
@@ -147,3 +157,47 @@ def summary(conn: sqlite3.Connection) -> dict:
                   COALESCE(SUM(status='unknown'),0) AS unknown
            FROM opponent_watch""").fetchone()
     return dict(r)
+
+
+def closed_report(conn: sqlite3.Connection) -> dict:
+    """Every closed/gone opponent handle with the games you played against
+    it (source links included) and your score. Sorted by most recent
+    status change: the 'went bad since you last looked' view."""
+    handles = conn.execute(
+        """SELECT source, username, status, status_detail,
+                  last_status_utc, last_checked_utc
+           FROM opponent_watch
+           WHERE status IN ('closed','gone')
+           ORDER BY COALESCE(last_status_utc, last_checked_utc) DESC,
+                    username""").fetchall()
+    out = []
+    for h in handles:
+        rows = conn.execute(
+            """SELECT g.id, g.source_game_id, g.start_utc, g.time_class,
+                      g.rated, g.result, gp.color,
+                      json_extract(g.source_extra, '$.url') AS url
+               FROM game g
+               JOIN game_player gp ON gp.game_id = g.id
+               JOIN player p ON p.id = gp.player_id
+               WHERE g.source = ? AND p.source_username = ?
+                 AND p.account_id IS NULL
+               ORDER BY g.start_utc""",
+            (h["source"], h["username"])).fetchall()
+        games = []
+        score = {"win": 0, "loss": 0, "draw": 0}
+        for g in rows:
+            # result stores the winner side ('white'/'black'/'draw'/'unknown');
+            # gp.color is the OPPONENT's seat, so a win for that seat is a
+            # loss for you
+            res = ("win" if g["result"] in ("white", "black")
+                   and g["result"] != g["color"]
+                   else "loss" if g["result"] == g["color"] else "draw")
+            score[res] += 1
+            games.append({"game_id": g["id"], "start_utc": g["start_utc"],
+                          "time_class": g["time_class"], "rated": g["rated"],
+                          "result": res,
+                          "url": g["url"] or (
+                              f"https://lichess.org/{g['source_game_id']}"
+                              if g["source"] == "lichess" else None)})
+        out.append({**dict(h), "games": games, **score})
+    return {"accounts": out, "n_games": sum(len(a["games"]) for a in out)}
