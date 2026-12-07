@@ -86,8 +86,9 @@ Dates refer to when it shipped (see CHANGELOG.md).
   scored against your own 1,200-game reference pool: midgame-accuracy tail,
   engine-perfect rate, metronome clock, fast perfect-move bursts. A colored
   dot + tooltip ("no flags" … "highly suspicious"); the game page lists every
-  signal with its percentile. Bursts only count moves that defend a live
-  position (a king shuffle in a dead ending is not "engine-perfect"). It is
+  signal with its percentile. Bursts only count moves in contested
+  positions (a king shuffle in a dead ending — lost or won — is not
+  "engine-perfect"). It is
   a suspicion signal, never an accusation. *Use: spot which opponents' play
   deserved a second look.*
 - **Site logo** (2026-12-04) — every game card and the game page header show
