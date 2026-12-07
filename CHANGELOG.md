@@ -10,13 +10,14 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   and mistakes no longer sit there as thin one-line rows (they stay as
   free dots on the eval chart, and the coach chat can still be asked about
   them). Header count follows the displayed list.
-- **Drill in Lichess: true colors again** — the orientation "fix" of
-  2026-12-02 exported black games as a color-mirror: pieces changed color
-  and the board was rank-flipped (your black knight arrived as a white one).
-  Removed — the drill PGN now exports the exact position and the exact
-  engine line. lichess always draws imports White-at-bottom, so on black
-  games one press of space (or ⟲) on lichess flips the board; the button's
-  tooltip says so.
+- **Drill in Lichess: opens on the analysis board, your side at the bottom**
+  — the moment card's button now opens the exact position (before your
+  blunder) straight on lichess' analysis board, via a position URL. lichess
+  puts the side to move at the bottom automatically, so the drill always
+  opens from your perspective. The old flow imported the position as a game
+  (/paste), and lichess always draws imports White-at-bottom: when you
+  played Black it looked like a left-right mirror — the earlier "press
+  space to flip" patch is gone, no pressing needed anymore.
 - **PGN export on the game page** — two buttons next to Share card:
   "PGN ↓" saves the game as `chessstats-game-<id>.pgn`, "copy PGN" puts it
   on the clipboard (flashes "copied!"). The PGN now carries the proper
