@@ -5,6 +5,19 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-07
+- **Account watch anchors on the account id, not the handle (renamed
+  detection)** — players rename, and a bare handle check then quietly
+  judges the wrong account. Each watched handle now stores the site's
+  account id from the first good sighting (`opponent_watch.site_id`,
+  added in place, backfilled on the next check): a later check that
+  resolves to a *different* account id means the handle was renamed or
+  recycled — new status **renamed** (badge, filter chip, report entry,
+  counters, nav badge). lichess lookups go by the stored id (rename-
+  proof): the same id under a new username is a plain rename and the
+  report shows the new handle ("now …"); a different id under the old
+  handle means the name was recycled after the original vanished.
+  chess.com publishes no id lookup, so an anchor mismatch flags renamed
+  and the original account becomes unlocatable there — honest limit.
 - **Opponents tab** — the closed-account report moved out of the Settings
   card into its own tab: every closed/gone opponent, the date the watch
   noticed, your score, and every game against them (in-app button + ↗ link

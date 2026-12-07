@@ -312,15 +312,16 @@ export interface OpponentWatchStatus {
   enabled: boolean; interval_hours: number;
   last_sweep_utc: number | null;
   last_job: { id: number; status: string; result: Record<string, unknown> | null } | null;
-  n: number; open: number; closed: number; gone: number; unknown: number;
+  n: number; open: number; closed: number; renamed: number; gone: number; unknown: number;
 }
 export interface ClosedGame {
   game_id: number; start_utc: number | null; time_class: string | null;
   rated: number | null; result: "win" | "loss" | "draw"; url: string | null;
 }
 export interface ClosedAccount {
-  source: string; username: string; status: "closed" | "gone";
-  status_detail: string | null; last_status_utc: number | null;
+  source: string; username: string; status: "closed" | "renamed" | "gone";
+  status_detail: string | null; site_id: string | null;
+  last_status_utc: number | null;
   last_checked_utc: number | null;
   games: ClosedGame[]; win: number; loss: number; draw: number;
 }
