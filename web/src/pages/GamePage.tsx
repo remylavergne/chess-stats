@@ -90,8 +90,8 @@ registerFr({
   "your winning probability before and after the move, straight from the engine evaluation. The board shows your move in its label colour and the engine's best move as a green arrow.":
     "votre probabilité de victoire avant et après le coup, directement issue de l’évaluation du moteur. L’échiquier affiche votre coup dans la couleur de son libellé et le meilleur coup du moteur par une flèche verte.",
   explanations: "explications",
-  "written by the local coach model on request (Explain all moments); they are stored per game, ↻ redo regenerates them. Opponent errors keep only the engine facts — explanations cover your moments and opponent brilliants.":
-    "rédigées par le modèle coach local à la demande (Expliquer tous les moments) ; elles sont stockées par partie, ↻ refaire les régénère. Les erreurs de l'adversaire gardent seuls les faits du moteur — les explications couvrent vos moments et les coups brillants de l'adversaire.",
+  "written by the local coach model on request (Explain all moments); they are stored per game, ↻ redo regenerates them. The list holds your moments and opponent brilliants — the opponent's errors stay only as dots on the chart (ask the coach about one in the chat).":
+    "rédigées par le modèle coach local à la demande (Expliquer tous les moments) ; elles sont stockées par partie, ↻ refaire les régénère. La liste contient vos moments et les coups brillants de l'adversaire — les erreurs de l'adversaire restent de simples points sur le graphique (interrogez le coach dans le chat).",
 });
 
 /** Public player page for the scraped source (pgn imports have none). */
@@ -262,10 +262,10 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
   if (!a) return <div className="p-8 text-muted-foreground">{t("loading game…")}</div>;
 
   const sortedMoments = [...a.moments].sort((x, y) => x.ply - y.ply);
-  // moments the coach actually narrates (your side + opponent brilliants);
-  // the rest are thin opponent rows — progress counts and the explain
-  // buttons follow the narrated subset, not the whole marker list
-  const narratable = a.owner_color == null ? sortedMoments
+  // the list shows your own moments + opponent brilliants (the narrated
+  // subset); opponent errors stay chart markers only — clicking their dot
+  // no longer scrolls to a row, the chat can still be asked about them
+  const shown = a.owner_color == null ? sortedMoments
     : sortedMoments.filter((m) =>
         (m.ply % 2 === 0 ? "white" : "black") === a.owner_color
         || m.kind === "brilliant");
@@ -378,17 +378,17 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
 
       {/* significant moments */}
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-base font-semibold">{t("Significant moments ({n})", { n: sortedMoments.length })}</h2>
-        {running && <span className="text-sm text-muted-foreground animate-pulse">{t("coach is writing the explanations… ({a}/{b})", { a: Object.keys(moments).length, b: narratable.length })}</span>}
+        <h2 className="text-base font-semibold">{t("Significant moments ({n})", { n: shown.length })}</h2>
+        {running && <span className="text-sm text-muted-foreground animate-pulse">{t("coach is writing the explanations… ({a}/{b})", { a: Object.keys(moments).length, b: shown.length })}</span>}
         {status === "failed" && <span className="text-sm text-destructive">{t("generation failed — retry")}</span>}
-        {!running && narratable.length > 0 && Object.keys(moments).length < narratable.length && (
+        {!running && shown.length > 0 && Object.keys(moments).length < shown.length && (
           <Button size="sm" onClick={generateMoments}>{t("Explain all moments")}</Button>
         )}
         {status === "done" && Object.keys(moments).length > 0 && (
           <Button size="sm" variant="outline" onClick={generateMoments}>{t("↻ redo all")}</Button>
         )}
       </div>
-      {sortedMoments.length === 0 && a.moves.length > 0 && (
+      {shown.length === 0 && a.moves.length > 0 && (
         <div className="text-sm text-muted-foreground">{t("no significant moments flagged in this game.")}</div>
       )}
       <How storeKey="chessstats.how.moments">
@@ -397,7 +397,7 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
         <Def term={t("explanations")}>{t("written by the local coach model on request (Explain all moments); they are stored per game, ↻ redo regenerates them. Opponent errors keep only the engine facts — explanations cover your moments and opponent brilliants.")}</Def>
       </How>
       <div className="flex flex-col gap-4">
-        {sortedMoments.map((m) => {
+        {shown.map((m) => {
           const mv = moveByPly.get(m.ply);
           if (!mv) return null;
           return (

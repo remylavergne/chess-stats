@@ -5,6 +5,11 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-07
+- **Moments list trims opponent errors** — the game page's moment list
+  shows only your moments and opponent brilliants; the opponent's blunders
+  and mistakes no longer sit there as thin one-line rows (they stay as
+  free dots on the eval chart, and the coach chat can still be asked about
+  them). Header count follows the displayed list.
 - **Drill in Lichess: true colors again** — the orientation "fix" of
   2026-12-02 exported black games as a color-mirror: pieces changed color
   and the board was rank-flipped (your black knight arrived as a white one).

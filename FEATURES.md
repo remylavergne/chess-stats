@@ -143,11 +143,11 @@ Dates refer to when it shipped (see CHANGELOG.md).
 - **AI debrief + coached moments** — per-game narrative and per-moment
   explanations from the local LLM. Clicking a moment dot on the eval chart
   scrolls to that moment's card and flashes it pale green so you see
-  exactly which explanation was targeted. Explanations cover your own
-  moments plus your opponent's brilliants; the opponent's other errors
-  keep their chart dot and appear as one thin line (engine facts, ask
-  about them in the coach chat). Only the 12 costliest errors get a card
-  (brilliants always do); two of your own errors within 2 plies collapse
+  exactly which explanation was targeted. The list holds your own moments
+  plus your opponent's brilliants — the opponent's errors stay only as
+  dots on the chart (ask the coach about one in the chat). Only the 12
+  costliest errors get a card (brilliants always do); two of your own
+  errors within 2 plies collapse
   into one episode — one card, one explanation for the sequence, the
   absorbed plies shown as `+N` in the header. *Use: prose "what was the
   idea here".*
