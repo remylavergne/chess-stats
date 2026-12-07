@@ -511,15 +511,18 @@ def test_moment_endpoints_and_cache(client, monkeypatch):
 
 
 def test_significant_moments_kinds(client):
-    """moments = blunders + brilliants + missed wins (+worst mistakes);
-    missed wins are non-error labels with high wc_before and real loss."""
+    """moments = brilliants (unconditional) + the MAX_MOMENTS costliest
+    errors; same-side errors within MERGE_GAP plies merge into ONE anchor
+    carrying the absorbed plies in `merged`."""
     c, _ = client
     g = _analyzed_game(c)
     a = c.get(f"/games/{g['id']}/analysis").json()
     kinds = {mm["kind"] for mm in a["moments"]}
     assert kinds <= {"blunder", "brilliant", "missed_win", "mistake"}
     by_ply = {m["ply"]: m for m in a["moves"]}
-    for mm in a["moments"]:
+    errors = [mm for mm in a["moments"] if mm["kind"] != "brilliant"]
+    assert len(errors) <= coach.MAX_MOMENTS
+    for mm in errors:
         mv = by_ply[mm["ply"]]
         if mm["kind"] == "missed_win":
             assert mv["label"] not in ("blunder", "mistake")
@@ -527,11 +530,26 @@ def test_significant_moments_kinds(client):
             assert mv["wc"]["loss"] >= coach.MISSED_WIN_LOSS
         else:
             assert mv["label"] == mm["kind"]
-    # all blunders/brilliants always present
+        for p in mm.get("merged", []):
+            assert p % 2 == mm["ply"] % 2          # same side only
+            assert abs(p - mm["ply"]) <= coach.MERGE_GAP
+            assert not any(x["ply"] == p for x in a["moments"])  # absorbed: no own marker
+    absorbed = {p for mm in a["moments"] for p in mm.get("merged", [])}
+    anchors = {mm["ply"] for mm in a["moments"]}
     for m in a["moves"]:
-        if m["label"] in ("blunder", "brilliant"):
-            assert m["ply"] in by_ply  # sanity
-            assert any(x["ply"] == m["ply"] for x in a["moments"])
+        if m["label"] == "brilliant":
+            assert m["ply"] in anchors             # brilliants never merge/drop
+    # every error-classified move is anchor, absorbed, or capped out — and
+    # what survives is the costliest (cost = wc_loss)
+    err = [m for m in a["moves"] if m["label"] in ("blunder", "mistake")
+           or coach.is_missed_win(m["label"], m["wc"]["before"], m["wc"]["loss"])]
+    kept = [m for m in err if m["ply"] in anchors or m["ply"] in absorbed]
+    assert len(kept) == min(len(err), coach.MAX_MOMENTS)
+    if len(err) > coach.MAX_MOMENTS:
+        worst_kept = min(m["wc"]["loss"] or 0.0 for m in kept)
+        best_drop = max(m["wc"]["loss"] or 0.0 for m in err
+                        if m["ply"] not in anchors and m["ply"] not in absorbed)
+        assert worst_kept >= best_drop
 
 
 def test_moment_payload_facts(client, monkeypatch):

@@ -146,7 +146,11 @@ Dates refer to when it shipped (see CHANGELOG.md).
   exactly which explanation was targeted. Explanations cover your own
   moments plus your opponent's brilliants; the opponent's other errors
   keep their chart dot and appear as one thin line (engine facts, ask
-  about them in the coach chat). *Use: prose "what was the idea here".*
+  about them in the coach chat). Only the 12 costliest errors get a card
+  (brilliants always do); two of your own errors within 2 plies collapse
+  into one episode — one card, one explanation for the sequence, the
+  absorbed plies shown as `+N` in the header. *Use: prose "what was the
+  idea here".*
 - **Ask the coach (chat)** (2026-12-04) — a conversation about the game on
   its page, scoped to whatever move you're looking at (the moment dot /
   table jump you last clicked rides along with every question). The model
