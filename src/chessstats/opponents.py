@@ -5,10 +5,12 @@ deleted?" — is detectable; "flagged as cheater" is NOT exposed by either
 public API, so the honest states are open / closed / gone / unknown. A
 rename never breaks tracking: each row anchors on the site account id
 (site_id, captured at the first good sighting) — lichess checks query the
-id directly (rename-proof, and the row learns the new handle in
-current_username); a chess.com handle that 200s with a different id is a
-recycled/renamed-away shell, so the tracked account is marked unknown
-rather than judged by the stranger living at the old name now.
+id directly (rename-proof), so the same account keeps answering even
+under a new handle (the row itself keeps the old handle: it is the join
+key for the archived games); a chess.com handle that 200s with a
+different id is a recycled/renamed-away shell, so the tracked account
+keeps its last known status rather than being judged by the stranger
+living at the old name now.
 
 One sweep is cheap on purpose: ~550 handles, ~1.3 kB each. The job re-checks
 handles it has never resolved (or that failed) first; already-good handles
@@ -56,16 +58,16 @@ def opponents(conn: sqlite3.Connection) -> list[tuple[str, str]]:
 def check_one(adapters: dict, source: str, username: str,
               site_id: str | None = None) -> dict:
     """One handle's live state: {"status": open|closed|gone|unresolved,
-    "status_detail", "last_online", "site_id", "current_username"}.
+    "status_detail", "last_online", "site_id"}.
     site_id (the account id recorded at the first good sighting) turns
     "the handle answers" into "it answers as the SAME account": a handle
     that resolves to a different account id is 'unresolved' — the tracked
     player renamed away (chess.com leaves a shell under the old name) or
     the name was recycled, and the stranger living there says nothing about
     the tracked account (the sweep keeps its last known status). lichess
-    ids survive renames, so the same id answers there even after a rename
-    and current_username carries the new handle. Raises httpx/http.client
-    network errors — the sweep counts those as 'unknown' (offline != closed)."""
+    ids survive renames, so the same id answers there even after a rename.
+    Raises httpx/http.client network errors — the sweep counts those as
+    'unknown' (offline != closed)."""
     from .sources.chesscom import UA as CC_UA
     from .sources.lichess import UA as LC_UA
     if source == "chesscom":
@@ -73,27 +75,23 @@ def check_one(adapters: dict, source: str, username: str,
             f"https://api.chess.com/pub/player/{username}", headers=CC_UA)
         if r.status_code == 404:
             return {"status": "gone", "status_detail": None,
-                    "last_online": None, "site_id": None,
-                    "current_username": None}
+                    "last_online": None, "site_id": None}
         r.raise_for_status()
         j = r.json()
         pid = str(j["player_id"]) if j.get("player_id") else None
         if site_id and pid and pid != site_id:
             return {"status": "unresolved", "status_detail": None,
-                    "last_online": j.get("last_online"), "site_id": None,
-                    "current_username": None}
+                    "last_online": j.get("last_online"), "site_id": None}
         return {"status": "closed" if j.get("isClosed") else "open",
                 "status_detail": j.get("status"),
-                "last_online": j.get("last_online"), "site_id": pid,
-                "current_username": j.get("username")}
+                "last_online": j.get("last_online"), "site_id": pid}
     if source == "lichess":
         r = adapters["lichess"]._client.get(
             f"https://lichess.org/api/user/{username}", headers=LC_UA)
         if r.status_code == 404:
             # lichess answers 404 for closed and for missing alike
             return {"status": "gone", "status_detail": None,
-                    "last_online": None, "site_id": None,
-                    "current_username": None}
+                    "last_online": None, "site_id": None}
         r.raise_for_status()
         j = r.json()
         rid = j.get("id")
@@ -102,17 +100,15 @@ def check_one(adapters: dict, source: str, username: str,
             # was recycled: the stranger's state says nothing about the
             # tracked account
             return {"status": "unresolved", "status_detail": None,
-                    "last_online": j.get("seenAt"), "site_id": None,
-                    "current_username": None}
+                    "last_online": j.get("seenAt"), "site_id": None}
         # lichess keeps the account id across renames (lookups go by id),
         # so the same id under a changed username is a plain rename: the
-        # status stands and current_username records the new handle
+        # status stands
         return {"status": "closed" if j.get("disabled") else "open",
                 "status_detail": "disabled" if j.get("disabled") else None,
-                "last_online": j.get("seenAt"), "site_id": rid,
-                "current_username": j.get("username")}
+                "last_online": j.get("seenAt"), "site_id": rid}
     return {"status": "unknown", "status_detail": None,
-            "last_online": None, "site_id": None, "current_username": None}
+            "last_online": None, "site_id": None}
 
 
 def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
