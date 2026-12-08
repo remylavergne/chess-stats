@@ -3,6 +3,7 @@ import type { Key } from "chessground/types";
 import { LABELS, clockText, type Analysis, type MomentEntry, type MomentMark, type Move } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { engineLineSan } from "@/lib/engine";
+import { momentPuzzlePgn } from "@/lib/pgn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Md } from "@/components/markdown";
@@ -26,8 +27,8 @@ registerFr({
   "engine:": "moteur :",
   "arrow: engine best · red/orange/yellow: played move":
     "flèche : meilleur coup du moteur · rouge/orange/jaune : coup joué",
-  "replay the exact position on the lichess analysis board (side to move at the bottom — yours on your own moments)":
-    "rejouer la position exacte sur le tableau d'analyse lichess (le camp au trait en bas — le tien sur tes propres moments)",
+  "import this position plus the engine's reply on lichess (prefilled import page — one click on Import game; both names and ratings shown)":
+    "importer cette position et la réponse du moteur sur lichess (page d'import pré-remplie — un clic sur Importer la partie ; noms et Elo des deux camps affichés)",
   "best continuation found by the engine": "meilleure suite trouvée par le moteur",
   "Drill in Lichess": "Entraînement sur Lichess",
   "jump to the chat with this move as the question's focus":
@@ -75,19 +76,19 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
   const isYou = ownerColor != null && mover === ownerColor;
   const whoName = isYou ? t("you") : (players?.[mover]?.name ?? t(mover));
 
-  // the engine's answer, as readable SAN (kept on the card because the
-  // lichess drill opens a bare position: /paste-style imports would carry
-  // the line as moves but always show White at the bottom — the mirror the
-  // drill used to have; /analysis?ucichess= imports error out and do the
-  // same. So: sequence here, correctly-oriented position there. Decision
-  // locked 2026-12-07 — do not re-open without re-running those probes.)
+  // the engine's answer, as readable SAN (shown on the card and sent to
+  // lichess by the drill button below). The drill imports position + line
+  // through /paste?pgn= — the only move-carrying route without the
+  // forbidden extension; imports render White-at-bottom (flip with space/⟲
+  // when the account played Black). Bare position URL as the fallback when
+  // no legal line parses.
   const line = engineLineSan(move.eval.before_fen, move.best_line);
 
   function importPuzzle() {
-    // lichess analysis board, position from the FEN: the side to move is put
-    // at the bottom automatically, so the drill shows the right perspective
-    // (your side on your own moments; the opponent's on their brilliants)
-    window.open(`https://lichess.org/analysis/standard/${move.eval.before_fen.replace(/ /g, "_")}`,
+    const pgn = momentPuzzlePgn(move.eval.before_fen, move.best_line, move.ply, players);
+    window.open(pgn
+      ? `https://lichess.org/paste?pgn=${encodeURIComponent(pgn)}`
+      : `https://lichess.org/analysis/standard/${move.eval.before_fen.replace(/ /g, "_")}`,
       "_blank", "noopener");
   }
 
@@ -142,7 +143,7 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={importPuzzle}
-                          title={t("replay the exact position on the lichess analysis board (side to move at the bottom — yours on your own moments)")}>
+                          title={t("import this position plus the engine's reply on lichess (prefilled import page — one click on Import game; both names and ratings shown)")}>
                     {t("Drill in Lichess")}
                   </Button>
                   <Button size="sm" variant="outline"

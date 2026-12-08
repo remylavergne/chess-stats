@@ -74,11 +74,18 @@
   instance vs packaged desktop app vs install script). Repo already
   multi-account; hosting is the cheapest route; parked by user ("keep it as
   todo"), no work to do now.
-- Settled 2026-12-07 (drill design, do not re-open): the engine's 3–4 move
-  reply lives on the moment card as SAN (`engineLineSan`, web/src/lib/engine.ts,
-  tests web/tests/engine.test.ts); the lichess drill button stays a bare
-  position URL (`/analysis/standard/<FEN>`). Move-carrying lichess imports
-  (/paste AND /analysis?ucichess=) always render White-at-bottom — the old
-  mirror — and ucichess imports error outright; both probed in a real browser.
-  Any proposal to move the sequence back into the lichess link must re-run
-  those probes first.
+- Settled 2026-12-07 (drill), re-settled 2026-12-08 (sequence then drill
+  link, do not re-open): the moment card's "Drill in Lichess" button
+  imports position + engine best reply (up to 4 moves, SAN, game numbering)
+  via lichess' native `/paste?pgn=` prefill — the only move-carrying route
+  without the forbidden chess-to-lichess extension — with White/Black
+  names and Elo headers (`momentPuzzlePgn`, web/src/lib/pgn.ts, tests
+  web/tests/pgn.test.ts). User accepted the route's costs 2026-12-08:
+  prefilled import page + one "Import game" click, lichess' public-access
+  banner, White-at-bottom boards (space/⟲ flips when the account played
+  Black). Bare position URL (`/analysis/standard/<FEN>`) is the fallback
+  when no legal line parses. The engine line also lives on the card as SAN
+  text (`engineLineSan`, web/src/lib/engine.ts, tests
+  web/tests/engine.test.ts). The interim "Sequence in Lichess" button was
+  built and removed the same day, before this re-settlement. Any proposal
+  to change the route must re-probe lichess first.
