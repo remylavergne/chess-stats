@@ -89,3 +89,7 @@
   web/tests/engine.test.ts). The interim "Sequence in Lichess" button was
   built and removed the same day, before this re-settlement. Any proposal
   to change the route must re-probe lichess first.
+- Added 2026-12-08: "Continue game in Lichess" button beside the drill —
+  same route, real game continuation from the moment
+  (`momentContinuationPgn`, tests web/tests/pgn.test.ts): drill = engine
+  best line, continuation = what was really played.
