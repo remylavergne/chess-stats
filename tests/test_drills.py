@@ -203,3 +203,55 @@ def test_spread_same_game_breaks_streaks_and_caps():
     # one-game deck: only the cap applies (nothing to interleave with)
     solo = [{"game_id": "x"} for _ in range(6)]
     assert [r["game_id"] for r in _spread_same_game(solo)] == ["x"] * 3
+
+
+def test_adaptive_climb_by_solve_speed(client):
+    c, db = client
+    # instant solve on a fresh card skips a rung: 0 -> 1440 (1d)
+    item = c.get(f"/drills/queue?account={USERNAME}&limit=5").json()["items"][0]
+    r = c.post("/drills/attempt", json={
+        "account": USERNAME, "move_id": item["move_id"],
+        "uci": item["best_uci"], "solve_ms": 3000}).json()
+    assert r["hit"] and r["climb"] == 2 and r["interval_min"] == 1440
+    # slow solve on a fresh card: rung held at the 10min floor
+    item2 = next(it for it in c.get(f"/drills/queue?account={USERNAME}&limit=10").json()["items"]
+                 if it["move_id"] != item["move_id"])
+    r2 = c.post("/drills/attempt", json={
+        "account": USERNAME, "move_id": item2["move_id"],
+        "uci": item2["best_uci"], "solve_ms": 45000}).json()
+    assert r2["hit"] and r2["climb"] == 0 and r2["interval_min"] == 10
+    # slow solve from a higher rung holds it: 1440 stays 1440
+    item3 = next(it for it in c.get(f"/drills/queue?account={USERNAME}&limit=10").json()["items"]
+                 if it["move_id"] not in (item["move_id"], item2["move_id"]))
+    with open_db(db) as conn:
+        conn.execute("INSERT OR IGNORE INTO drill_state(move_id,due_utc,lapses,"
+                     "successes,interval_min) VALUES (?,0,0,0,1440)",
+                     (item3["move_id"],))
+        conn.execute("UPDATE drill_state SET interval_min=1440, due_utc=0 "
+                     "WHERE move_id=?", (item3["move_id"],))
+        conn.commit()
+    r3 = c.post("/drills/attempt", json={
+        "account": USERNAME, "move_id": item3["move_id"],
+        "uci": item3["best_uci"], "solve_ms": 45000}).json()
+    assert r3["hit"] and r3["climb"] == 0 and r3["interval_min"] == 1440
+
+
+def test_focus_boosts_pattern_moves_to_front(client):
+    c, db = client
+    q = c.get(f"/drills/queue?account={USERNAME}&limit=50").json()["items"]
+    target = q[0]
+    r = c.post("/drills/focus", json={"account": USERNAME, "moves": [
+        {"game_id": target["game_id"], "ply": target["ply"]},
+        {"game_id": target["game_id"], "ply": 99999}]}).json()
+    assert r == {"boosted": 1, "skipped": 1}
+    q2 = c.get(f"/drills/queue?account={USERNAME}&limit=50").json()["items"]
+    assert q2[0]["move_id"] == target["move_id"]
+    assert q2[0]["priority"] is True
+    # the graded attempt consumes the boost
+    c.post("/drills/attempt", json={"account": USERNAME,
+                                    "move_id": target["move_id"],
+                                    "uci": target["best_uci"]})
+    with open_db(db) as conn:
+        row = conn.execute("SELECT priority FROM drill_state WHERE move_id=?",
+                           (target["move_id"],)).fetchone()
+    assert row["priority"] == 0

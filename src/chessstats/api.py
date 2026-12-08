@@ -92,6 +92,16 @@ class DrillAttempt(BaseModel):
     solve_ms: int | None = None
 
 
+class DrillFocusMove(BaseModel):
+    game_id: int
+    ply: int
+
+
+class DrillFocus(BaseModel):
+    account: str
+    moves: list[DrillFocusMove]
+
+
 class SettingsBody(BaseModel):
     settings: dict
 
@@ -1079,6 +1089,13 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                      policy: str = "chesscom_like_v2",
                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
         return _stats_call(drills.queue, conn, account, policy, limit=limit)
+
+    @app.post("/drills/focus")
+    def drills_focus(body: DrillFocus,
+                     policy: str = "chesscom_like_v2",
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return _stats_call(drills.focus, conn, body.account, policy,
+                           moves=[m.model_dump() for m in body.moves])
 
     @app.post("/drills/attempt")
     def drills_attempt(body: DrillAttempt,

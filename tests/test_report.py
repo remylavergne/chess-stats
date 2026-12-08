@@ -44,6 +44,17 @@ from fastapi.testclient import TestClient  # noqa: E402
 def test_build_payload_shapes(client):
     _, db = client
     conn = open_db(db)
+    # seed one drill day inside the window (today): 4 graded, 3 hits,
+    # 30 s of solve time over 3 solves
+    import datetime
+    today = datetime.date.today().isoformat()
+    conn.execute(
+        """INSERT INTO drill_day(day, drills, hits, solve_ms, solve_n)
+           VALUES(?,?,?,30000,3)
+           ON CONFLICT(day) DO UPDATE SET drills=drills+excluded.drills,
+             hits=hits+excluded.hits, solve_ms=solve_ms+excluded.solve_ms,
+             solve_n=solve_n+excluded.solve_n""", (today, 4, 3))
+    conn.commit()
     p = report.build_payload(conn, USERNAME, "chesscom_like_v2", days=36500)
     assert p["window"] and p["window"]["games"] > 0
     assert sum(p["window"]["wdl"].values()) == p["window"]["games"]
@@ -60,6 +71,14 @@ def test_build_payload_shapes(client):
     for b in p["window_blunders"]:
         assert b["label"] in ("blunder", "mistake")
         assert 0 <= b["wc_loss_pct"] <= 100
+    # drills block: window aggregates + previous-window delta + streak
+    d = p["drills"]
+    assert d["drills"] == 4 and d["hits"] == 3
+    assert d["hit_rate_pct"] == 75.0
+    assert d["avg_solve_ms"] == 10000
+    assert d["days_active"] == 1
+    assert d["prev"]["drills"] == 0
+    assert d["streak_now"] >= 1
     conn.close()
 
 

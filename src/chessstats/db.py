@@ -111,7 +111,11 @@ ADDITIVE_V1 = {  # column -> table; safe in-place additions under schema v1
                   "stale_vectors_purged INTEGER NOT NULL DEFAULT 0"],
     # drill solve speed: last graded solve time per position, and the daily
     # sums over solved (hit) drills for the average — 0 means "no time kept"
-    "drill_state": ["last_solve_ms INTEGER"],
+    "drill_state": ["last_solve_ms INTEGER",
+                    # one-shot queue boost: "drill this pattern" (habits
+                    # bridge) pulls positions to the front of the deck; the
+                    # next graded attempt consumes it (priority=0)
+                    "priority INTEGER NOT NULL DEFAULT 0"],
     "drill_day": ["solve_ms INTEGER NOT NULL DEFAULT 0",
                   "solve_n INTEGER NOT NULL DEFAULT 0"],
     # the closed-account report wants to know WHEN a handle flipped to

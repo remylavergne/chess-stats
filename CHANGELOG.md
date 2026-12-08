@@ -34,6 +34,19 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   prefill, with names and ratings. The drill keeps the engine's best
   line; this one replays what really happened, so the mistake can be
   analyzed in its real context.
+- **"Entraîner ce motif" — habits clusters feed the drill deck** — the
+  button on a pattern card pulls its worst positions to the front of the
+  drill queue (one-shot `priority` boost, consumed by the next graded
+  attempt). The bridge between "where your mistakes live" and the reps.
+- **Adaptive SRS in drills** — the graded solve time modulates the climb:
+  ≤5 s skips a rung, ≥30 s holds it (floor 10 min), unknown/normal time
+  climbs one. Misses still restart at 10 min. The verdict shows whether a
+  rung was skipped or held.
+- **Periodic report speaks drills** — the stats snapshot fed to the coach
+  model now carries the window's drill aggregates (volume, hit rate,
+  average solve time, streak) plus the previous window for the delta, and
+  the prompt invites citing the worst pattern taglines in the training
+  focus.
 
 ## 2026-12-07
 - **Moments list trims opponent errors** — the game page's moment list

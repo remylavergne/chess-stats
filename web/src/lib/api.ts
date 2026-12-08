@@ -183,6 +183,7 @@ export interface DrillItem {
   found_at_depth: number | null;
   prev_uci: string | null;   // opponent's move that set up this position
   due_in_min: number | null; scheduled: boolean;
+  priority: boolean;    // "drill this pattern" boost: dealt first
 }
 export interface DrillQueue { items: DrillItem[] }
 export interface StreakDay { day: string; drills: number; hits: number;
@@ -202,6 +203,7 @@ export interface DrillAttemptResult {
   best_uci: string; best_san: string; user_uci: string; after_fen: string;
   hit: boolean; interval_min: number;
   solve_ms: number | null;
+  climb: number | null;   // rungs gained on the graded climb (hit only)
 }
 
 export interface SyncStatus {
@@ -475,6 +477,11 @@ export const api = {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ account, move_id: moveId, uci, practice,
         ...(solveMs != null ? { solve_ms: solveMs } : {}) }),
+    }),
+  drillsFocus: (account: string, moves: { game_id: number; ply: number }[]) =>
+    j<{ boosted: number; skipped: number }>("/api/drills/focus", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ account, moves }),
     }),
   settings: (account?: string) =>
     j<SettingsResponse>(`/api/settings${account ? `?account=${encodeURIComponent(account)}` : ""}`),
