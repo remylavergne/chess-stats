@@ -33,6 +33,12 @@ registerFr({
     "le coup du moteur ne voyait qu'un ply — il suffisait de le voir",
   "time on this position": "temps passé sur cette position",
   "solved in {s}s": "résolu en {s} s",
+  // adaptive climb hints + pattern-focus chip
+  "instant solve — skipped a rung": "résolution instantanée — un palier sauté",
+  "slow solve — rung held, same interval again": "résolution lente — cran maintenu, même intervalle",
+  "pattern focus": "motif ciblé",
+  "pulled to the front of the deck by the Drill this pattern button on the Patterns page":
+    "remonté en tête de la file par le bouton Entraîner ce motif sur la page Habitudes",
   " · avg {s}s": " · moy. {s} s",
   " · solved in avg {s}s": " · résolution en moy. {s} s",
   redo: "refaire",
@@ -287,6 +293,12 @@ function DrillCard({ user, item, onDone, onExit }: {
               {t("one-ply miss")}
             </span>
           )}
+          {item.priority && (
+            <span title={t("pulled to the front of the deck by the Drill this pattern button on the Patterns page")}
+                  className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-violet-500/20 text-violet-500">
+              {t("pattern focus")}
+            </span>
+          )}
           {/* solve clock: ticks while the position is open, freezes with the
               verdict — the graded solve_ms sent to the server matches it */}
           <span title={t("time on this position")}
@@ -395,6 +407,16 @@ function DrillCard({ user, item, onDone, onExit }: {
               {!result.hit && (
                 <p className="text-muted-foreground">
                   {t("{san} is what you played in the game — this spot will come back in 10 minutes.", { san: item.played_san })}
+                </p>
+              )}
+              {result.hit && !practiced && result.climb === 2 && (
+                <p className="text-xs" style={{ color: "var(--success)" }}>
+                  ⚡ {t("instant solve — skipped a rung")}
+                </p>
+              )}
+              {result.hit && !practiced && result.climb === 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {t("slow solve — rung held, same interval again")}
                 </p>
               )}
             </>

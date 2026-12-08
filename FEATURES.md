@@ -286,6 +286,12 @@ Dates refer to when it shipped (see CHANGELOG.md).
   the 14-day streak strip's tooltips and the "today" line carry the day's
   average solve time. *Use: watch the same positions get faster as the pattern
   sticks.*
+- **Adaptive SRS** (2026-12-08) — the graded solve time modulates the climb
+  up the Leitner ladder: solved in ≤5 s → skip a rung; ≥30 s → hold the
+  current rung (floor 10 min — a solved card never goes due immediately);
+  normal or unknown time → climb one. Misses still restart at 10 min. The
+  verdict shows "⚡ skipped a rung" or "rung held". *Use: internalized
+  patterns advance faster, shaky ones repeat sooner.*
 - **🔥 Streak + 14-day chart** — consecutive days with ≥1 graded drill (today
   stays open until you drill, so it never guilt-trips mid-day), "N today
   (M hits)", best streak. *Use: one visible habit to keep alive.*
@@ -299,12 +305,20 @@ Dates refer to when it shipped (see CHANGELOG.md).
   your baseline, with example boards.
 - **Pattern report** — LLM narrative of your timeless problem themes,
   regenerate on demand. *Use: "what kind of position always hurts me".*
+- **"Drill this pattern"** (2026-12-08) — each cluster card carries a button
+  that pulls its worst positions (the example boards) to the front of the
+  drill queue: a one-shot priority boost, consumed by the next graded
+  attempt; boosted cards wear a "pattern focus" chip. *Use: go straight
+  from "where your mistakes live" to targeted reps.*
 
 ## Coach — the time axis
 - **Periodic report** (7/30/90 days; chosen window persists across refreshes)
   — results, rating, accuracy, worst moves in the window, narrated by the LLM
-  from the stored stats snapshot. *Use: monthly review, what changed lately
-  (Patterns covers the timeless).*
+  from the stored stats snapshot. Since 2026-12-08 the snapshot also carries
+  the window's drill practice (volume, hit rate, average solve time, streak)
+  and the previous window for period-over-period deltas; the prompt invites
+  citing the worst pattern taglines in the training focus. *Use: monthly
+  review, what changed lately (Patterns covers the timeless).*
 
 ## Settings
 - **This account** (2026-12-04) — the signed-in session's card: both linked

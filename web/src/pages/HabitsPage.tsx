@@ -55,6 +55,14 @@ registerFr({
     "{big} grosses erreurs — {big_rate} % ici vs {baseline} % en moyenne",
   "open game {id}": "ouvrir la partie {id}",
   "game {id} · move {n}": "partie {id} · coup {n}",
+  // cluster -> drill bridge
+  "Drill this pattern": "Entraîner ce motif",
+  "put this cluster's worst positions at the front of your drill queue":
+    "mettre les pires positions de ce groupe en tête de votre file de drill",
+  "{n} positions in your drill queue — open the Drills tab":
+    "{n} positions dans votre file de drill — ouvrez l'onglet Drills",
+  "no drillable position in this cluster": "aucune position entraînable dans ce groupe",
+  "could not queue for drills — try again": "impossible de mettre en file — réessayez",
 });
 
 function rateColor(rate: number, baseline: number): string {
@@ -141,6 +149,43 @@ function PatternReportCard({ user, report, onGenerated }: {
   );
 }
 
+
+function ClusterDrillButton({ user, samples }: {
+  user: string; samples: HabitCluster["samples"] }) {
+  const t = useT();
+  const [done, setDone] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function drill() {
+    setBusy(true);
+    try {
+      const r = await api.drillsFocus(user,
+        samples.map((s) => ({ game_id: s.game_id, ply: s.ply })));
+      setDone(r.boosted);
+    } catch {
+      setDone(-1);
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (done === -1) {
+    return <span className="text-xs" style={{ color: "var(--error)" }}>
+      {t("could not queue for drills — try again")}
+    </span>;
+  }
+  if (done != null) {
+    return <span className="text-xs" style={{ color: "var(--success)" }}>
+      {done > 0
+        ? t("{n} positions in your drill queue — open the Drills tab", { n: done })
+        : t("no drillable position in this cluster")}
+    </span>;
+  }
+  return <Button size="sm" variant="outline" onClick={drill} disabled={busy}
+                 title={t("put this cluster's worst positions at the front of your drill queue")}>
+    {t("Drill this pattern")}
+  </Button>;
+}
+
+
 export function HabitsPage({ user, onOpen }: { user: string; onOpen: (id: number) => void }) {
   const t = useT();
   const locale = useLocale();
@@ -203,6 +248,9 @@ export function HabitsPage({ user, onOpen }: { user: string; onOpen: (id: number
                   baseline: baseline.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
                 })}
               </span>
+              {c.samples.length > 0 && (
+                <ClusterDrillButton user={user} samples={c.samples} />
+              )}
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">

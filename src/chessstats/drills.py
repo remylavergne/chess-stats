@@ -9,8 +9,11 @@ as labeling one move. No new eval runs are created.
 SRS = simple Leitner ladder (interval_min):
   hit : 0 -> 10min -> 1d -> 3d -> 7d -> 14d -> 30d (mastered, still monthly)
   miss: back to 10min, lapses++
-Queue order: due-now first (most-lapsed first), then never-drilled worst-loss
-first, then the soonest upcoming so the UI can show "ready in Xh".
+  the graded solve time modulates the climb: <=5s skips a rung (2 up),
+  >=30s holds the rung (floor 10min); unknown time climbs one.
+Queue order: priority boost ("drill this pattern") dealt first, then
+due-now (most-lapsed first), then never-drilled worst-loss first, then the
+soonest upcoming so the UI can show "ready in Xh".
 """
 from __future__ import annotations
 
@@ -25,9 +28,14 @@ from .stats import _policy, _self_player
 
 DRILL_DEPTH = 16                       # == STANDARD_PARAMS depth: grading
                                        # uses the same strength as the labels
-MASTERED_MIN = 43200                   # 30d ladder top
-_LADDER_UP = {0: 10, 10: 1440, 1440: 4320, 4320: 10080, 10080: 20160}
+# the Leitner ladder as an ordered list: index = rung, value = minutes
+_LADDER = [0, 10, 1440, 4320, 10080, 20160, 43200]
+MASTERED_MIN = _LADDER[-1]             # 30d ladder top
 _MISS_INTERVAL = 10
+FAST_SOLVE_MS = 5_000                  # solved in <=5s: the pattern is
+                                       # instant — skip a rung on the way up
+SLOW_SOLVE_MS = 30_000                 # solved but >=30s: hold the rung
+                                       # instead of climbing (floor 10min)
 
 
 def _ensure_row(conn, move_id: int) -> None:
@@ -81,10 +89,12 @@ def queue(conn, account: str, limit: int = 20,
                m.san AS played_san, ml.label AS label,
                ml.wc_loss AS wc_loss, ml.wc_before AS wc_before,
                ml.found_at_depth AS found_at_depth,
+               json_extract(ml.reason,'$.engine_best_uci') AS best_uci,
                json_extract(ml.reason,'$.engine_line') AS engine_line,
                COALESCE(ds.due_utc,0) AS due_utc, COALESCE(ds.lapses,0) AS lapses,
                COALESCE(ds.successes,0) AS successes,
                COALESCE(ds.interval_min,0) AS interval_min,
+               COALESCE(ds.priority,0) AS priority,
                o.eco AS eco, o.name AS opening,
                pm.uci AS prev_uci
         FROM move_label ml
@@ -102,6 +112,7 @@ def queue(conn, account: str, limit: int = 20,
           AND json_extract(ml.reason,'$.engine_best_uci') IS NOT NULL"""
     # tier 0: drilled & due; tier 1: never drilled (worst first);
     # tier 2: future — kept only to top up a short deck.
+    # inside tier 0: priority boost ("drill this pattern") first.
     # inside tier 1 only: depth-1 oversights first — 57 % of this deck's best
     # moves were one-ply visible (found_at_depth=1): pure recognition gaps,
     # the highest-ROI reps. NULLs (older label runs) sort last via COALESCE.
@@ -109,11 +120,17 @@ def queue(conn, account: str, limit: int = 20,
         base + """
         ORDER BY CASE WHEN ds.due_utc IS NULL THEN 1
                       WHEN ds.due_utc <= ? THEN 0 ELSE 2 END,
+                 CASE WHEN ds.due_utc IS NOT NULL AND ds.due_utc <= ?
+                           THEN COALESCE(ds.priority,0) ELSE 0 END DESC,
                  CASE WHEN ds.due_utc IS NULL
                            AND COALESCE(ml.found_at_depth,999)=1 THEN 0 ELSE 1 END,
                  ds.lapses DESC, ds.due_utc ASC, ml.wc_loss DESC
-        LIMIT ?""", (me, pol, now, max(limit * 4, 40))).fetchall()
-    rows = _spread_same_game(rows)[:limit]
+        LIMIT ?""", (me, pol, now, now, max(limit * 4, 40))).fetchall()
+    # priority items deal first — the focus session outranks the same-game
+    # spread; the rest of the deck keeps the spread untouched
+    hot = [r for r in rows if r["priority"]]
+    rest = _spread_same_game([r for r in rows if not r["priority"]])
+    rows = (hot + rest)[:limit]
     items = []
     for r in rows:
         tier2 = r["interval_min"] > 0 and r["due_utc"] > now
@@ -130,6 +147,7 @@ def queue(conn, account: str, limit: int = 20,
             "prev_uci": r["prev_uci"],
             "due_in_min": None if not tier2 else (r["due_utc"] - now) // 60000,
             "scheduled": tier2,
+            "priority": bool(r["priority"]),
         })
     return {"items": items}
 
@@ -236,6 +254,8 @@ def attempt(conn, pool, account: str, move_id: int, uci: str,
              1 if hit else 0,
              solve_ms if (hit and solve_ms is not None) else 0,
              1 if (hit and solve_ms is not None) else 0))
+    climb = None                           # rungs gained on the graded climb
+
     if practice:
         # redo after a verdict: the answer arrow is already on screen, so this
         # rep grades but must NOT move the SRS schedule of the real attempt
@@ -248,10 +268,23 @@ def attempt(conn, pool, account: str, move_id: int, uci: str,
             "SELECT lapses, successes, interval_min, last_solve_ms FROM drill_state "
             "WHERE move_id=?", (move_id,)).fetchone()
         if hit:
-            interval = _LADDER_UP.get(cur["interval_min"], MASTERED_MIN)
+            # adaptive climb: an instant solve skips a rung, a slow one holds
+            # the rung — a solved card never goes due immediately (floor 10min)
+            steps = 1
+            if solve_ms is not None:
+                if solve_ms <= FAST_SOLVE_MS:
+                    steps = 2
+                elif solve_ms >= SLOW_SOLVE_MS:
+                    steps = 0
+            rung = (_LADDER.index(cur["interval_min"])
+                    if cur["interval_min"] in _LADDER else 0)
+            interval = _LADDER[min(rung + steps, len(_LADDER) - 1)]
+            if steps == 0:
+                interval = max(interval, _MISS_INTERVAL)
+            climb = steps
             conn.execute(
                 """UPDATE drill_state SET successes=successes+1, interval_min=?,
-                          due_utc=?, last_utc=?, last_result='hit',
+                          due_utc=?, last_utc=?, last_result='hit', priority=0,
                           last_solve_ms=? WHERE move_id=?""",
                 (interval, now + interval * 60000, now,
                  solve_ms if solve_ms is not None else cur["last_solve_ms"], move_id))
@@ -259,7 +292,7 @@ def attempt(conn, pool, account: str, move_id: int, uci: str,
             interval = _MISS_INTERVAL
             conn.execute(
                 """UPDATE drill_state SET lapses=lapses+1, interval_min=?,
-                          due_utc=?, last_utc=?, last_result='miss',
+                          due_utc=?, last_utc=?, last_result='miss', priority=0,
                           last_solve_ms=? WHERE move_id=?""",
                 (interval, now + interval * 60000, now,
                  solve_ms if solve_ms is not None else cur["last_solve_ms"], move_id))
@@ -270,8 +303,45 @@ def attempt(conn, pool, account: str, move_id: int, uci: str,
         "best_uci": r["best_uci"], "best_san": best_san,
         "user_uci": uci, "after_fen": after_fen,
         "hit": hit, "interval_min": interval,
+        "climb": climb,
         "solve_ms": solve_ms,
     }
+
+
+def focus(conn, account: str, moves: list[dict],
+          policy: str = "chesscom_like_v2") -> dict:
+    """One-shot queue boost: "drill this pattern" from the habits page.
+
+    Each {game_id, ply} resolves to the account's own move; eligible ones
+    (blunder/mistake with a known engine best on a complete analysis — the
+    deck's own criteria) get priority=1 and due=now, so the next queue fetch
+    deals them first. The boost is consumed by the next graded attempt.
+    Non-eligible or foreign moves are counted, never boosted."""
+    me, pol = _self_player(conn, account), _policy(conn, policy)
+    now = int(time.time() * 1000)
+    boosted = skipped = 0
+    for mv in moves:
+        r = conn.execute(
+            """SELECT m.id AS id FROM move m
+               JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+               JOIN game g ON g.id=m.game_id AND g.rules='chess'
+               JOIN game_player gp ON gp.game_id=g.id AND gp.player_id=?
+                    AND (m.ply % 2 = 0) = (gp.color='white')
+               WHERE m.game_id=? AND m.ply=?
+                 AND ml.label IN ('blunder','mistake')
+                 AND ml.eval_run_id=(SELECT eval_run_id FROM analysis_state
+                                     WHERE game_id=g.id AND status='complete')
+                 AND json_extract(ml.reason,'$.engine_best_uci') IS NOT NULL""",
+            (pol, me, mv["game_id"], mv["ply"])).fetchone()
+        if not r:
+            skipped += 1
+            continue
+        _ensure_row(conn, r["id"])
+        conn.execute("UPDATE drill_state SET priority=1, due_utc=? WHERE move_id=?",
+                     (now, r["id"]))
+        boosted += 1
+    conn.commit()
+    return {"boosted": boosted, "skipped": skipped}
 
 
 def stats(conn, account: str, policy: str = "chesscom_like_v2") -> dict:

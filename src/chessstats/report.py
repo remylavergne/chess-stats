@@ -29,9 +29,11 @@ Output format (exact):
 - First line: a verdict title, <= 8 words, no markdown (e.g. "Tactics cost you \
 points you were winning").
 - Then markdown sections, in order: "## Form" (results, rating, accuracy vs \
-the previous window), "## What to fix" (ordered by the data, max 3, each cited \
-with a game id + SAN + the engine alternative when given), "## What is working", \
-"## Training focus for this period" (max 2 concrete items).
+the previous window, and the drills block when present — streak, hit rate, \
+average solve time over the window versus the previous one), "## What to fix" \
+(ordered by the data, max 3, each cited with a game id + SAN + the engine \
+alternative when given), "## What is working", "## Training focus for this \
+period" (max 2 concrete items — may cite the worst_patterns taglines).
 - 300-450 words. Second person. Win-chance numbers are percentages. No praise \
 padding; no generic advice the stats do not support. Reference games by id and \
 moves by SAN when citing examples."""
@@ -130,6 +132,40 @@ def _window_blunders(conn, account: str, policy: str, since_ms: int,
     return out
 
 
+def _window_drills(conn: sqlite3.Connection, since_ms: int, until_ms: int,
+                   prev_since_ms: int | None = None) -> dict:
+    """Drill practice over the window from drill_day (local days): volume,
+    hit rate, average solve time — plus the previous window's aggregates for
+    the delta and the current streak snapshot. drill_day carries no account
+    column (the streak already uses it globally): same semantics here."""
+    from . import drills
+
+    def _agg(day_lo: str, day_hi: str) -> dict:
+        r = conn.execute(
+            """SELECT COALESCE(SUM(drills),0) AS drills,
+                      COALESCE(SUM(hits),0) AS hits,
+                      SUM(CASE WHEN drills > 0 THEN 1 ELSE 0 END) AS days_active,
+                      COALESCE(SUM(solve_ms),0) AS solve_ms,
+                      COALESCE(SUM(solve_n),0) AS solve_n
+               FROM drill_day WHERE day >= ? AND day <= ?""",
+            (day_lo, day_hi)).fetchone()
+        return {"drills": r["drills"], "hits": r["hits"],
+                "hit_rate_pct": (round(100 * r["hits"] / r["drills"], 1)
+                                 if r["drills"] else None),
+                "days_active": r["days_active"],
+                "avg_solve_ms": (round(r["solve_ms"] / r["solve_n"])
+                                 if r["solve_n"] else None)}
+
+    def _day(ms: float) -> str:
+        return time.strftime("%Y-%m-%d", time.localtime(ms / 1000))
+
+    out = _agg(_day(since_ms), _day(until_ms))
+    if prev_since_ms is not None:
+        out["prev"] = _agg(_day(prev_since_ms), _day(since_ms - 1))
+    out["streak_now"] = drills.streak(conn)["streak"]
+    return out
+
+
 def build_payload(conn: sqlite3.Connection, account: str, policy: str,
                   days: int = 30) -> dict:
     from . import habit, stats
@@ -168,6 +204,8 @@ def build_payload(conn: sqlite3.Connection, account: str, policy: str,
     payload["by_clock"] = ep["by_clock"]
     payload["window_blunders"] = _window_blunders(conn, account, policy,
                                                   since_ms, now_ms)
+    payload["drills"] = _window_drills(conn, since_ms, now_ms,
+                                       prev_since_ms=prior_ms)
     return payload
 
 
