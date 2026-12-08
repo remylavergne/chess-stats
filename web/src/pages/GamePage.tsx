@@ -406,6 +406,8 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
                         entry={moments[m.ply] ?? null}
                         ownerColor={a.owner_color}
                         players={a.players}
+                        continuation={a.moves.filter(x => x.ply >= mv.ply)}
+                        gameResult={a.result}
                         onExplain={generateMoments}
                         onAsk={askAbout} />
           );

@@ -27,6 +27,13 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   public" banner, and White-at-bottom boards (flip with space when the
   account played Black). The bare position URL stays as the fallback when
   no legal line parses; the engine line remains as text on the card.
+- **"Continue game in Lichess" on the moment cards** — a second button
+  beside the drill: imports the position at the moment plus the moves
+  actually played from there to the end of the game (real SAN, game
+  numbering, the game's real result) through the same `/paste?pgn=`
+  prefill, with names and ratings. The drill keeps the engine's best
+  line; this one replays what really happened, so the mistake can be
+  analyzed in its real context.
 
 ## 2026-12-07
 - **Moments list trims opponent errors** — the game page's moment list

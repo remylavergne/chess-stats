@@ -123,3 +123,23 @@ export function momentPuzzlePgn(beforeFen: string, bestLineUci: string | null, p
   head.push(`[SetUp "1"]`, `[FEN "${tag}"]`, `[Result "*"]`);
   return [...head, "", `${wrap(sanTokens(sans, beforeFen, ply))} *`, ""].join("\n");
 }
+
+/** Continuation PGN: the moment's position plus the moves actually played
+ * from there to the end of the game — real SAN, the game's own numbering,
+ * the real result — with both players' names and ratings. The "what really
+ * happened after the mistake" counterpart to the drill's engine best line;
+ * same /paste?pgn= route. Returns null when there is no move to replay. */
+export function momentContinuationPgn(beforeFen: string, moves: { ply: number; san: string }[],
+  result: string | null, players?: Analysis["players"]): string | null {
+  if (!moves.length) return null;
+  const fields = beforeFen.split(" ");
+  const tag = fields.length < 6 ? `${beforeFen} 0 ${Math.floor(moves[0].ply / 2) + 1}` : beforeFen;
+  const head = [`[Event "ChessStats game from moment"]`,
+    `[White "${players?.white?.name ?? "White"}"]`,
+    `[Black "${players?.black?.name ?? "Black"}"]`];
+  if (players?.white?.rating != null) head.push(`[WhiteElo "${players.white.rating}"]`);
+  if (players?.black?.rating != null) head.push(`[BlackElo "${players.black.rating}"]`);
+  const resultTok = RESULT[result ?? ""] ?? "*";
+  head.push(`[SetUp "1"]`, `[FEN "${tag}"]`, `[Result "${resultTok}"]`);
+  return [...head, "", `${wrap(sanTokens(moves, beforeFen, moves[0].ply))} ${resultTok}`, ""].join("\n");
+}

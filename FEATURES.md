@@ -176,6 +176,13 @@ Dates refer to when it shipped (see CHANGELOG.md).
   the fallback when no legal line parses; the engine line is also shown as
   text on the card. *Use: replay the whole line you missed, move by move,
   against the lichess engine.*
+- **Continue game in Lichess** (2026-12-08) — second button on the moment
+  cards: lichess imports the position at the moment plus the moves
+  actually played from there to the end of the game (real SAN, game
+  numbering, real result, names and ratings). The drill carries the
+  engine's best line; this carries the real game, so a mistake can be
+  analyzed in its real context. *Use: replay what really happened after
+  the error, then compare with the drill's best line.*
 - **Both accuracy scales** (2026-12-02) — chess.com-style and lichess-style
   for each side on the same game. *Use: settle the "why does lichess say 91"
   question with one glance.*

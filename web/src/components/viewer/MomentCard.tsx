@@ -3,7 +3,7 @@ import type { Key } from "chessground/types";
 import { LABELS, clockText, type Analysis, type MomentEntry, type MomentMark, type Move } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { engineLineSan } from "@/lib/engine";
-import { momentPuzzlePgn } from "@/lib/pgn";
+import { momentContinuationPgn, momentPuzzlePgn } from "@/lib/pgn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Md } from "@/components/markdown";
@@ -31,6 +31,9 @@ registerFr({
     "importer cette position et la réponse du moteur sur lichess (page d'import pré-remplie — un clic sur Importer la partie ; noms et Elo des deux camps affichés)",
   "best continuation found by the engine": "meilleure suite trouvée par le moteur",
   "Drill in Lichess": "Entraînement sur Lichess",
+  "Continue game in Lichess": "Continuer la partie sur Lichess",
+  "open lichess prefilled with the real game from this moment — the moves actually played after the mistake — to analyze it in context (the drill carries the engine's best line)":
+    "ouvrir lichess pré-rempli avec la vraie partie depuis ce moment — les coups réellement joués après l'erreur — pour l'analyser en contexte (le drill porte la meilleure ligne du moteur)",
   "jump to the chat with this move as the question's focus":
     "aller dans le chat avec ce coup comme cible de la question",
   "Ask the coach": "Demander au coach",
@@ -52,10 +55,12 @@ function uciSq(line: string | null): [Key, Key] | null {
 }
 
 /** One significant moment: static board + arrows + LLM explanation. */
-export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, onAsk }: {
+export function MomentCard({ mark, move, entry, ownerColor, players, continuation, gameResult, onExplain, onAsk }: {
   mark: MomentMark; move: Move; entry: MomentEntry | null;
   ownerColor: "white" | "black" | null;
   players: Analysis["players"] | undefined;
+  continuation: Move[];
+  gameResult: string | null;
   onExplain: (ply: number) => void;
   onAsk: (ply: number, seed: string) => void;
 }) {
@@ -90,6 +95,13 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
       ? `https://lichess.org/paste?pgn=${encodeURIComponent(pgn)}`
       : `https://lichess.org/analysis/standard/${move.eval.before_fen.replace(/ /g, "_")}`,
       "_blank", "noopener");
+  }
+
+  // the real game from this moment: what was actually played after the
+  // mistake — the counterpart to the drill's engine best line.
+  function importContinuation() {
+    const pgn = momentContinuationPgn(move.eval.before_fen, continuation, gameResult, players);
+    if (pgn) window.open(`https://lichess.org/paste?pgn=${encodeURIComponent(pgn)}`, "_blank", "noopener");
   }
 
   return (
@@ -145,6 +157,10 @@ export function MomentCard({ mark, move, entry, ownerColor, players, onExplain, 
                   <Button size="sm" variant="outline" onClick={importPuzzle}
                           title={t("import this position plus the engine's reply on lichess (prefilled import page — one click on Import game; both names and ratings shown)")}>
                     {t("Drill in Lichess")}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={importContinuation}
+                          title={t("open lichess prefilled with the real game from this moment — the moves actually played after the mistake — to analyze it in context (the drill carries the engine's best line)")}>
+                    {t("Continue game in Lichess")}
                   </Button>
                   <Button size="sm" variant="outline"
                           title={t("jump to the chat with this move as the question's focus")}
