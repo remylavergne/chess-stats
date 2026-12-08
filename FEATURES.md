@@ -161,21 +161,21 @@ Dates refer to when it shipped (see CHANGELOG.md).
   server-side (each turn remembers its ply); reload keeps it, "clear
   thread" resets. Quick chips offer the obvious questions about the
   focused move. Every moment card also carries an "Ask the coach" button
-  (next to Drill in Lichess, or next to "Coach this game's moments" when
-  no explanation exists yet): it focuses that ply, jumps to the chat with
-  "why was this move a {label}?" prefilled. *Use: "why was this a
-  blunder — and is it the same mistake I always make?"*
-- **Drill in Lichess** (2026-12-02, orientation fixed 2026-12-07) — every
-  moment card's "Drill in Lichess" button opens the exact position (before
-  the mistake) on lichess' analysis board — a position URL, no import step.
-  Lichess puts the side to move at the bottom: your side on your own
-  moments, the opponent's on their brilliants (the old /paste import was
-  stuck White-at-bottom: looked like a left-right mirror when you played
-  Black). The engine's full best reply — up to 4 moves, readable notation —
-  is shown on the card next to the mini-board (the position URL carries no
-  moves, and move-carrying imports reintroduce the mirror), then replay it
-  against the lichess engine. *Use: see the whole line you missed, drill it
-  from your own side.*
+  (next to the "Drill in Lichess" button, or next to "Coach this game's
+  moments" when no explanation exists yet): it focuses that ply, jumps to
+  the chat with "why was this move a {label}?" prefilled. *Use: "why was
+  this a blunder — and is it the same mistake I always make?"*
+- **Drill in Lichess** (2026-12-02; engine line restored 2026-12-08) —
+  every moment card's "Drill in Lichess" button imports the exact position
+  (before the mistake) plus the engine's best reply — up to 4 moves,
+  readable SAN, the game's own numbering — through lichess' native
+  prefilled import page (one click on "Import game"; no browser
+  extension), with both players' names and ratings in the headers. Imports
+  render White-at-bottom: flip with space/⟲ when the account played Black.
+  The bare position URL (side to move at the bottom, zero clicks) stays as
+  the fallback when no legal line parses; the engine line is also shown as
+  text on the card. *Use: replay the whole line you missed, move by move,
+  against the lichess engine.*
 - **Both accuracy scales** (2026-12-02) — chess.com-style and lichess-style
   for each side on the same game. *Use: settle the "why does lichess say 91"
   question with one glance.*
@@ -185,6 +185,12 @@ Dates refer to when it shipped (see CHANGELOG.md).
   time control, rated/casual, ECO/opening, result), and "copy PGN" puts the
   same text on the clipboard. Importable on chess.com and lichess.
   *Use: keep or share the raw game, not just the picture.*
+- **Analyze on Lichess** (2026-12-08) — the game header's "Analyze on
+  Lichess ↗" opens lichess.org/paste prefilled with the whole game
+  (native `?pgn=`; the old `#cc2l=` fragment needed the chess-to-lichess
+  browser extension and is gone): one click on "Import game" for the full
+  replay with engine analysis. *Use: one click from the game page to
+  lichess' board.*
 - **Share card** (2026-12-05) — a "Share card" button in the game header
   draws a light 1080×724 social image of the game (@2× → 2160×1448 px):
   site (logo + name), date, time class (with the app's time-class icon),

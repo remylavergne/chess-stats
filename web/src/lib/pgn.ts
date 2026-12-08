@@ -31,16 +31,23 @@ function wrap(tokens: string[], width = 76): string {
 /** PGN move tokens for a sequence of moves starting at `fen` at global ply
  * `ply0` (0-based: ply 0 = the game's first move). Standard numbering: "N."
  * before every White move; a Black-to-move start gets "N..." before the first
- * move. Fullmove counter comes from the FEN when present, else from ply0
- * (stored position FENs omit the counters). */
+ * move. The FEN side is the side to move at `ply0`; White always opens the
+ * game, so the start side follows from its parity. Fullmove counter comes
+ * from the FEN when present, else is derived from the ply — a mid-game start
+ * (ply0 > 0) keeps the full game's move numbers. */
 function sanTokens(sans: { ply: number; san: string }[], fen: string, ply0 = 0): string[] {
   const fields = fen.split(" ");
-  const whiteFirst = fields[1] !== "b";
-  const fullmove = parseInt(fields[5], 10) || Math.floor(ply0 / 2) + 1;
+  const whiteFirst = (fields[1] !== "b") === (ply0 % 2 === 0);
+  // Black's moves live on odd plies in a White-first game, even plies in a
+  // Black-to-move start; the printed number is 1 + (Black moves before the
+  // ply), shifted so the FEN fullmove counter (when present) lands on ply0.
+  const beta = whiteFirst ? 1 : 0;
+  const fenFull = parseInt(fields[5], 10);
+  const offset = Number.isNaN(fenFull) ? 1 : fenFull - Math.floor((ply0 + 1 - beta) / 2);
   const out: string[] = [];
   for (const m of sans) {
     const whiteMove = (m.ply % 2 === 0) === whiteFirst;
-    const moveNo = fullmove + (whiteFirst ? Math.floor(m.ply / 2) : Math.ceil(m.ply / 2));
+    const moveNo = offset + Math.floor((m.ply + 1 - beta) / 2);
     if (whiteMove) out.push(`${moveNo}.`);
     else if (!out.length) out.push(`${moveNo}...`);
     out.push(m.san);
@@ -80,4 +87,39 @@ export function gamePgn(a: Analysis): string {
     head.push(`[SetUp "1"]`, `[FEN "${a.start_fen}"]`);
   }
   return `${head.join("\n")}\n\n${wrap(sanTokens(played, a.start_fen))} ${result}\n`;
+}
+
+/** Drill PGN: the moment's position plus the engine's best reply (up to 4
+ * moves, SAN, the game's own numbering) with both players' names and
+ * ratings, so lichess shows them on the board. Travels via lichess' native
+ * `/paste?pgn=` prefill — the only move-carrying route without the
+ * forbidden extension. lichess numbers From-Position replays from the FEN's
+ * fullmove counter, so a 4-field position FEN gets the counter appended
+ * from the ply. Returns null when no legal move parses — the caller falls
+ * back to the bare position URL. */
+export function momentPuzzlePgn(beforeFen: string, bestLineUci: string | null, ply: number,
+  players?: Analysis["players"]): string | null {
+  if (!bestLineUci) return null;
+  const c = new Chess(beforeFen);
+  const sans: { ply: number; san: string }[] = [];
+  for (const tok of bestLineUci.split(" ").slice(0, 4)) {
+    if (tok.length < 4) break;
+    try {
+      const mv = c.move({
+        from: tok.slice(0, 2), to: tok.slice(2, 4),
+        promotion: tok.length > 4 ? tok[4] : undefined,
+      });
+      sans.push({ ply: ply + sans.length, san: mv.san });
+    } catch { break; }
+  }
+  if (!sans.length) return null;
+  const fields = beforeFen.split(" ");
+  const tag = fields.length < 6 ? `${beforeFen} 0 ${Math.floor(ply / 2) + 1}` : beforeFen;
+  const head = [`[Event "ChessStats drill"]`,
+    `[White "${players?.white?.name ?? "White"}"]`,
+    `[Black "${players?.black?.name ?? "Black"}"]`];
+  if (players?.white?.rating != null) head.push(`[WhiteElo "${players.white.rating}"]`);
+  if (players?.black?.rating != null) head.push(`[BlackElo "${players.black.rating}"]`);
+  head.push(`[SetUp "1"]`, `[FEN "${tag}"]`, `[Result "*"]`);
+  return [...head, "", `${wrap(sanTokens(sans, beforeFen, ply))} *`, ""].join("\n");
 }

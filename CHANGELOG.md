@@ -4,6 +4,30 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-08
+- **"Analyze on Lichess" cut over to the native prefill** — the game
+  header's lichess button now sends the full game PGN through
+  `/paste?pgn=` instead of the `#cc2l=` fragment the chess-to-lichess
+  extension listened for; no extension, one click on "Import game".
+- **"Sequence in Lichess" on the moment cards — built and removed the
+  same day** — the button prefilled lichess' `/paste?pgn=` with the
+  position plus the engine's reply, but the user rejected the route:
+  lichess' only move-carrying import is a public page ("This PGN can be
+  accessed by the public" — no private import URL exists) and it lands
+  on an import form, not a board. The engine's reply stays as SAN text
+  on the card; "Drill in Lichess" (bare position URL — direct, private)
+  is unchanged.
+- **Drill in Lichess carries the engine line again** — the moment card's
+  button imports the position plus the engine's best reply (up to 4 moves,
+  the game's own numbering) through lichess' native `/paste?pgn=` prefill —
+  the only move-carrying route left without the forbidden extension — with
+  both players' names and ratings in the headers so lichess shows them on
+  the board. Accepted costs (user call 2026-12-08): the prefilled import
+  page plus one click on "Import game", lichess' "can be accessed by the
+  public" banner, and White-at-bottom boards (flip with space when the
+  account played Black). The bare position URL stays as the fallback when
+  no legal line parses; the engine line remains as text on the card.
+
 ## 2026-12-07
 - **Moments list trims opponent errors** — the game page's moment list
   shows only your moments and opponent brilliants; the opponent's blunders

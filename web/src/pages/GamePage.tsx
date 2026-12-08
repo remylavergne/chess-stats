@@ -37,8 +37,8 @@ registerFr({
   favorite: "mettre en favori",
   unfavorite: "retirer des favori",
   "Analyze on Lichess ↗": "Analyser sur Lichess ↗",
-  "opens lichess.org/paste with this game (auto-import + analysis via the chess-to-lichess extension)":
-    "ouvre lichess.org/paste avec cette partie (import + analyse automatiques via l’extension chess-to-lichess)",
+  "opens lichess.org/paste prefilled with this game — one click on Import game for the full replay with engine analysis":
+    "ouvre lichess.org/paste pré-rempli avec cette partie — un clic sur Importer la partie pour la rejouer avec analyse moteur",
   "PGN ↓": "PGN ↓",
   "save this game as a PGN file (importable on chess.com / lichess)":
     "enregistrer cette partie en fichier PGN (importable sur chess.com / lichess)",
@@ -214,9 +214,10 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
 
   function openInLichess() {
     if (!a) return;
-    // same fragment handoff the chess-to-lichess extension listens for: the
-    // receiving script fills lichess's import form and ticks computer analysis
-    window.open(`https://lichess.org/paste#cc2l=${encodeURIComponent(gamePgn(a))}`,
+    // /paste?pgn= natively prefills lichess' import form (probe 2026-12-08,
+    // no extension): one click on "Import game" lands on the full replay
+    // with engine analysis
+    window.open(`https://lichess.org/paste?pgn=${encodeURIComponent(gamePgn(a))}`,
       "_blank", "noopener");
   }
 
@@ -302,7 +303,7 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
           <StarIcon on={!!a.favorited} size={16} />
         </Button>
         <Button size="sm" variant="outline" onClick={openInLichess}
-                title={t("opens lichess.org/paste with this game (auto-import + analysis via the chess-to-lichess extension)")}>
+                title={t("opens lichess.org/paste prefilled with this game — one click on Import game for the full replay with engine analysis")}>
           {t("Analyze on Lichess ↗")}
         </Button>
         <Button size="sm" variant="outline" onClick={downloadPgn}

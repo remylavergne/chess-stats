@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Def, How } from "@/components/How";
 import { Board, type MarkedMove } from "@/components/Board";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
+import { engineLineSan } from "@/lib/engine";
 
 type Tx = (en: string, vars?: Record<string, string | number>) => string;
 
@@ -203,6 +204,7 @@ function DrillCard({ user, item, onDone, onExit }: {
         : {}),
     };
   }, [result, revealed]);
+  const line = useMemo<string[]>(() => engineLineSan(item.before_fen, item.engine_line), [item.engine_line, item.before_fen]);
 
   function redo() {
     // reset the replay: keying the card on move_id would remount the whole
@@ -373,7 +375,7 @@ function DrillCard({ user, item, onDone, onExit }: {
                 </span>
                 {result.verdict !== "best" && (hit || revealed) && (
                   <span className="text-muted-foreground">
-                    {t("engine:")} <b>{result.best_san}</b> {t("· you lost {pct}% win chance", { pct: (100 * result.wc_loss).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}
+                    {t("engine:")} <b>{result.best_san}</b> {line.length > 0 && <> {line.join(" ")}</>} {t("· you lost {pct}% win chance", { pct: (100 * result.wc_loss).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}
                   </span>
                 )}
                 {!hit && !revealed && (

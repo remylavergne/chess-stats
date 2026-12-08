@@ -178,7 +178,7 @@ export interface DrillItem {
   move_id: number; game_id: number; ply: number;
   before_fen: string; color: "white" | "black";
   played_san: string; label: Extract<Label, "blunder" | "mistake">;
-  wc_loss: number; best_uci: string; eco: string | null; opening: string | null;
+  wc_loss: number; best_uci: string; engine_line: string | null; eco: string | null; opening: string | null;
   lapses: number; successes: number;
   found_at_depth: number | null;
   prev_uci: string | null;   // opponent's move that set up this position
