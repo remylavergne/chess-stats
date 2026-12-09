@@ -430,7 +430,7 @@ def test_fair_play_payload(client):
     assert fp["side"] and fp["side"] != g["my_color"]
     keys = {s["key"] for s in fp["signals"]}
     assert keys <= {"midgame_accuracy", "perfect_rate", "flat_clock", "fast_perfect_burst"}
-    assert set(fp["reference"]) == {"slots", "acc_p95", "acc_p99", "cv_p02"}
+    assert set(fp["reference"]) == {"slots", "acc_p95", "acc_p99", "cv_p02", "band"}
     assert fp["caveats"]
 
 
