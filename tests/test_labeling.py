@@ -151,8 +151,9 @@ def test_v2_brilliant_gates_are_sac_only():
     assert V2.classify(ctx(is_sac=True, **base)).label == "brilliant"
     # no sac -> best (the site moved only-move praise to 'Great', no slot)
     assert V2.classify(ctx(is_sac=False, **base)).label == "best"
-    # found too shallow (14 < BRILLIANT_MIN_DEPTH 15): still best
-    assert V2.classify(ctx(is_sac=True, **{**base, "found": 14})).label == "best"
+    # depth no longer gates V2 brilliance (removed 2026-12-09): a shallow
+    # find on an offered sac that holds is still brilliant
+    assert V2.classify(ctx(is_sac=True, **{**base, "found": 1})).label == "brilliant"
 
 
 def test_v2_brilliant_position_gates():

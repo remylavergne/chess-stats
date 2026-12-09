@@ -9,7 +9,7 @@ import sqlite3
 
 import pytest
 
-from chessstats.analysis import Analyzer, ensure_run
+from chessstats.analysis import Analyzer, ensure_run, is_sacrifice
 from chessstats.db import open_db
 from chessstats.engine.stockfish import StockfishPool
 from chessstats.ingest import Ingestor
@@ -160,3 +160,35 @@ def test_campaign_runs_marked_complete(analyzed):
     assert runs == {"complete"}          # both passes finished cleanly
     assert all(r["finished_utc"] is not None for r in
                conn.execute("SELECT finished_utc FROM eval_run"))
+
+
+def test_is_sacrifice_offered_rule():
+    """D-11 redefinition (2026-12-09): the opponent's best reply must
+    capture the very piece the mover just moved; the deficit must be
+    piece-level (>= 2) and real (>= 4, or a king take)."""
+    # Bxh7+ pattern (real move, game 628): bishop offered on h7, KING
+    # recaptures, deficit 2 -> sacrifice
+    assert is_sacrifice(
+        "r4rk1/p1pp2pp/1p6/6Q1/P3B1NN/6PP/1q2b3/6K1 w - -",
+        "r4rk1/p1pp2pB/1p6/6Q1/P5NN/6PP/1q2b3/6K1 b - -",
+        "e4h7", "g8h7") is True
+    # minor trade, pawn recapture, deficit 2 -> NOT a sacrifice
+    assert is_sacrifice(
+        "rnbqkbnr/pp2pppp/3p4/4p3/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1",
+        "rnbqkbnr/pp2pppp/3p4/4N3/8/8/PPPPPPPP/RNBQKB1R b KQkq - 0 1",
+        "f3e5", "d6e5") is False
+    # queen offered for a pawn (deficit 8) -> sacrifice, any recapture
+    assert is_sacrifice(
+        "rnbqkbnr/pppp1ppp/4p3/3p4/8/3Q4/PPPPPPPP/RNBQKB1R w KQkq - 0 1",
+        "rnbqkbnr/pppp1ppp/4p3/3Q4/8/8/PPPPPPPP/RNBQKB1R b KQkq - 0 1",
+        "d3d5", "e6d5") is True
+    # pawn grab (deficit 1) -> NOT a sacrifice
+    assert is_sacrifice(
+        "rnbqkbnr/pppppppp/8/8/1p6/8/PPPPPPPP/RNBQKB1R w KQkq - 0 1",
+        "rnbqkbnr/pppppppp/8/8/1p6/P7/PPPP1PPP/RNBQKB1R b KQkq - 0 1",
+        "a2a3", "b4a3") is False
+    # quiet move, reply captures elsewhere -> NOT a sacrifice
+    assert is_sacrifice(
+        "rnbqkbnr/pp2pppp/3p4/4p3/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1",
+        "rnbqkbnr/pp2pppp/3p4/4N3/8/8/PPPPPPPP/RNBQKB1R b KQkq - 0 1",
+        "f3e5", "a7a6") is False

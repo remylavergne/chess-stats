@@ -366,10 +366,15 @@ Dates refer to when it shipped (see CHANGELOG.md).
   button; every fetch job records its new-game count (feeds the games-page
   strip). Uppercase-username 301s are followed (fixed 2026-12-02).
 - **Stockfish analysis** — depth-16 multipv-3 eval runs, keyed by engine
-  version (SF19 locally, 17.1 in the parked image); brilliant-move detection
-  via deeper multipv pass.
+  version (SF19 locally, 17.1 in the parked image); brilliant candidates
+  (offered sacrifices, or a collapsing 2nd line) get a deeper multipv pass.
 - **Labeling** — chess.com-style accuracy bands per move (`chesscom_like_v2`
   policy); **lichess accuracy** (lila formula, exact) in parallel.
+  **Brilliant** (redefined 2026-12-09) = an offered piece sacrifice that
+  holds: the opponent's best reply takes the piece just moved, the
+  deficit is piece-level and real (≥ 4 points, or a king take like
+  Bxh7+), the position still holds after. Trades and quiet moves no
+  longer qualify.
 - **Fair-play flag** — marks games with source fair-play signals.
 - **Same-origin serving** — the API can serve the built SPA itself
   (`web/dist` + `/api` rewrite); dev flow uses vite on :5173.
