@@ -259,3 +259,37 @@ thanks to the eval cache).
 
 Revisit: if the site ever exposes per-move evals/labels (paywall export),
 re-fit band edges directly instead of via the per-game accuracy proxy.
+
+## D-7 addendum 2 — brilliant redefined: offered-sacrifice rule
+**Accepted** 2026-12-09
+
+User flagged Bxh7+ (game 628, ply 48) labeled `best` while quiet pawn
+moves were `brilliant`. Audit: the old `is_sacrifice` flagged any move
+whose opponent-best reply captures something and drops the mover's
+material balance ≥ 1 (O-O, Kg2, a3 included — 220 such moves in the
+user's library), and V2 gated brilliance on `found_at_depth >= 15` (a
+V1 leftover), so Bxh7+'s depth-1 find never qualified. 5 of the 7
+brilliants that existed were fake sacs.
+
+New rule (user chose the strict variant): **offered sacrifice** — the
+opponent's best reply must capture the very piece the mover just moved,
+the mover's deficit is piece-level (≥ 2; pawn trades do not count) and
+real (≥ 4 points, or a king take — the Bxh7+ pattern, king dragged into
+the open). Position-holds gates unchanged (wc_after ≥ 0.40, wc_before
+< 0.90). Depth gate removed from V2 (V1 legacy keeps it; the constant
+stays in `definition()` for policy-hash stability — no new policy row).
+`found_at_depth` now records the played move's own multipv entry in the
+brilliant run (was blindly multipv-1).
+
+Measured on the user's 600 games: the offered rule hits 45 moves (all
+his own — aggressive style); the strict variant (≥ 4 or king take) ≈ 12:
+10 big pieces (Q×p −8…−4, Rf3/Rd1/Rfe8/Rac8 −5, Rxg8 −4) + Bxh7+ (−2,
+king recapture). Game 628 relabeled (pure recompute, zero engine work):
+Bxh7+ → brilliant, 6 stale sac flags cleared, no other label changed.
+Rest of the library keeps old labels until a full relabel (user
+deferred, 2026-12-09).
+
+Note: no material-only rule separates Bxh7+ from sound minor trades
+(both minor-for-pawn, recaptured); offered + king/deficit-4 is the
+deterministic proxy for "sacrifice with real compensation". Engine
+soundness judgment remains the wc gates.

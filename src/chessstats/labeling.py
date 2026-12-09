@@ -117,9 +117,11 @@ class ChessComLikeV2(LabelPolicy):
       * bands are the site's published cutoffs (no `dubious` tier);
       * win-chance curve k=1200 (flat, non-rating-conditioned fit at our
         ELO range) instead of the lichess k=400 heuristic;
-      * brilliant = piece-sacrifice gate only (site's V2 definition);
-        the V1 only-move+depth branch was closer to the site's `Great`,
-        which this vocabulary does not use.
+      * brilliant = offered piece-sacrifice gate (site's V2 definition,
+        implemented 2026-12-09): the mover's best move hands over a piece
+        the opponent's best reply captures (deficit >= 2, real: >= 4 or a
+        king take) and the position still holds after. The V1 only-move+
+        depth branch was closer to the site's `Great`, no slot here.
 
     Accuracy model (site scale is opaque): acc = 100*(1 - mean(min(ACC_CAP,
     ACC_SCALE * ep_loss))) reproduces public site accuracies within
@@ -134,7 +136,9 @@ class ChessComLikeV2(LabelPolicy):
     INACCURACY = 0.10
     MISTAKE = 0.20              # beyond MISTAKE => blunder
     ONLY_MOVE_MARGIN = 0.10     # also the brilliant-candidate collapse trigger
-    BRILLIANT_MIN_DEPTH = 15
+    BRILLIANT_MIN_DEPTH = 15   # V1 gate only; V2 brilliant no longer gates
+                               # on depth (2026-12-09) — kept in definition()
+                               # for policy-hash stability
     BRILLIANT_MIN_EP_AFTER = 0.40   # "not in a bad position after the move"
     BRILLIANT_MAX_EP_BEFORE = 0.90  # "not completely winning without it"
     ACC_SCALE = 10.0
@@ -181,10 +185,9 @@ class ChessComLikeV2(LabelPolicy):
             reason["is_best"] = 1
             if (ctx.is_sac
                     and wc_after >= self.BRILLIANT_MIN_EP_AFTER
-                    and wc_before < self.BRILLIANT_MAX_EP_BEFORE
-                    and found is not None and found >= self.BRILLIANT_MIN_DEPTH):
+                    and wc_before < self.BRILLIANT_MAX_EP_BEFORE):
                 label = "brilliant"
-                reason["brilliant_reason"] = f"sacrifice, first found at depth {found}"
+                reason["brilliant_reason"] = "offered piece sacrifice that holds"
             else:
                 label = "best"
         elif loss <= self.EXCELLENT:

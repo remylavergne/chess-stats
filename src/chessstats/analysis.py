@@ -70,26 +70,38 @@ def material_balance(board: chess.Board, color: bool) -> int:
     return _material(board, color) - _material(board, not color)
 
 
-def is_sacrifice(fen_before: str, fen_after: str, reply_uci: str | None) -> bool:
-    """Engine-anchored sac signal: mover plays best move; if the opponent's
-    best reply (from the after-position's pv) leaves the mover's MATERIAL
-    BALANCE worse than before, material was given up. Trades stay level;
-    a sac drops >= one pawn. Whether it was SOUND is what the label decides
-    later — candidates only feed the d22 pass (D-11)."""
+def is_sacrifice(fen_before: str, fen_after: str, played_uci: str,
+                 reply_uci: str | None) -> bool:
+    """Offered-sacrifice signal (D-11, redefined 2026-12-09): the mover's
+    best move hands over a piece — the opponent's best reply CAPTURES the
+    very piece just moved — and the giveaway is piece-level (deficit >= 2;
+    a pawn trade is not a sacrifice) and real (>= 4 points, or taken by
+    the king: the Bxh7+ pattern, king dragged into the open). Quiet moves
+    whose reply captures elsewhere are not sacrifices. Whether it was
+    SOUND is what the label decides later — candidates only feed the d22
+    pass."""
+    if not reply_uci:
+        return False
     try:
         b0 = chess.Board(fen_before)
         m1 = chess.Board(fen_after)
+        played = chess.Move.from_uci(played_uci)
+        reply = chess.Move.from_uci(reply_uci)
     except ValueError:
         return False
     mover = b0.turn
-    if reply_uci:
-        try:
-            mv = chess.Move.from_uci(reply_uci)
-            if mv in m1.legal_moves:
-                m1.push(mv)
-        except ValueError:
-            pass
-    return material_balance(b0, mover) - material_balance(m1, mover) >= 1
+    if reply not in m1.legal_moves or reply.to_square != played.to_square:
+        return False                       # the reply must take the moved piece
+    captured = m1.piece_at(reply.to_square)
+    if captured is None or captured.color != mover:
+        return False                       # ...and it must be the mover's piece
+    kp = m1.piece_at(reply.from_square)
+    king_take = (kp is not None and kp.color != mover
+                 and kp.piece_type == chess.KING)
+    bal0 = material_balance(b0, mover)
+    m1.push(reply)
+    deficit = bal0 - material_balance(m1, mover)
+    return deficit >= 2 and (deficit >= 4 or king_take)
 
 
 @dataclass
@@ -302,7 +314,14 @@ class Analyzer:
                     for mpv, e in sorted(evals.get(m["played_position_id"], {}).items())
                     if mpv > 1 and e["pv"]]
             is_sac = self._is_sacrifice(m, after)
-            bline = blevals.get(m["played_position_id"], {}).get(1)
+            # found_at_depth = the depth at which the brilliant run found
+            # the line of the PLAYED move (its own multipv entry — mpv1 may
+            # be a different move); fall back to the standard run's depth.
+            brows = blevals.get(m["played_position_id"], {})
+            bline = next((e for _, e in sorted(brows.items())
+                          if (e["pv"] or "").split()[:1] == [m["uci"]]), None)
+            if bline is None:
+                bline = brows.get(1)
             found = (bline["first_found_depth"] if bline and bline["first_found_depth"]
                      else before["first_found_depth"])
             ctx = MoveEvalContext(
@@ -326,10 +345,12 @@ class Analyzer:
         return written
 
     def _is_sacrifice(self, m: sqlite3.Row, after) -> bool:
-        """Mover played best; opponent's best reply (after-position pv[0])
-        leaves mover's material balance down >= 1 pawn -> candidate sac."""
+        """Offered sac: the opponent's best reply (after-position pv[0])
+        captures the piece the mover just moved; deficit piece-level and
+        real (>= 4 or a king take) -> candidate (D-11)."""
         reply = (after["pv"] or "").split()
-        return is_sacrifice(m["fen"], m["fen_after"], reply[0] if reply else None)
+        return is_sacrifice(m["fen"], m["fen_after"], m["uci"],
+                            reply[0] if reply else None)
 
     @staticmethod
     def _uci_to_san(fen: str, uci: str) -> str | None:
