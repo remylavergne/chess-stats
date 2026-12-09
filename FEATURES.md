@@ -82,16 +82,18 @@ Dates refer to when it shipped (see CHANGELOG.md).
   search box; pagination; "✕ clear" resets
   all. All filters survive a page refresh. *Use: "show me my unanalyzed blitz
   losses" — tomorrow they're still set.*
-- **Fair-play suspicion dot** (2026-12-07) — each analyzed game's opponent is
-  scored against your own reference pool: accuracy tail, engine-perfect rate,
-  metronome clock (per-move TIME SPENT — chess.com only ships the remaining
-  clock, so spend is derived), fast perfect-move bursts. Every move signal
-  counts only contested positions (win chance 0.1-0.9): in a dead ending —
-  lost or won — any quiet move is "engine-perfect", so shuffles there are
-  noise. A colored dot + tooltip ("no flags" … "highly suspicious"); the
-  game page lists every signal with its percentile. It is
-  a suspicion signal, never an accusation. *Use: spot which opponents' play
-  deserved a second look.*
+- **Fair-play suspicion dot** (2026-12-07; Elo-banded + bot-aware 2026-12-09) —
+  each analyzed game's opponent is scored against comparable opponents — your
+  own reference pool banded to ±300 Elo around them (global pool fallback
+  when the band is thin): accuracy tail, engine-perfect rate, metronome clock
+  (per-move TIME SPENT — chess.com only ships the remaining clock, so spend
+  is derived), fast perfect-move bursts. Every move signal counts only
+  contested positions (win chance 0.1-0.9): in a dead ending — lost or won —
+  any quiet move is "engine-perfect", so shuffles there are noise. Known bots
+  (lichess AI) never trip the clock signal. A colored dot + tooltip ("no
+  flags" … "highly suspicious"); the game page lists every signal with its
+  percentile. It is a suspicion signal, never an accusation. *Use: spot which
+  opponents' play deserved a second look.*
 - **Opponent account watch** (2026-12-07) — the accounts of everyone you
   have played are checked on their site (polite: one request per handle)
   and recorded: open, closed (banned or hand-closed — chess.com labels

@@ -54,7 +54,8 @@ export interface FairPlay {
   side: "white" | "black" | null;
   level: FairPlayLevel; score: number | null;
   signals: FairPlaySignal[]; reason: string | null;
-  reference: { slots: number; acc_p95: number | null; acc_p99: number | null; cv_p02: number | null };
+  reference: { slots: number; acc_p95: number | null; acc_p99: number | null; cv_p02: number | null;
+               band: { center: number; width: number; slots: number } | null };
   caveats: string[]; game_id: number; policy: string;
 }
 

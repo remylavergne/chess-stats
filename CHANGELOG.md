@@ -4,6 +4,32 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-09
+- **Brilliant redefined — offered-sacrifice rule** — the old signal (any
+  material giveaway + found at depth ≥ 15) labeled ordinary piece trades
+  and even quiet moves brilliant (5 of the library's 7 brilliants were
+  fake sacs like a3/e5/h6, while game 628's real Bxh7+ stayed `best`).
+  New V2 rule: the opponent's best reply must capture the piece the
+  mover just moved, the deficit is piece-level (≥ 2) and real (≥ 4
+  points, or a king take — the Bxh7+ pattern), and the position still
+  holds after (wc gates unchanged). The depth gate is gone from V2
+  (V1 legacy keeps it).
+- **found_at_depth fix** — it recorded the brilliant run's multipv-1
+  line depth instead of the played move's own multipv entry.
+- **Game 628 relabeled** — Bxh7+ (ply 48) is now brilliant; 6 stale
+  sac flags cleared; no other label changed. The rest of the library
+  keeps old labels until a full relabel (user decision, 2026-12-09).
+- **Fair-play detection — Elo-banded reference + bot clock suppression** —
+  suspicion is now scored against opponents in the same Elo band (±300
+  around the opponent) rather than the whole reference pool, with the
+  global pool as fallback when the band is thin (< 40 slots) or the
+  rating is unknown. Known bots (`lichess AI level N`) no longer trip the
+  metronome-clock signal — their fixed clock was noise, not cheating.
+  Filter-row wording clarified ("vs opponents of similar Elo" /
+  "vs des adversaires d'Elo proche"). Library effect: g253 (the one true
+  positive) stays suspicious; 3 bot games moved watch→clear; no human
+  level changed.
+
 ## 2026-12-08
 - **"Analyze on Lichess" cut over to the native prefill** — the game
   header's lichess button now sends the full game PGN through
