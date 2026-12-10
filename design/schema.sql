@@ -449,6 +449,19 @@ SELECT va.game_id, va.player_id, va.eval_run_id, va.policy_id,
 FROM v_move_analysis va
 GROUP BY va.game_id, va.player_id, va.eval_run_id, va.policy_id;
 
+-- What each linked platform publishes for its user today: live fetch from
+-- the source API (per-time-class rating/best/games), cached here. The old
+-- dashboard "rating" card read game_player.rating off the two most recent
+-- games instead, which drifted to stale blitz numbers; see the
+-- /dashboard/platform-ratings endpoint for the selection rule.
+CREATE TABLE IF NOT EXISTS platform_rating (
+    source      TEXT NOT NULL,           -- 'chesscom' | 'lichess'
+    username    TEXT NOT NULL,
+    payload     TEXT NOT NULL,           -- JSON: {time_class: {rating, best, games}}
+    fetched_utc INTEGER NOT NULL,        -- epoch ms of the live fetch
+    PRIMARY KEY (source, username)
+);
+
 INSERT INTO schema_version (version, applied_utc)
 VALUES (1, strftime('%s','now') * 1000);
 

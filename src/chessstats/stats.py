@@ -88,11 +88,6 @@ def overview(conn: sqlite3.Connection, account: str,
                   (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
              WHERE gp.player_id=? AND ml.label IN ('blunder','mistake')
              GROUP BY g.id)""", (pol, me)).fetchone()
-    ratings = conn.execute(
-        """SELECT gp.color AS color, gp.rating AS rating
-           FROM game g JOIN game_player gp ON gp.game_id=g.id
-           WHERE gp.player_id=? AND gp.rating IS NOT NULL
-           ORDER BY g.start_utc DESC LIMIT 2""", (me,)).fetchall()
     # lichess-scale accuracy (game_lichess_accuracy: one row per analyzed
     # game; AVG over the games where this account played that color)
     lacc = conn.execute(
@@ -110,7 +105,6 @@ def overview(conn: sqlite3.Connection, account: str,
         "losses": n - games["wins"] - games["draws"],
         "score_pct": round(100.0 * (games["wins"] + 0.5 * games["draws"]) / n, 1)
         if n else 0.0,
-        "ratings": {r["color"]: r["rating"] for r in ratings},
         "accuracy": {r["color"]: round(r["accuracy"], 1) for r in acc},
         "lichess_accuracy": {r["color"]: round(r["acc"], 1)
                              for r in lacc if r["acc"] is not None},

@@ -182,6 +182,25 @@ class ChessComAdapter(GameSource):
                                               last_modified_utc_ms=0))  # upstream unknown
         return entries
 
+    def fetch_stats(self, account: str) -> dict:
+        """What chess.com publishes for the account today: per-time-class
+        rating/best/games, normalized to {time_class: {"rating", "best",
+        "games"}} (API keys carry a "chess_" prefix; games = win+loss+draw).
+        Raises httpx errors on failure — callers decide what stale means."""
+        r = self._client.get(f"{BASE}/pub/player/{account}/stats", headers=UA)
+        r.raise_for_status()
+        out: dict[str, dict] = {}
+        for key, v in r.json().items():
+            if not isinstance(v, dict) or "last" not in v:
+                continue
+            rec = v.get("record") or {}
+            out[key.removeprefix("chess_")] = {
+                "rating": v["last"].get("rating"),
+                "best": (v.get("best") or {}).get("rating"),
+                "games": sum(rec.get(x, 0) for x in ("win", "loss", "draw")),
+            }
+        return out
+
     # ------------------------------------------------------------------ fetch
 
     def fetch(self, account: str,

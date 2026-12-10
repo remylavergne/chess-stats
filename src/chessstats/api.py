@@ -20,6 +20,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+import httpx
 from pydantic import BaseModel
 import chess
 
@@ -50,6 +51,25 @@ from .sources.lichess import LichessAdapter
 
 DEFAULT_DB = Path("var/chessstats.db")
 UA = {"User-Agent": "chess-stats/0.1 (personal coach)"}
+
+
+_PLATFORM_RATING_TTL_MS = 6 * 3600 * 1000
+
+
+def _platform_rating_row(source: str, username: str, payload: dict,
+                         fetched_utc: int, stale: bool) -> Optional[dict]:
+    """Selection rule: the time class with most games (tie → higher rating);
+    0-game provisional perfs and missing ratings are skipped. None when the
+    platform publishes nothing usable."""
+    cands = [(tc, v) for tc, v in payload.items()
+             if isinstance(v, dict) and (v.get("games") or 0) > 0
+             and v.get("rating") is not None]
+    if not cands:
+        return None
+    tc, v = max(cands, key=lambda kv: (kv[1]["games"], kv[1]["rating"] or 0))
+    return {"source": source, "username": username, "time_class": tc,
+            "rating": v["rating"], "best": v.get("best"), "games": v["games"],
+            "fetched_utc": fetched_utc, "stale": stale}
 
 
 class RefreshBody(BaseModel):
@@ -1018,6 +1038,61 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         return _stats_call(stats.rating_trend, conn, account, policy,
                            months=months, time_class=time_class,
                            exclude=exclude.split(",") if exclude else None)
+
+    @app.get("/dashboard/platform-ratings")
+    def dashboard_platform_ratings(account: str, refresh: bool = False,
+                                   conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
+        """The rating each linked platform publishes for you today: the time
+        class you play most there (0-game provisional perfs excluded), live-
+        fetched through the source adapters and cached in platform_rating for
+        6 h. A fetch failure serves the stale cache (stale=true) instead of
+        erroring; a platform never cached while offline is skipped."""
+        try:
+            me = stats._self_player(conn, account)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0] if e.args else e))
+        accts = conn.execute(
+            """SELECT a.source, a.username FROM account a
+               WHERE a.self_player_id = ?
+                  OR a.id = (SELECT account_id FROM player WHERE id = ?)""",
+            (me, me)).fetchall()
+        now_ms = int(time.time() * 1000)
+        out: list[dict] = []
+        for a in accts:
+            src, uname = a["source"], a["username"]
+            row = conn.execute(
+                """SELECT payload, fetched_utc FROM platform_rating
+                   WHERE source=? AND username=?""", (src, uname)).fetchone()
+            if row and not refresh and now_ms - row["fetched_utc"] < _PLATFORM_RATING_TTL_MS:
+                r = _platform_rating_row(src, uname, json.loads(row["payload"]),
+                                         row["fetched_utc"], stale=False)
+                if r:
+                    out.append(r)
+                continue
+            stale = False
+            try:
+                if src == "chesscom":
+                    payload = adapter_factory().fetch_stats(uname)
+                elif src == "lichess":
+                    payload = lichess_adapter_factory().fetch_perfs(uname)
+                else:
+                    continue        # source with no public ratings API
+                conn.execute(
+                    """INSERT INTO platform_rating (source, username, payload, fetched_utc)
+                       VALUES (?,?,?,?)
+                       ON CONFLICT (source, username) DO UPDATE SET
+                         payload=excluded.payload, fetched_utc=excluded.fetched_utc""",
+                    (src, uname, json.dumps(payload), now_ms))
+                conn.commit()
+                fetched_utc = now_ms
+            except httpx.HTTPError:
+                if not row:
+                    continue        # never fetched, offline: nothing to say
+                payload, fetched_utc, stale = json.loads(row["payload"]), row["fetched_utc"], True
+            r = _platform_rating_row(src, uname, payload, fetched_utc, stale)
+            if r:
+                out.append(r)
+        return out
 
     @app.get("/dashboard/errors")
     def dashboard_errors(account: str, policy: str = "chesscom_like_v2",
