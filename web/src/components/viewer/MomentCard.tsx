@@ -113,6 +113,7 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
             {t(KIND_NAME[mark.kind])}
           </span>
           <span className="font-semibold">{moveNo(move.ply)}{move.san}</span>
+          <span className="text-xs tabular-nums text-muted-foreground">ply {mark.ply}</span>
           {mark.merged && mark.merged.length > 0 && (
             <span className="text-xs text-muted-foreground"
                   title={t("merged with your nearby errors: one explanation for the sequence")}>

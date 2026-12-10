@@ -5,6 +5,28 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-10
+- **Dashboard stat tiles — journey "by the numbers" look** — the seven
+  headline cards (games, both ratings, both accuracies, errors/game, best
+  move %) are now journey-style tiles: a chart-tinted icon circle (swords /
+  trophy / crown / target / gauge / triangle-alert / sparkles over
+  `--chart-1…5`) beside the bold value, the clay shell (rounded-xl, ring,
+  shadow-clay), the uppercase micro-label and the existing sub-line below.
+  The flat 7-across row is kept. *Use: the dashboard headline row reads
+  like the journey page's numbers grid.*
+- **Moment cards show the ply beside the move** — the header now reads
+  `17.e4 · ply 32`: the half-move number the coach cites in its
+  explanations ("ply 34" format, literal in both languages), so coach
+  text and cards cross-reference at a glance instead of the move number
+  being mistaken for the ply. *Use: when the coach says "ply 32", find
+  the moment card carrying the ply 32 chip.*
+- **Filter pills slide instead of jumping** — the segmented control's active
+  background is now a single pill that glides between options (~200 ms
+  ease-out on transform/size) instead of each button swapping its own
+  background instantly. It re-measures on wrapping, language switch, font
+  load and badge counts, never flies in on first paint, and honours
+  prefers-reduced-motion. Applies everywhere the control is used: games
+  toolbar filters, nav tabs, dashboard/analysis windows. *Use: the selected
+  filter slides to where you clicked.*
 - **Dashboard rating cards — what each platform publishes today** — the old
   "rating" card read `game_player.rating` off the two most recent games and
   drifted (it showed 273 from December blitz games while chess.com rapid

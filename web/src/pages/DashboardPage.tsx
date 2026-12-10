@@ -16,6 +16,7 @@ import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from "@/componen
 import {
   Table, TableBody, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
+import { Swords, Trophy, Crown, Target, Gauge, AlertTriangle, Sparkles, type LucideIcon } from "lucide-react";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 
 // the t() callback, for module-level option builders called from a component
@@ -330,15 +331,24 @@ function Term({ label, tip, value }: { label: string; tip: string; value: ReactN
   );
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+// journey "by the numbers" tile language: icon in a chart-tinted circle,
+// bold value beside it, uppercase micro-label + optional sub below
+function StatTile({ label, value, sub, Icon, chartVar }: {
+  label: string; value: string; sub?: string; Icon: LucideIcon; chartVar: string;
+}) {
   return (
-    <Card>
-      <CardContent className="pt-4 pb-4 flex flex-col gap-0.5">
-        <span className="text-xs uppercase tracking-wide text-muted-foreground">{label}</span>
-        <span className="text-2xl font-semibold">{value}</span>
-        {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
-      </CardContent>
-    </Card>
+    <div className="flex flex-col gap-1.5 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 shadow-clay">
+      <div className="flex items-center gap-2">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full"
+              style={{ background: `color-mix(in oklab, var(${chartVar}) 15%, transparent)`,
+                       color: `var(${chartVar})` }}>
+          <Icon className="size-4" strokeWidth={2.25} />
+        </span>
+        <span className="text-2xl font-bold tracking-tight">{value}</span>
+      </div>
+      <span className="text-xs uppercase tracking-wide text-muted-foreground">{label}</span>
+      {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
+    </div>
   );
 }
 
@@ -478,24 +488,26 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
     <div className="max-w-6xl mx-auto p-4 flex flex-col gap-4">
       {/* headline stats */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-3">
-        <Stat label={t("games")} value={String(ov?.games ?? "—")}
+        <StatTile label={t("games")} value={String(ov?.games ?? "—")} Icon={Swords} chartVar="--chart-1"
               sub={ov ? t("{w}W {d}D {l}L · {p}%", { w: ov.wins, d: ov.draws, l: ov.losses, p: ov.score_pct }) : undefined} />
         {(["chesscom", "lichess"] as const).map((src) => {
           const p = plat?.find((x) => x.source === src);
           return (
-            <Stat key={src} label={t(src === "chesscom" ? "rating (chess.com)" : "rating (lichess)")}
+            <StatTile key={src} label={t(src === "chesscom" ? "rating (chess.com)" : "rating (lichess)")}
                   value={p ? String(p.rating) : "—"}
+                  Icon={src === "chesscom" ? Trophy : Crown}
+                  chartVar={src === "chesscom" ? "--chart-2" : "--chart-3"}
                   sub={p ? t("{tc} · {n} games", { tc: p.time_class, n: p.games }) : undefined} />
           );
         })}
-        <Stat label={t("accuracy")} value={ov
+        <StatTile label={t("accuracy")} Icon={Target} chartVar="--chart-4" value={ov
               ? (((ov.accuracy.white ?? 0) + (ov.accuracy.black ?? 0)) / 2).toFixed(1) : "—"}
               sub={ov ? t("white {w} · black {b}", { w: ov.accuracy.white, b: ov.accuracy.black }) : undefined} />
-        <Stat label={t("accuracy (lichess)")} value={ov?.lichess_accuracy
+        <StatTile label={t("accuracy (lichess)")} Icon={Gauge} chartVar="--chart-5" value={ov?.lichess_accuracy
               ? (((ov.lichess_accuracy.white ?? 0) + (ov.lichess_accuracy.black ?? 0)) / 2).toFixed(1) : "—"}
               sub={ov?.lichess_accuracy ? t("white {w} · black {b}", { w: ov.lichess_accuracy.white, b: ov.lichess_accuracy.black }) : t("not computed")} />
-        <Stat label={t("blunders+mistakes / game")} value={ov ? String(ov.big_errors_per_game) : "—"} />
-        <Stat label={t("best move %")} value={ov ? `${(100 * ((ov.label_counts.best ?? 0) + (ov.label_counts.brilliant ?? 0)) / Object.values(ov.label_counts).reduce((a, b) => a + b, 0)).toFixed(1)}%` : "—"} />
+        <StatTile label={t("blunders+mistakes / game")} Icon={AlertTriangle} chartVar="--chart-1" value={ov ? String(ov.big_errors_per_game) : "—"} />
+        <StatTile label={t("best move %")} Icon={Sparkles} chartVar="--chart-2" value={ov ? `${(100 * ((ov.label_counts.best ?? 0) + (ov.label_counts.brilliant ?? 0)) / Object.values(ov.label_counts).reduce((a, b) => a + b, 0)).toFixed(1)}%` : "—"} />
       </div>
 
       <How storeKey="chessstats.how.head">
