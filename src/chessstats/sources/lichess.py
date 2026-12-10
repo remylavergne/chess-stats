@@ -141,8 +141,9 @@ def _split_stream(text: str) -> list[str]:
 
 def _end_utc_ms(start: int, tc: Optional[str],
                 moves: Sequence) -> Optional[int]:
-    """Live-game wall duration: each side used base + inc*plies - remaining,
-    clocks running alternately, so the game ended start + sum(both sides).
+    """Live-game wall duration: each side used base + inc*k - remaining on
+    its last clocked ply (k = that side's 0-based move index), clocks
+    running alternately, so the game ended start + sum(both sides).
     Exact for base+inc live games; None if any ply lacks a clock (guessing
     a correspondence gap from clock math would be wrong anyway)."""
     if not moves or not tc:
@@ -150,15 +151,13 @@ def _end_utc_ms(start: int, tc: Optional[str],
     m = _TC_SIMPLE_RE.match(tc)
     if not m:
         return None
-    base, inc = int(m.group(1)) * 1000, 30 * int(m.group(2) or 0) * 1000
-    used = [0, 0]
+    base, inc = int(m.group(1)) * 1000, int(m.group(2) or 0) * 1000
+    last: dict[int, tuple[int, int]] = {}
     for mv in moves:
-        half = mv.ply % 2
         if mv.clock is None:
             return None
-        used[half] += base + inc * (mv.ply // 2 + (1 if half else 0)) \
-            - mv.clock.remaining_ms
-    return start + used[0] + used[1]
+        last[mv.ply % 2] = (mv.ply // 2, mv.clock.remaining_ms)
+    return start + sum(base + inc * k - rem for k, rem in last.values())
 
 
 class LichessAdapter(GameSource):
