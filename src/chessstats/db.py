@@ -261,6 +261,14 @@ CREATE TABLE IF NOT EXISTS opponent_watch (
                                              -- first-seen as closed/gone counts
     PRIMARY KEY (source, username)
 );""",
+    "platform_rating": """
+CREATE TABLE IF NOT EXISTS platform_rating (
+    source      TEXT NOT NULL,           -- 'chesscom' | 'lichess'
+    username    TEXT NOT NULL,
+    payload     TEXT NOT NULL,           -- JSON: {time_class: {rating, best, games}}
+    fetched_utc INTEGER NOT NULL,        -- epoch ms of the live fetch
+    PRIMARY KEY (source, username)
+);""",
 }
 
 

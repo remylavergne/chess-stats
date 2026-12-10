@@ -5,7 +5,7 @@ import {
   BarChart, Bar, CartesianGrid, Cell, ReferenceArea, ReferenceLine,
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
 } from "recharts";
-import { api, LABELS, type Overview, type TrendPoint, type RatingTrend, type RepRow, type ErrorProfile, type Label, type TurningPoint, type SkillAxes, type Progress, type OpeningCoach, type Cascades, type RatingLeakage, type OpeningBook } from "@/lib/api";
+import { api, LABELS, type Overview, type TrendPoint, type RatingTrend, type RepRow, type ErrorProfile, type Label, type TurningPoint, type SkillAxes, type Progress, type OpeningCoach, type Cascades, type RatingLeakage, type OpeningBook, type PlatformRating } from "@/lib/api";
 import { KIND_COLOR } from "@/components/viewer/chart";
 import { TimeClassIcon } from "@/components/TimeClassBadge";
 import { Segmented, ToggleSet, type SegOpt } from "@/components/Segmented";
@@ -47,8 +47,12 @@ registerFr({
     "part de vos coups où vous avez joué le premier choix de Stockfish.",
   "big errors only (inaccuracies excluded), per game.":
     "grosses erreurs seulement (imprécisions exclues), par partie.",
-  "what chess.com had posted for you as of your latest imported game — the \"real elo\" card below is the modelled number.":
-    "le Elo que chess.com affichait pour vous lors de votre dernière partie importée — la carte « Elo réel » ci-dessous est le nombre modélisé.",
+  "rating (chess.com)": "Elo (chess.com)",
+  "rating (lichess)": "Elo (lichess)",
+  "{tc} · {n} games": "{tc} · {n} parties",
+  "rating (chess.com) / rating (lichess)": "Elo (chess.com) / Elo (lichess)",
+  "the rating each platform publishes for you today — the time class you play most there, fetched live and cached 6 h.":
+    "le Elo que chaque plateforme publie pour vous aujourd'hui — la cadence la plus jouée dessus, récupéré en direct et mis en cache 6 h.",
   // headline KPI subs
   "{w}W {d}D {l}L · {p}%": "{w}V {d}N {l}D · {p} %",
   "white {w} · black {b}": "blancs {w} · noirs {b}",
@@ -419,6 +423,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
   const [eloCl, setEloCl] = usePersistentState("chessstats.dash.elo_class", "rapid");
   const [months, setMonths] = usePersistentState("chessstats.dash.months", 0);
   const [err2, setErr2] = useState<string | null>(null);
+  const [plat, setPlat] = useState<PlatformRating[] | null>(null);
 
   useEffect(() => {
     api.overview(user).then(setOv).catch((e) => setErr2(String(e)));
@@ -426,6 +431,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
     api.errors(user).then(setErr).catch(() => {});
     api.skillAxes(user).then(setAxes).catch(() => {});
     api.openingCoach(user).then(setOcoach).catch(() => {});
+    api.platformRatings(user).then(setPlat).catch(() => {});
   }, [user]);
   useEffect(() => {
     api.ratingTrend(user, 3, eloCl === "all" ? undefined : eloCl, RATING_EXCLUDE).then(setElo3m).catch(() => {});
@@ -471,11 +477,17 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
   return (
     <div className="max-w-6xl mx-auto p-4 flex flex-col gap-4">
       {/* headline stats */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-3">
         <Stat label={t("games")} value={String(ov?.games ?? "—")}
               sub={ov ? t("{w}W {d}D {l}L · {p}%", { w: ov.wins, d: ov.draws, l: ov.losses, p: ov.score_pct }) : undefined} />
-        <Stat label={t("rating")} value={ov ? String(Math.max(ov.ratings.white ?? 0, ov.ratings.black ?? 0) || "—") : "—"}
-              sub={ov ? Object.entries(ov.ratings).map(([c, r]) => `${t(c)} ${r}`).join(" · ") : undefined} />
+        {(["chesscom", "lichess"] as const).map((src) => {
+          const p = plat?.find((x) => x.source === src);
+          return (
+            <Stat key={src} label={t(src === "chesscom" ? "rating (chess.com)" : "rating (lichess)")}
+                  value={p ? String(p.rating) : "—"}
+                  sub={p ? t("{tc} · {n} games", { tc: p.time_class, n: p.games }) : undefined} />
+          );
+        })}
         <Stat label={t("accuracy")} value={ov
               ? (((ov.accuracy.white ?? 0) + (ov.accuracy.black ?? 0)) / 2).toFixed(1) : "—"}
               sub={ov ? t("white {w} · black {b}", { w: ov.accuracy.white, b: ov.accuracy.black }) : undefined} />
@@ -491,7 +503,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
         <Def term={t("accuracy / accuracy (lichess)")}>{t("your average game — White and Black counted equally — computed locally from the engine pass; open any game and its \"how to read this\" for the exact formula.")}</Def>
         <Def term={t("best move %")}>{t("share of all your moves where you played Stockfish's top choice.")}</Def>
         <Def term={t("blunders+mistakes / game")}>{t("big errors only (inaccuracies excluded), per game.")}</Def>
-        <Def term={t("rating")}>{t("what chess.com had posted for you as of your latest imported game — the \"real elo\" card below is the modelled number.")}</Def>
+        <Def term={t("rating (chess.com) / rating (lichess)")}>{t("the rating each platform publishes for you today — the time class you play most there, fetched live and cached 6 h.")}</Def>
       </How>
 
       {(tc !== "rapid" || months !== 0 || eloCl !== "rapid"

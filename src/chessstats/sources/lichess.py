@@ -203,6 +203,22 @@ class LichessAdapter(GameSource):
         return [GameInventoryEntry(source_game_id=str(r.json()["createdAt"]),
                                    last_modified_utc_ms=0)]
 
+    def fetch_perfs(self, account: str) -> dict:
+        """What lichess publishes for the account today: perfs normalized to
+        {time_class: {"rating", "best", "games"}}. Puzzle ratings are not a
+        game class and are dropped; lichess publishes no per-class best
+        (None). 0-game provisional perfs are kept with games=0 so the
+        caller's most-played selection skips them."""
+        r = self._client.get(f"{BASE}/api/user/{account}", headers=UA)
+        r.raise_for_status()
+        out: dict[str, dict] = {}
+        for tc, p in (r.json().get("perfs") or {}).items():
+            if tc == "puzzle" or not isinstance(p, dict):
+                continue
+            out[tc] = {"rating": p.get("rating"), "best": None,
+                       "games": p.get("games") or 0}
+        return out
+
     # ------------------------------------------------------------------ fetch
 
     def fetch(self, account: str,

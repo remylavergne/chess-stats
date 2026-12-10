@@ -111,11 +111,15 @@ export interface GamesStats {
 export interface Overview {
   account: string; policy: string;
   games: number; wins: number; draws: number; losses: number; score_pct: number;
-  ratings: Record<string, number>;
   accuracy: Record<string, number>; plies: Record<string, number>;
   lichess_accuracy?: Record<string, number>;
   big_errors_per_game: number;
   label_counts: Record<string, number>;
+}
+export interface PlatformRating {
+  source: string; username: string;
+  time_class: string; rating: number; best: number | null;
+  games: number; fetched_utc: number; stale: boolean;
 }
 export interface TrendPoint {
   game_id: number; start_utc: number; time_class: string; color: string;
@@ -483,6 +487,9 @@ export const api = {
   syncStatus: () => j<SyncStatus | null>("/api/sync/status"),
   overview: (account: string) =>
     j<Overview>(`/api/dashboard/overview?account=${encodeURIComponent(account)}`),
+  platformRatings: (account: string, refresh = false) =>
+    j<PlatformRating[]>(`/api/dashboard/platform-ratings?${new URLSearchParams({
+      account, refresh: String(refresh) })}`),
   accuracyTrend: (account: string, months = 0, timeClass?: string) =>
     j<TrendPoint[]>(`/api/dashboard/accuracy?${new URLSearchParams({
       account, months: String(months), ...(timeClass ? { time_class: timeClass } : {}) })}`),

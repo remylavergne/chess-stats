@@ -5,6 +5,18 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-10
+- **Dashboard rating cards — what each platform publishes today** — the old
+  "rating" card read `game_player.rating` off the two most recent games and
+  drifted (it showed 273 from December blitz games while chess.com rapid
+  stood at 404 and lichess rapid at 804). It is now two cards —
+  "rating (chess.com)" and "rating (lichess)" — each live-fetched from the
+  platform's public API (chess.com `/pub/player/<handle>/stats`, lichess
+  `/api/user/<handle>` perfs), showing the most-played time class
+  (0-game provisional perfs excluded; lichess puzzle is not a game class).
+  New `platform_rating` table caches each payload for 6 h; a failed fetch
+  serves the stale cache (flagged `stale`) instead of erroring. The dead
+  `overview.ratings` key is gone; FR glossary updated. *Use: your real
+  current Elo per platform at a glance, not the last game's posted number.*
 - **Claymorphism retheme + "by the numbers" bento** — the whole app adopts
   the Claymorphism visual language (spec: `DESIGN.md` at the repo root):
   violet primary `#6468f0` (dark `#818cf9`) on a soft clay canvas `#e0e0e0`

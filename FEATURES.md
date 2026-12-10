@@ -238,6 +238,11 @@ Dates refer to when it shipped (see CHANGELOG.md).
 
 ## Dashboard — the numbers
 - **Overview stats** — games, score, accuracy (both scales), errors/game.
+- **Rating per platform** (2026-12-10) — the rating chess.com and lichess
+  each publish for you today: the most-played time class per platform,
+  live-fetched from their public APIs and cached 6 h (a failed fetch shows
+  the last known value). *Use: your real current Elo per platform, side by
+  side with the app's own Elo model below.*
 - **This week vs last** (2026-12-02) — colored deltas for accuracy, lichess
   accuracy, errors/game, one-ply misses/game, score, games, with the exact
   windows compared.
