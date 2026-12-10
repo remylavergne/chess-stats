@@ -3,6 +3,14 @@
 Catalog of everything the app does today, with the use case each one serves.
 Dates refer to when it shipped (see CHANGELOG.md).
 
+## Look & feel — Claymorphism (2026-12-10)
+- **App-wide visual language** — violet primary on a soft clay canvas,
+  Plus Jakarta Sans (+ Roboto Mono for code/ECO tables), sharp 6 px
+  corners, and a thick soft offset "clay" shadow on every card and button.
+  Full spec lives in `DESIGN.md` at the repo root; the dark palette ships
+  as tokens but the app has no theme toggle yet — light is the live theme.
+  *Use: a friendlier, more colourful app.*
+
 ## Language — français / English (2026-12-04)
 - **One FR/EN switch, UI + coach** — Settings picks the interface language
   per account; every label, table, badge and "how to read this" panel
@@ -279,8 +287,10 @@ every number, so they're excluded everywhere.
 - **Peak rating · favourite openings · when you play** — top rating across
   your games, your top-5 openings by games played, and your most active
   weekday + hour (UTC).
-- **By the numbers** — move flavour across all your moves: captures, checks,
-  castles and promotions. *Use: a fun snapshot of your chess journey.*
+- **By the numbers** — a bento grid over your moves: a hero tile with your
+  total moves played (≈ per game), then captures, checks, castles and
+  promotions — each tile carries its own "1 every N moves" rate and a
+  share bar. *Use: a fun snapshot of your chess journey.*
 
 ## Deep analysis — the engine's full verdict (2026-12-09)
 A dedicated "Analyse" tab: one pre-computed aggregate over your whole

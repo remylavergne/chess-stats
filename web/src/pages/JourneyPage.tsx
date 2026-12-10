@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Journey } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Swords, Plus, ChessRook, ChessQueen, type LucideIcon } from "lucide-react";
 import { registerFr, useT } from "@/lib/i18n";
 
 // page-local FR entries (shared glossary keys reused verbatim)
@@ -23,8 +24,11 @@ registerFr({
   Thursday: "jeudi", Friday: "vendredi", Saturday: "samedi",
   "favorite openings": "ouvertures préférées",
   "by the numbers": "en chiffres",
-  "In {moves} moves you captured {captures} pieces, delivered {checks} checks, castled {castles} times and promoted {promotions} pawns.":
-    "En {moves} coups, tu as capturé {captures} pièces, donné {checks} échecs, roqué {castles} fois et promu {promotions} pions.",
+  "your moves": "tes coups",
+  "≈ {n} per game · across {g} games": "≈ {n} par partie · sur {g} parties",
+  "pieces captured": "pièces capturées",
+  checks: "échecs", castles: "roques", promotions: "promotions",
+  "1 every {n} moves": "tous les {n} coups",
   "loading…": "chargement…",
 });
 
@@ -41,6 +45,38 @@ function Stat({ label, value, sub }: {
         {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
       </CardContent>
     </Card>
+  );
+}
+
+function FlavorTile({ chartVar, Icon, count, total, label }: {
+  chartVar: string; Icon: LucideIcon; count: number; total: number; label: string;
+}) {
+  const t = useT();
+  const every = count > 0 ? total / count : 0;
+  const rate = every >= 10 ? String(Math.round(every))
+                           : String(Math.round(every * 10) / 10);
+  const pct = total > 0 ? Math.max((count / total) * 100, 2.5) : 0;
+  return (
+    <div className="flex flex-col gap-1.5 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 shadow-clay">
+      <div className="flex items-center gap-2">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full"
+              style={{ background: `color-mix(in oklab, var(${chartVar}) 15%, transparent)`,
+                       color: `var(${chartVar})` }}>
+          <Icon className="size-4" strokeWidth={2.25} />
+        </span>
+        <span className="text-2xl font-bold tracking-tight">{count.toLocaleString()}</span>
+      </div>
+      <span className="text-xs text-muted-foreground">{t(label)}</span>
+      <span className="w-fit rounded-full px-2 py-0.5 text-[10px] font-medium"
+            style={{ background: `color-mix(in oklab, var(${chartVar}) 12%, transparent)`,
+                     color: `var(${chartVar})` }}>
+        {t("1 every {n} moves", { n: rate })}
+      </span>
+      <div className="mt-auto h-1.5 w-full overflow-hidden rounded-full bg-muted">
+        <div className="h-full rounded-full"
+             style={{ width: `${pct}%`, background: `var(${chartVar})` }} />
+      </div>
+    </div>
   );
 }
 
@@ -145,21 +181,40 @@ export function JourneyPage({ user }: { user: string }) {
         </CardContent>
       </Card>
 
-      {/* by the numbers */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm">{t("by the numbers")}</CardTitle>
-        </CardHeader>
-        <CardContent className="pt-0 text-sm text-muted-foreground">
-          {t("In {moves} moves you captured {captures} pieces, delivered {checks} checks, castled {castles} times and promoted {promotions} pawns.", {
-            moves: j.flavor.moves.toLocaleString(),
-            captures: j.flavor.captures.toLocaleString(),
-            checks: j.flavor.checks.toLocaleString(),
-            castles: j.flavor.castles.toLocaleString(),
-            promotions: j.flavor.promotions.toLocaleString(),
-          })}
-        </CardContent>
-      </Card>
+      {/* by the numbers — bento grid */}
+      <div className="flex flex-col gap-2">
+        <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+          {t("by the numbers")}
+        </span>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {/* hero: total moves you played */}
+          <div className="relative col-span-2 flex flex-col justify-center gap-1 overflow-hidden rounded-xl bg-primary p-6 text-primary-foreground shadow-clay lg:row-span-2">
+            <span aria-hidden className="pointer-events-none absolute -right-3 -bottom-8 text-[9rem] leading-none opacity-10">
+              ♞
+            </span>
+            <span className="text-xs font-semibold uppercase tracking-widest opacity-75">
+              {t("your moves")}
+            </span>
+            <span className="text-5xl font-bold tracking-tight">
+              {j.flavor.moves.toLocaleString()}
+            </span>
+            <span className="text-xs opacity-80">
+              {t("≈ {n} per game · across {g} games", {
+                n: Math.round(j.flavor.moves / Math.max(j.time.games_timed, 1)),
+                g: j.time.games_timed,
+              })}
+            </span>
+          </div>
+          <FlavorTile chartVar="--chart-1" Icon={Swords} count={j.flavor.captures}
+                      total={j.flavor.moves} label="pieces captured" />
+          <FlavorTile chartVar="--chart-2" Icon={Plus} count={j.flavor.checks}
+                      total={j.flavor.moves} label="checks" />
+          <FlavorTile chartVar="--chart-3" Icon={ChessRook} count={j.flavor.castles}
+                      total={j.flavor.moves} label="castles" />
+          <FlavorTile chartVar="--chart-4" Icon={ChessQueen} count={j.flavor.promotions}
+                      total={j.flavor.moves} label="promotions" />
+        </div>
+      </div>
     </div>
   );
 }
