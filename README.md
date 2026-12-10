@@ -29,18 +29,19 @@ improving. chess-stats turns that archive into a training system.
 |---|---|
 | **Full-archive engine analysis** | Stockfish on every move of every game, position-keyed cache so refreshes are incremental and re-analysis is cheap. Move labels follow a chess.com-like policy, calibrated against their own accuracy numbers (±4 pts). |
 | **Game viewer** | eval chart with phase bands, every blunder/mistake/brilliant explained (what you played, what was strongest, what it cost in win %), coach's take per game, a coach chat about the exact position you're looking at, and a share card — a branded image of the game (logos, stats, eval curve) made for group chats. |
-| **Dashboard** | your own Elo model (posted rating vs. rating implied by your accuracy), accuracy over time, skill-profile radar, error rate under clock pressure, big errors by game phase, repertoire performance, opening-book mastery, error cascades. |
+| **Dashboard** | published ratings per platform (chess.com + lichess), accuracy over time, skill-profile radar, error rate under clock pressure, big errors by game phase, repertoire performance, opening-book mastery, error cascades. |
+| **Journey** | a lighthearted "how much chess have I actually played" tab: time on the board, record + streaks, peak rating, favourite openings, when you play, and a bento grid of your move counts. |
 | **Patterns** | every blunder is embedded (local embeddings, no cloud) and clustered: "you sacrifice the exchange in open-ended middlegames and it costs you 21 % win chance" — not a guess, your N most repeated mistakes. |
 | **Drills** | your own blunders come back as spaced-repetition training (10 min → 1 day → 3 days → 1 week → …), streaks, mastered tracking. Practice the exact moves you missed, forever. |
 | **Coach reports** | weekly/monthly prose report from a local LLM (you supply the model), fed by *deterministic* stats — the model narrates the numbers, it never judges the moves. |
-| **Multi-account** | GitHub-style switcher: every chess.com username gets its own library, favorites, drills and reports. |
+| **Multi-account** | GitHub-style switcher: every chess.com username gets its own library, favorites, drills and reports — and a lichess handle links into the same session, so both sites feed one library. |
 
 Every chart and table carries a collapsible **"how to read this"** — no
 mystery numbers. The interface (and the coach) speaks **French or English** —
 pick it in Settings.
 
 <p align="center">
-  <img src="docs/screenshots/game-viewer.png" alt="game viewer: eval chart and moments" width="45%">
+  <img src="docs/screenshots/game-viewer.png" alt="game viewer: eval chart with moment markers, move list and the coach's take" width="45%">
   <img src="docs/screenshots/patterns.png" alt="patterns: clustered blunder fingerprints" width="45%">
 </p>
 <p align="center">
@@ -51,7 +52,7 @@ pick it in Settings.
 ## How it works
 
 ```
-chess.com archive ──▶ canonical game model ──▶ Stockfish (UCI pool)
+chess.com + lichess archives ──▶ canonical game model ──▶ Stockfish (UCI pool)
                                                   │  position-keyed eval cache
                                                   ▼
                                  deterministic labeling (policy, re-runnable)
@@ -81,7 +82,7 @@ Prereqs: Python ≥ 3.12, Node, [Stockfish](https://stockfish.online/) on your
 PATH (`brew install stockfish`).
 
 chess-stats **ships no AI model** and makes no AI cloud calls (the only
-outbound traffic is your chess.com archive) — you bring your own endpoint.
+outbound traffic is your chess.com / lichess archives) — you bring your own endpoint.
 Without any LLM the app is fully functional except the coach
 features (game debriefs, coach reports, pattern naming): engine analysis,
 dashboard, drills and pattern clustering all work. To enable the coach
