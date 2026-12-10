@@ -25,11 +25,14 @@ Dates refer to when it shipped (see CHANGELOG.md).
 - **Windows script** (`scripts/one-click-install.ps1`) — winget install Python.Python.3.12, NodeJS.NodeJS.LTS, stockfish; uv via PowerShell script; same venv/deps/npm-build/app path as Linux/macOS. *Use: run the app on Windows.*
 
 ## Mobile portrait (2026-12-04)
-- **Whole app on a phone** — fixed bottom tab bar (games · stats · habits ·
-  drills · coach · opp · settings) instead of the header pill nav, thumb-sized
-  filter buttons, moment dots with a finger-sized hit area on the eval
-  chart, and swipe hints on the wide tables. *Use: the whole app on the go,
-  no zooming.*
+- **Whole app on a phone** — burger menu beside the brand (2026-12-10 rework:
+  the old 9-column bottom tab bar is gone): one clay dropdown, every section
+  a lucide icon + full label, drill and opponent badges on the right, an
+  emerald dot on the burger when either needs attention; closes on pick,
+  backdrop tap or Escape. Filter labels stack above their options at phone
+  width. Moment dots keep a finger-sized hit area on the eval chart, and the
+  wide tables keep their swipe hints. *Use: the whole app on the go, no
+  zooming.*
 
 ## Reading the data (2026-12-03)
 - **"how to read this" panels** — every data surface (games list, game page:

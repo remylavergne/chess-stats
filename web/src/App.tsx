@@ -20,6 +20,7 @@ import {
   SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { registerFr, useLang, useT } from "@/lib/i18n";
+import { Menu, X, Library, LayoutDashboard, Footprints, Microscope, Repeat, Dumbbell, MessageSquareText, Users, Settings, type LucideIcon } from "lucide-react";
 
 const LS_KEY = "chessstats.user";
 
@@ -78,6 +79,8 @@ export default function App() {
   const [linkName, setLinkName] = useState("");
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkErr, setLinkErr] = useState<string | null>(null);
+  // burger menu (mobile): replaces the old fixed bottom tab bar under sm
+  const [menuOpen, setMenuOpen] = useState(false);
 
   // accounts on the server (each with its own scoped library): drives the
   // login picker and the header switcher. Re-fetched whenever the picker is
@@ -107,6 +110,14 @@ export default function App() {
     api.opponentsWatch().then((s) => setWatchBad(s.closed + s.gone)).catch(() => {});
   }, [tab]);
 
+  // burger menu: Escape closes it
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
+
   const navOpts: { v: typeof tab; label: string; badge?: number; badgeTitle?: string; title?: string }[] = [
     { v: "games", label: t("games") },
     { v: "dashboard", label: t("dashboard") },
@@ -123,13 +134,12 @@ export default function App() {
     if (v === "drills") setDueDrills(0);
     setTab(v as typeof tab);
   };
-  // mobile portrait: short labels so the seven tabs fit one row on a phone
-  const mobileNavOpts = navOpts.map((o) =>
-    o.v === "dashboard" ? { ...o, label: t("stats"), title: t("dashboard") }
-    : o.v === "patterns" ? { ...o, label: t("habits"), title: t("patterns") }
-    : o.v === "opponents" ? { ...o, label: t("opp"), title: t("Opponents — account watch") }
-    : o.v === "settings" ? { ...o, label: "⚙", title: t("settings") }
-    : o);
+  // burger-menu icons (mobile only — the desktop Segmented nav stays text-only)
+  const menuIcons: Record<typeof tab, LucideIcon> = {
+    games: Library, dashboard: LayoutDashboard, journey: Footprints,
+    analysis: Microscope, patterns: Repeat, drills: Dumbbell,
+    coach: MessageSquareText, opponents: Users, settings: Settings,
+  };
 
   if (!user) {
     return (
@@ -196,12 +206,22 @@ export default function App() {
     <div className="min-h-screen">
       {gameId == null ? (
         <>
+          <div className="relative">
           <header className="max-w-6xl mx-auto px-4 pt-4 flex items-center gap-2 flex-wrap">
             <span className="font-semibold mr-2">chess-stats</span>
+            <button type="button" onClick={() => setMenuOpen((v) => !v)}
+                    aria-label={t("sections")} aria-expanded={menuOpen} aria-controls="mobile-menu"
+                    className="relative sm:hidden flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer">
+              {menuOpen ? <X className="size-4" /> : <Menu className="size-4" />}
+              {!menuOpen && (dueDrills > 0 || watchBad > 0) && (
+                <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-emerald-600" aria-hidden="true" />
+              )}
+            </button>
             <span className="hidden sm:flex">
               <Segmented value={tab} onChange={pickTab} options={navOpts} />
             </span>
             <Select value={user} onValueChange={(v) => {
+              setMenuOpen(false);
               if (v === "__add__") { localStorage.removeItem(LS_KEY); setUser(null); return; }
               if (v === "__link__") { setLinkOpen(true); setLinkErr(null); return; }
               if (v !== user) { setUser(v); localStorage.setItem(LS_KEY, v); setGameId(null); }
@@ -238,6 +258,34 @@ export default function App() {
               </SelectContent>
             </Select>
           </header>
+            {menuOpen && (
+              <>
+                <div className="fixed inset-0 z-40 sm:hidden" aria-hidden="true"
+                     onClick={() => setMenuOpen(false)} />
+                <div id="mobile-menu" className="absolute inset-x-4 top-full z-50 mt-1 sm:hidden">
+                  <div className="rounded-xl bg-card p-1.5 ring-1 ring-foreground/10 shadow-clay">
+                    {navOpts.map((o) => {
+                      const Icon = menuIcons[o.v];
+                      return (
+                        <button key={o.v} type="button"
+                                onClick={() => { pickTab(o.v); setMenuOpen(false); }}
+                                aria-pressed={tab === o.v}
+                                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-left cursor-pointer ${
+                                  tab === o.v ? "bg-muted font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+                          <Icon className="size-4 shrink-0" strokeWidth={2.25} />
+                          {o.label}
+                          {o.badge != null && o.badge > 0 && (
+                            <span className="ml-auto rounded-full bg-emerald-600 text-white text-[10px] leading-none px-1.5 py-0.5"
+                                  title={o.badgeTitle ?? t("{count} scheduled", { count: o.badge })}>{o.badge}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
           {linkOpen && (
             <div className="max-w-6xl mx-auto px-4 pt-2 flex items-center gap-2 flex-wrap">
               <form className="flex gap-2 flex-wrap" onSubmit={(e) => {
@@ -268,25 +316,6 @@ export default function App() {
               )}
             </div>
           )}
-          {/* mobile portrait: fixed bottom tab bar — thumb-reachable, always
-              visible, the Segmented nav above is hidden under sm */}
-          <nav className="sm:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-[var(--background)]/95 backdrop-blur supports-[backdrop-filter]:bg-[var(--background)]/80 pb-[env(safe-area-inset-bottom)]"
-               aria-label={t("sections")}>
-            <div className="grid grid-cols-9">
-              {mobileNavOpts.map((o) => (
-                <button key={o.v} onClick={() => pickTab(o.v)} aria-pressed={tab === o.v}
-                        title={o.title ?? o.label}
-                        className={`relative flex flex-col items-center gap-0.5 py-2 text-[11px] cursor-pointer ${
-                          tab === o.v ? "text-foreground font-semibold" : "text-muted-foreground"}`}>
-                  {o.label}
-                  {o.badge != null && o.badge > 0 && tab !== o.v && (
-                    <span className="absolute top-1 right-2 rounded-full bg-emerald-600 text-white text-[10px] leading-none px-1.5 py-0.5"
-                          title={o.badgeTitle ?? t("{count} scheduled", { count: o.badge })}>{o.badge}</span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </nav>
           {tab === "games" ? (
             <GamesPage user={user} onOpen={openGame} />
           ) : tab === "dashboard" ? (
@@ -306,9 +335,6 @@ export default function App() {
           ) : (
             <SettingsPage user={user} onAccounts={setAccounts} />
           )}
-          {/* layout spacer AFTER the page: keeps the fixed bottom bar above
-              from covering the last card when scrolled to the end */}
-          <div className="sm:hidden h-14" aria-hidden="true" />
         </>
       ) : (
         <GamePage gameId={gameId} user={user} onBack={() => setGameId(null)} />

@@ -5,6 +5,19 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-10
+- **Mobile filter labels stack above their options** — every labelled
+  segmented picker (games toolbar, dashboard/analysis/coach windows,
+  settings) puts its micro-label on its own line under `sm`, the option row
+  below; desktop keeps the inline label. *Use: phone-width filter rows read
+  as title-over-values instead of one cramped inline line.*
+- **Mobile navigation: burger menu with icons** — the cramped 9-column
+  bottom tab bar is gone; under `sm` a burger button beside the brand opens
+  a clay dropdown with all nine sections — lucide icon + full label per row
+  (Library / LayoutDashboard / Footprints / Microscope / Repeat / Dumbbell /
+  MessageSquareText / Users / Settings), drill and opponent badges on the
+  right, an emerald dot on the burger when either needs attention. Closes
+  on pick, backdrop tap or Escape. *Use: one thumb-reachable menu instead
+  of nine squeezed text columns.*
 - **Dashboard stat tiles — journey "by the numbers" look** — the seven
   headline cards (games, both ratings, both accuracies, errors/game, best
   move %) are now journey-style tiles: a chart-tinted icon circle (swords /
