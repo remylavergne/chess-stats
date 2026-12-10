@@ -5,6 +5,18 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-10
+- **Claymorphism retheme + "by the numbers" bento** — the whole app adopts
+  the Claymorphism visual language (spec: `DESIGN.md` at the repo root):
+  violet primary `#6468f0` (dark `#818cf9`) on a soft clay canvas `#e0e0e0`
+  (dark warm charcoal `#1e1a16`), Plus Jakarta Sans + Roboto Mono, sharp
+  6 px corners (0.375rem base) and a thick offset colored shadow on every
+  card and button. The
+  dark palette ships as tokens; the app stays light until a theme toggle
+  exists. Journey's "by the numbers" sentence becomes a bento grid: a
+  violet hero tile (total moves played, ≈ per game) plus one tile per
+  flavour — captures, checks, castles, promotions — each with a "1 every
+  N moves" rate pill and a share bar; FR glossary updated. *Use: a
+  friendlier, more colourful app; journey stats read at a glance.*
 - **Lichess game durations fixed — spans inflated up to 264×** —
   `_end_utc_ms` summed each ply's *cumulative* clock consumption instead of
   each side's final used-time, and multiplied the increment by 30 (the
