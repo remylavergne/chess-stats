@@ -54,7 +54,7 @@ export function Segmented({ label, value, onChange, options }: {
   }, [pill, slid]);
 
   return (
-    <span className="flex items-center gap-1.5" role="group" aria-label={label}>
+    <span className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-1.5" role="group" aria-label={label}>
       {label && (
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</span>
       )}
