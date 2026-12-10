@@ -93,3 +93,17 @@
   same route, real game continuation from the moment
   (`momentContinuationPgn`, tests web/tests/pgn.test.ts): drill = engine
   best line, continuation = what was really played.
+- Rejected 2026-12-10: Kaladin-inspired fair-play signal ("perfection
+  when behind"). A reversal_rate signal — engine-perfect rate on contested
+  midgame moves played while win chance < 0.40 — correlates r = 0.905 with
+  the existing perfect_rate (242 opponent slots with ≥8 "behind" moves);
+  behind-moves are a subset-of-whole, so the correlation is partly
+  mechanical, and as a scored signal it would double-count perfect_rate
+  without flagging new cheaters. Kaladin's real edge — a CNN trained on
+  lichess' labeled cheater dataset — isn't replicable here (no ground-truth
+  labels), and the per-move signals it leans on are already covered
+  (perfect_rate, midgame_accuracy, flat_clock, fast_perfect_burst). The
+  "clutch differential" variant (reversal − perfect) was rejected too: an
+  always-on engine cheater is perfect everywhere, so the differential ≈ 0
+  and would select clutch humans, not cheaters. Fair-play detection stays
+  as-is.

@@ -280,6 +280,13 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
         <h1 className="text-lg font-semibold">{t("Game #{n}", { n: a.game_id })}</h1>
         <SiteIcon site={a.source} className="size-5" />
         <TimeClassBadge timeClass={a.time_class} timeControl={a.time_control} />
+        {a.start_utc && (
+          <span className="text-xs text-muted-foreground"
+                title={new Date(a.start_utc).toLocaleString(locale)}>
+            {new Date(a.start_utc).toLocaleDateString(locale,
+              { year: "numeric", month: "short", day: "numeric" })}
+          </span>
+        )}
         {a.opening && <Badge variant="secondary">{a.opening.eco} · {a.opening.name}</Badge>}
         {a.termination && <span className="text-xs text-muted-foreground">{t(a.termination.replace(/_/g, " "))}</span>}
         {a.url && (

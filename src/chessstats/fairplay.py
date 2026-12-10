@@ -51,25 +51,38 @@ CAVEATS = [
 
 def _slot_stats(moves: list[dict]) -> dict | None:
     """Per-color-slot move stats; None if the slot is too short to judge."""
-    # clock_ms is the REMAINING clock (chess.com [%clk]), not time spent:
-    # spend per move = prev_own_clock + inc - cur_own_clock, with inc
-    # (seconds added per move) recovered as the max positive clock jump
-    # (spend >= 0 means a clock can rise by at most inc); first own move
-    # is skipped (its spend needs the game's base time).
-    inc = 0
-    for a, b in zip(moves, moves[1:]):
-        if a["clock_ms"] is not None and b["clock_ms"] is not None:
-            inc = max(inc, b["clock_ms"] - a["clock_ms"])
+    # clock_ms semantics differ by time class:
+    #  - real-time (rapid/blitz/classical): clock_ms is the REMAINING clock
+    #    (chess.com [%clk] counts down), so spend per move =
+    #    prev_own_clock + inc - cur_own_clock, with inc (seconds added per
+    #    move) recovered as the max positive clock jump (spend >= 0 means a
+    #    clock can rise by at most inc); first own move is skipped (its spend
+    #    needs the game's base time).
+    #  - daily (correspondence): there is NO running clock - chess.com reports
+    #    per-move ELAPSED time in [%clk], so clock_ms IS the spend already.
+    #    Feeding it to the countdown formula manufactures fake flatness (a
+    #    false flat_clock flag); use clock_ms directly as spent instead.
+    is_daily = bool(moves) and moves[0].get("time_class") == "daily"
     spent: list[int] = []
-    prev = None
-    for m in moves:
-        if m["clock_ms"] is not None:
-            if prev is not None:
-                s = prev + inc - m["clock_ms"]
-                if s >= 0:
-                    m["spent_ms"] = s
-                    spent.append(s)
-            prev = m["clock_ms"] + inc
+    if is_daily:
+        for m in moves:
+            if m["clock_ms"] is not None and m["clock_ms"] > 0:
+                m["spent_ms"] = m["clock_ms"]
+                spent.append(m["clock_ms"])
+    else:
+        inc = 0
+        for a, b in zip(moves, moves[1:]):
+            if a["clock_ms"] is not None and b["clock_ms"] is not None:
+                inc = max(inc, b["clock_ms"] - a["clock_ms"])
+        prev = None
+        for m in moves:
+            if m["clock_ms"] is not None:
+                if prev is not None:
+                    s = prev + inc - m["clock_ms"]
+                    if s >= 0:
+                        m["spent_ms"] = s
+                        spent.append(s)
+                prev = m["clock_ms"] + inc
     contested = (lambda m: m["wc_before"] is not None
                  and DECISIVE_DIFF <= m["wc_before"] <= 1 - DECISIVE_DIFF)
     qual = [m for m in moves
@@ -111,7 +124,7 @@ def _slots(conn: sqlite3.Connection, policy: str) -> dict[tuple[int, str], list[
                   (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
                       AS color,
                   pp.piece_count, m.clock_ms, ml.wc_loss, ml.is_only_move,
-                  ml.wc_before, ml.wc_after
+                  ml.wc_before, ml.wc_after, g.time_class
            FROM move m
            JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
            JOIN game g ON g.id=m.game_id AND g.rules='chess'
@@ -307,3 +320,89 @@ def suspicion(conn: sqlite3.Connection, game_id: int,
     best["game_id"] = game_id
     best["policy"] = policy
     return best
+
+
+# suspicion severity for the cross-game aggregation; "clear"/"unknown" are
+# deliberately absent — they never mark an opponent as a suspect.
+_SEVERITY = {"watch": 1, "suspicious": 2, "highly_suspicious": 3}
+
+
+def _opponent_observations(conn: sqlite3.Connection, self_player_id: int) -> list:
+    """One row per (analyzed game, opponent) among the games this self player
+    appeared in: the opponent's site handle and rating, plus which side self
+    played. Ordered oldest-game-first so callers keep the latest rating.
+    Pure SQL — no engine scoring happens here."""
+    return conn.execute(
+        """SELECT g.id AS game_id, g.source AS source,
+                  gp_self.color AS my_color,
+                  p_opp.source_username AS username, gp_opp.rating AS rating
+           FROM game g
+           JOIN game_player gp_self ON gp_self.game_id = g.id
+                AND gp_self.player_id = ?
+           JOIN game_player gp_opp ON gp_opp.game_id = g.id
+                AND gp_opp.color != gp_self.color
+           JOIN player p_opp ON p_opp.id = gp_opp.player_id
+           WHERE EXISTS (SELECT 1 FROM analysis_state s
+                         WHERE s.game_id = g.id AND s.status = 'complete')
+           ORDER BY g.start_utc""",
+        (self_player_id,)).fetchall()
+
+
+def _offender_groups(rows: list, min_games: int = 2) -> list[dict]:
+    """Pure aggregation — the reliable core of repeat-offender detection, no
+    DB. `rows` are per-game opponent observations
+    [{game_id, source, username, rating, level}], oldest game first. An
+    opponent is a repeat offender when at least `min_games` of their games
+    scored watch / suspicious / highly_suspicious. Identity is the schema's
+    human key (source, username), case-sensitive per UNIQUE(source,
+    source_username). Platform bots and blank handles are excluded: a suspect
+    must be an identifiable human. Sorted worst-level first, then flag count,
+    then site, then handle."""
+    groups: dict = {}
+    for r in rows:
+        handle = (r["username"] or "").strip()
+        if not handle or _is_bot(handle):
+            continue
+        g = groups.setdefault((r["source"], handle),
+                              {"source": r["source"], "username": handle,
+                               "rating": None, "levels": [], "game_ids": []})
+        g["levels"].append(r["level"])
+        g["game_ids"].append(r["game_id"])
+        if r["rating"] is not None:        # oldest-first rows -> latest wins
+            g["rating"] = r["rating"]
+    offenders = []
+    for g in groups.values():
+        flagged = [lv for lv in g["levels"] if lv in _SEVERITY]
+        if len(flagged) < min_games:
+            continue
+        offenders.append({
+            "source": g["source"], "username": g["username"],
+            "rating": g["rating"], "flagged": len(flagged),
+            "games": len(g["levels"]),
+            "worst_level": max(flagged, key=lambda lv: _SEVERITY[lv]),
+            "game_ids": sorted(g["game_ids"]),
+        })
+    offenders.sort(key=lambda o: (-_SEVERITY[o["worst_level"]],
+                                  -o["flagged"], o["source"], o["username"]))
+    return offenders
+
+
+def repeat_offenders(conn: sqlite3.Connection, self_player_id: int,
+                     min_games: int = 2,
+                     policy: str = "chesscom_like_v2") -> list[dict]:
+    """Opponents this account flagged (watch or worse) in at least `min_games`
+    of their analyzed games — the cross-game "this player keeps triggering"
+    view behind the per-game fair-play dot. Each game contributes its
+    opponent-side worst level from levels() (one reference pass). Bots and
+    anonymous opponents never appear. Worst level first."""
+    obs = _opponent_observations(conn, self_player_id)
+    if not obs:
+        return []
+    game_ids = [r["game_id"] for r in obs]
+    self_colors = {r["game_id"]: r["my_color"] for r in obs}
+    lv = levels(conn, game_ids, self_colors, policy)
+    return _offender_groups(
+        [{"game_id": r["game_id"], "source": r["source"],
+          "username": r["username"], "rating": r["rating"],
+          "level": lv.get(r["game_id"], "unknown")} for r in obs],
+        min_games)

@@ -4,6 +4,27 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-10
+- **Game date on the game-detail header** — the detail page now shows when
+  the game was played: short locale date ("8 déc. 2026" / "Dec 8, 2026"),
+  full date + time on hover; PGN imports without a date show nothing.
+  *Use: tell games apart by when you played them, from the detail view.*
+- **Readable daily time controls** — daily (correspondence) games showed
+  chess.com's raw "moves/seconds" period as a fraction ("daily 1/259200");
+  the time-class badge and share card now render it as a human duration
+  ("daily 3 days"). *Use: read a daily game's pace at a glance.*
+- **Fair-play: daily games no longer trip the metronome-clock flag** —
+  the spend-per-move formula assumed a running clock, but daily
+  (correspondence) games have none — chess.com ships per-move elapsed
+  time — so a steady daily pace read as a flat CV and flagged honest
+  correspondents (j_h_1988: 5 daily games watch→clear; the rapid game
+  and the too-short daily game untouched). `_slot_stats` now branches
+  on time class: daily spends are the raw clock values, rapid/blitz
+  keep the byte-identical countdown formula. The shared clock-CV pool
+  loses its fake-flat daily floor, nudging rapid/blitz flat-clock
+  percentiles up ~1 pt: 6 borderline opponents gained a watch dot,
+  4 already-flagged slots only saw their clock signal strengthen.
+
 ## 2026-12-09
 - **Brilliant redefined — offered-sacrifice rule** — the old signal (any
   material giveaway + found at depth ≥ 15) labeled ordinary piece trades
@@ -29,6 +50,29 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   "vs des adversaires d'Elo proche"). Library effect: g253 (the one true
   positive) stays suspicious; 3 bot games moved watch→clear; no human
   level changed.
+- **"Mark all as seen" on the games page** — a bulk seen-reset beside the
+  "N unseen" stats badge: one click marks every game the account owns as
+  opened (same scope as the games list), giving a clean unseen baseline.
+  Idempotent, keeps existing first-opened timestamps, and reports how many
+  games were newly marked.
+- **Repeat suspects — cross-game fair-play aggregation** — the games page
+  now lists opponents your games flagged (watch or worse) in at least two
+  analyzed games: a "repeat suspects" strip, worst-level first (site,
+  handle, level dot, flagged/total count); click one to filter the list to
+  their games. Backed by `GET /fairplay/repeat-offenders`
+  (`fairplay.repeat_offenders`), grouping on the schema's human key
+  (source, username) in one reference pass; platform bots and anonymous
+  handles are excluded. *Use: catch the player who keeps triggering, not
+  just the one game.*
+- **Deep-analysis page — the engine's full verdict on your library** (new
+  "Analyse" tab) — one pre-computed aggregate over every analyzed game that
+  loads in under a second (no per-request engine work): material balance by
+  phase, move-quality mix and what a blunder costs, win-probability clarity
+  (clear / balanced / chokes / comebacks), recent form, where errors
+  concentrate, the decisive swings (click any to open its eval curve), and
+  your top openings — all scoped by a window and time-class filter. Backed
+  by `GET /dashboard/deep-analysis` (`deep_analysis.deep_analysis`). *Use:
+  the weekly "how am I really playing" read in one scroll.*
 
 ## 2026-12-08
 - **"Analyze on Lichess" cut over to the native prefill** — the game
