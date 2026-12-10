@@ -11,6 +11,8 @@ from chessstats.core.contracts import RawPayload, Rules, TimeClass, GameResult
 from chessstats.db import open_db, session_for
 from chessstats.ingest import Ingestor
 from chessstats.sources.lichess import LichessAdapter, UnsupportedGame, _split_stream
+from chessstats.core.contracts import CanonicalMove, Clock
+from chessstats.sources.lichess import _end_utc_ms
 
 FIXTURES = pathlib.Path(__file__).resolve().parents[1] / "design" / "fixtures"
 
@@ -191,3 +193,40 @@ def test_handle_case_mismatch_stays_self(adapter, tmp_path):
            JOIN game g ON g.id=gp.game_id JOIN player p ON p.id=gp.player_id
            WHERE g.source='lichess' AND p.kind='self'""").fetchone()
     assert mine["c"] == 1
+
+
+def _mv(ply: int, rem_ms):
+    """Minimal move for _end_utc_ms unit checks (clock None => no clock)."""
+    return CanonicalMove(ply=ply, san="e4", uci="e2e4", from_sq="e2",
+                         to_sq="e4", piece="p",
+                         clock=None if rem_ms is None
+                         else Clock(remaining_ms=rem_ms))
+
+
+def test_end_utc_uses_final_clock_per_side():
+    """Regression: per-ply cumulative used-time was summed instead of each
+    side's final used-time (real lichess spans inflated up to 56x)."""
+    moves = [_mv(0, 590_000), _mv(1, 600_000), _mv(2, 580_000),
+             _mv(3, 550_000)]
+    # white's last ply ends 20s used, black's 50s (not 30s+50s cumulative)
+    assert _end_utc_ms(1_000_000, "600+0", moves) == 1_000_000 + 70_000
+
+
+def test_end_utc_uses_real_increment():
+    """Regression: the increment was multiplied by 30 (a pace-classification
+    convention that belongs in _time_class) leaking into clock math."""
+    moves = [_mv(4, 605_000), _mv(5, 600_000)]
+    # both on their 3rd move (k=2): available 600s + 2*5s = 610s
+    assert _end_utc_ms(0, "600+5", moves) == 15_000
+
+
+def test_end_utc_black_first_move_index():
+    """Regression: black's move index was off by one (ply 1 -> k=0)."""
+    assert _end_utc_ms(0, "600+5", [_mv(1, 595_000)]) == 5_000
+
+
+def test_end_utc_none_when_clocks_missing():
+    assert _end_utc_ms(0, "600+0", [_mv(0, 600_000), _mv(1, None)]) is None
+    assert _end_utc_ms(0, "600+0", []) is None
+    assert _end_utc_ms(0, "-", [_mv(0, 600_000)]) is None
+    assert _end_utc_ms(0, None, [_mv(0, 600_000)]) is None

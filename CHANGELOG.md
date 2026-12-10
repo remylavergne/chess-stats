@@ -5,6 +5,19 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-10
+- **Lichess game durations fixed — spans inflated up to 264×** —
+  `_end_utc_ms` summed each ply's *cumulative* clock consumption instead of
+  each side's final used-time, and multiplied the increment by 30 (the
+  pace-classification convention) inside the clock math. The 32 realtime
+  lichess games stored 288.6 h of play where the clocks show 5.1 h (avg
+  9.6 min/game — plausible for 600+0 rapid); the two "multi-day marathons"
+  behind the Journey exclusion note were really 21.5- and 19.3-minute
+  games. Fix: final used-time per side (`base + inc×plies − last
+  remaining`, real increment, black's move index corrected); one-off
+  repair recomputed `end_utc` for all 32 games from stored move clocks
+  (DB backed up first). Journey now totals **108.0 h** (102.9 chess.com +
+  5.1 lichess), 588 games timed, 0 exclusions. *Use: time-on-the-board
+  numbers you can trust; future lichess syncs store correct durations.*
 - **Journey tab — fun all-time stats** — a new "journey" nav tab over your
   real-time (non-daily) games: total time on the board (wall-clock spans, minus
   games left open for days — 2 excluded, so 218.6 h not a misleading 391.5 h),
