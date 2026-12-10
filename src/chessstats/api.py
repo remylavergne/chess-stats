@@ -43,6 +43,7 @@ from . import opponents
 from . import purge
 from . import report
 from . import stats
+from . import deep_analysis
 from .sources.chesscom import ChessComAdapter
 from .sources.lichess import LichessAdapter
 
@@ -621,6 +622,40 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         conn.commit()
         return {"ok": True}
 
+    @app.post("/games/visit-all")
+    def mark_all_seen(account: str,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Mark every game this account owns as opened — a bulk "seen" reset
+        that gives a clean unseen baseline. Same scope as the games list (the
+        self player is white or black); keeps existing first-opened timestamps
+        and is idempotent. Returns how many games were newly marked."""
+        pid = _self_player_id(conn, account)
+        if pid is None:
+            raise HTTPException(404, f"no self player for account {account!r}")
+        before = conn.total_changes
+        conn.execute(
+            """INSERT INTO game_visit (game_id, player_id, opened_utc)
+               SELECT gp.game_id, ?, ? FROM game_player gp
+               WHERE gp.player_id = ?
+               ON CONFLICT(game_id, player_id) DO NOTHING""",
+            (pid, int(time.time() * 1000), pid))
+        conn.commit()
+        return {"ok": True, "marked": conn.total_changes - before}
+
+    @app.get("/fairplay/repeat-offenders")
+    def fairplay_repeat_offenders(account: str, min_games: int = 2,
+                                  conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Opponents flagged (watch or worse) in at least min_games of this
+        account's analyzed games — the cross-game repeat-suspect view behind
+        the per-game fair-play dot. Worst level first; platform bots and
+        anonymous handles are excluded."""
+        pid = _self_player_id(conn, account)
+        if pid is None:
+            raise HTTPException(404, f"no self player for account {account!r}")
+        mg = max(1, min_games)
+        return {"offenders": fairplay.repeat_offenders(conn, pid, min_games=mg),
+                "min_games": mg}
+
     @app.post("/games/{game_id}/favorite")
     def add_favorite(game_id: int, account: str,
                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
@@ -1052,6 +1087,16 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         return _stats_call(bookmod.book, conn, account, policy,
                            min_games=min_games, months=months,
                            time_class=time_class)
+
+    @app.get("/dashboard/deep-analysis")
+    def dashboard_deep_analysis(account: str, months: int = 0,
+                                time_class: Optional[str] = None,
+                                policy: str = "chesscom_like_v2",
+                                conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """The unified deep-analysis report: material trajectory, eval curve,
+        missed alternatives, recent form, plus a compact context block."""
+        return _stats_call(deep_analysis.deep_analysis, conn, account, policy,
+                           months=months, time_class=time_class)
 
     @app.get("/dashboard/pattern-report")
     def dashboard_pattern_report(account: str,

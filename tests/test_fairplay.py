@@ -1,7 +1,7 @@
 """Unit tests for the fair-play scoring internals: rating-band reference,
 platform-bot clock suppression, and the score gates. Pure functions, no DB."""
 from chessstats.fairplay import (BAND_ELO, MIN_BAND_SLOTS, _band_ref, _is_bot,
-                                 _score)
+                                 _offender_groups, _score, _slot_stats)
 
 
 def _global_ref(cv, burst, share=0.0):
@@ -101,3 +101,141 @@ def test_score_bot_flat_clock_suppressed():
     assert "flat_clock" not in keys
     # only the (normal) burst signal remains; no clock points
     assert pts == 0
+
+
+def _obs(gid, source, username, level, rating=None):
+    return {"game_id": gid, "source": source, "username": username,
+            "rating": rating, "level": level}
+
+
+def test_offender_groups_needs_min_games_flags():
+    rows = [_obs(1, "chesscom", "x", "watch"),
+            _obs(2, "chesscom", "x", "clear"),
+            _obs(3, "chesscom", "y", "watch"),
+            _obs(4, "chesscom", "y", "watch")]
+    out = _offender_groups(rows, min_games=2)
+    assert [o["username"] for o in out] == ["y"]      # x flagged once only
+    assert out[0]["flagged"] == 2 and out[0]["games"] == 2
+
+
+def test_offender_groups_min_games_one_includes_single_flag():
+    rows = [_obs(1, "chesscom", "x", "watch"),
+            _obs(2, "chesscom", "y", "clear")]
+    assert [o["username"] for o in _offender_groups(rows, min_games=1)] == ["x"]
+
+
+def test_offender_groups_worst_level_orders_first():
+    rows = [_obs(1, "chesscom", "low", "watch"),
+            _obs(2, "chesscom", "low", "watch"),
+            _obs(3, "chesscom", "high", "highly_suspicious"),
+            _obs(4, "chesscom", "high", "suspicious")]
+    out = _offender_groups(rows, min_games=2)
+    assert [o["username"] for o in out] == ["high", "low"]
+    assert out[0]["worst_level"] == "highly_suspicious"
+    assert out[1]["worst_level"] == "watch"
+
+
+def test_offender_groups_then_sorts_by_flag_count():
+    rows = [_obs(1, "chesscom", "aaa", "watch"), _obs(2, "chesscom", "aaa", "watch"),
+            _obs(3, "lichess", "bbb", "watch"), _obs(4, "lichess", "bbb", "watch"),
+            _obs(5, "lichess", "bbb", "watch")]
+    out = _offender_groups(rows, min_games=2)
+    assert [o["username"] for o in out] == ["bbb", "aaa"]   # 3 flags beats 2
+
+
+def test_offender_groups_excludes_bots_and_blank_handles():
+    rows = [_obs(1, "lichess", "lichess AI level 3", "watch"),
+            _obs(2, "lichess", "lichess AI level 3", "watch"),
+            _obs(3, "chesscom", "", "watch"),
+            _obs(4, "chesscom", None, "watch"),
+            _obs(5, "chesscom", "   ", "watch"),
+            _obs(6, "chesscom", "human", "watch"),
+            _obs(7, "chesscom", "human", "watch")]
+    assert [o["username"] for o in _offender_groups(rows, min_games=2)] == ["human"]
+
+
+def test_offender_groups_clear_and_unknown_never_flag():
+    rows = [_obs(1, "chesscom", "x", "clear"),
+            _obs(2, "chesscom", "x", "unknown"),
+            _obs(3, "chesscom", "x", "clear")]
+    assert _offender_groups(rows, min_games=1) == []
+
+
+def test_offender_groups_identity_is_source_plus_username():
+    rows = [_obs(1, "chesscom", "same", "watch"), _obs(2, "chesscom", "same", "watch"),
+            _obs(3, "lichess", "same", "watch"), _obs(4, "lichess", "same", "watch")]
+    out = _offender_groups(rows, min_games=2)
+    assert len(out) == 2
+    assert {o["source"] for o in out} == {"chesscom", "lichess"}
+
+
+def test_offender_groups_username_is_case_sensitive():
+    # UNIQUE(source, source_username) is case-sensitive: Bob and bob are two keys
+    rows = [_obs(1, "chesscom", "Bob", "watch"), _obs(2, "chesscom", "bob", "watch")]
+    assert _offender_groups(rows, min_games=2) == []
+
+
+def test_offender_groups_latest_rating_wins():
+    rows = [_obs(1, "chesscom", "x", "watch", rating=1500),
+            _obs(2, "chesscom", "x", "watch", rating=1600),
+            _obs(3, "chesscom", "x", "watch", rating=None)]
+    assert _offender_groups(rows, min_games=2)[0]["rating"] == 1600
+
+
+def test_offender_groups_game_ids_are_sorted():
+    rows = [_obs(5, "chesscom", "x", "watch"), _obs(2, "chesscom", "x", "watch"),
+            _obs(9, "chesscom", "x", "watch")]
+    assert _offender_groups(rows, min_games=2)[0]["game_ids"] == [2, 5, 9]
+
+
+def _mk_moves(clock_ms_list, time_class):
+    """Synthetic slot moves; acc/perfect fields inert (wc_before=None) so the
+    clock-spend branch is what gets exercised."""
+    return [{"clock_ms": v, "time_class": time_class, "wc_before": None,
+             "wc_after": None, "wc_loss": None, "piece_count": 20,
+             "is_only_move": False} for v in clock_ms_list]
+
+
+def test_slot_stats_daily_spent_is_raw_clock_ms():
+    # daily: chess.com reports per-move ELAPSED time in clock_ms, so the
+    # spend IS clock_ms (no countdown derivation).
+    vals = [82000, 5800, 166000, 43600, 63300, 9700, 571000, 12000,
+            95000, 30000, 78000, 41000, 60000, 22000, 51000, 15000]
+    st = _slot_stats(_mk_moves(vals, "daily"))
+    assert st["clock_moves"] == len(vals)
+    # cv must equal the raw spread, not a countdown artifact
+    import statistics
+    assert abs(st["clock_cv"] - statistics.pstdev(vals) / statistics.mean(vals)) < 1e-9
+
+
+def test_slot_stats_daily_linear_clock_is_not_flagged_flat():
+    # Regression for the false flat_clock flag: a linearly DECREASING clock_ms
+    # is perfectly flat (cv~0) under the countdown formula, but daily clock_ms
+    # is variable elapsed time, so the raw spread must show through.
+    vals = list(range(600000, 600000 - 16 * 10000, -10000))
+    st = _slot_stats(_mk_moves(vals, "daily"))
+    assert st["clock_moves"] == 16
+    assert st["clock_cv"] > 0.05          # variable, not robotic-flat
+
+
+def test_slot_stats_daily_skips_non_positive_clock():
+    # daily clock_ms of 0/None (e.g. first move, unknown elapsed) is skipped.
+    vals = [0, 5000, None, 7000, 9000, 11000, 13000, 15000, 17000, 19000,
+            21000, 23000, 25000, 27000, 29000, 31000, 33000]
+    st = _slot_stats(_mk_moves(vals, "daily"))
+    assert st["clock_moves"] == 15        # 0 and None dropped (17 -> 15)
+
+
+def test_slot_stats_rapid_countdown_formula_unchanged():
+    # rapid/blitz: clock_ms is the REMAINING clock (countdown); spend is
+    # derived (prev + inc - cur) EXACTLY as before the daily fix. A linear
+    # 10s/move countdown -> constant spend (flat) and the first move skipped.
+    vals = list(range(600000, 600000 - 17 * 10000, -10000))   # 17 moves
+    st = _slot_stats(_mk_moves(vals, "rapid"))
+    assert st["clock_moves"] == 16        # 17 moves, first skipped -> 16 spent
+    assert st["clock_cv"] == 0.0          # constant 10000ms spend -> flat
+    moves = _mk_moves(vals, "rapid")
+    _slot_stats(moves)
+    assert moves[0].get("spent_ms") is None
+    assert all(moves[i]["spent_ms"] == 10000 for i in range(1, 17))
+    assert moves[1]["spent_ms"] != moves[1]["clock_ms"]   # derived, not raw

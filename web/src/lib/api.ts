@@ -59,6 +59,16 @@ export interface FairPlay {
   caveats: string[]; game_id: number; policy: string;
 }
 
+export interface RepeatOffender {
+  source: string;
+  username: string;
+  rating: number | null;
+  flagged: number;
+  games: number;
+  worst_level: FairPlayLevel;
+  game_ids: number[];
+}
+
 export type MomentKind = "blunder" | "brilliant" | "missed_win" | "mistake";
 export interface MomentMark { ply: number; kind: MomentKind; merged?: number[]; }
 export interface MomentEntry {
@@ -171,6 +181,63 @@ export interface HabitCluster {
 export interface PatternReport {
   player_id: number; model: string; title: string | null; body_md: string;
   fit_utc: number; updated_utc: number; stale: boolean; cached?: boolean;
+}
+
+export interface MaterialDrop {
+  game_id: number; ply: number; move_no: number;
+  phase: string; drop: number; label: Label;
+}
+export interface EngineBest {
+  engine_best_uci?: string; engine_best_san?: string; engine_line?: string;
+}
+export interface WorstError {
+  game_id: number; ply: number; move_no: number; label: Label;
+  played_san: string; wc_loss: number; engine_best: EngineBest | null;
+}
+export interface FormWindow {
+  days: number; from_utc: number; to_utc: number;
+  games: number; analyzed_games: number; plies: number;
+  accuracy: number | null; errors_per_game: number | null; score_pct: number | null;
+}
+export interface DeepAnalysis {
+  account: string; policy: string;
+  window: { months: number; time_class: string | null };
+  material: {
+    policy: string; games: number; plies: number;
+    by_phase: { phase: string; plies: number; avg_balance: number;
+                ahead_pct: number; down_pct: number }[];
+    avg_closing_balance: number | null; material_losses: number;
+    worst_drops: MaterialDrop[];
+  };
+  eval_curve: {
+    policy: string; games: number; plies: number;
+    avg_wc: number | null; volatility: number | null;
+    big_swings: number; big_swings_per_game: number | null;
+    clear_pct: number | null; balanced_pct: number | null;
+    chokes: number; chokes_per_loss: number | null;
+    comebacks: number; comebacks_per_win: number | null;
+  };
+  alternatives: {
+    policy: string; moves: number;
+    engine_top_rate: number | null; forced_pct: number | null;
+    alt_gap_avg_cp: number | null;
+    label_counts: Record<string, number>;
+    error_cost: Record<string, { count: number; avg_wc_loss: number }>;
+    worst_errors: WorstError[];
+  };
+  form: {
+    anchor: number; windows: FormWindow[];
+    trend: { games: number; slope_per_30d: number | null; direction: string };
+  };
+  context: {
+    overview: Overview;
+    turning_points: TurningPoint[];
+    error_shape: {
+      by_phase: { phase: string; label: string; n: number }[];
+      by_clock: { bucket: string; plies: number; error_rate: number | null }[];
+    };
+    top_openings: RepRow[];
+  };
 }
 
 export type DrillVerdict =
@@ -377,6 +444,13 @@ export const api = {
   visit: (id: number, account: string) =>
     j<{ ok: boolean }>(`/api/games/${id}/visit?account=${encodeURIComponent(account)}`,
       { method: "POST" }),
+  visitAll: (account: string) =>
+    j<{ ok: boolean; marked: number }>(`/api/games/visit-all?account=${encodeURIComponent(account)}`,
+      { method: "POST" }),
+  repeatOffenders: (account: string, minGames = 2) =>
+    j<{ offenders: RepeatOffender[]; min_games: number }>(
+      `/api/fairplay/repeat-offenders?${new URLSearchParams(
+        { account, min_games: String(minGames) })}`),
   favorite: (id: number, account: string) =>
     j<{ ok: boolean }>(`/api/games/${id}/favorite?account=${encodeURIComponent(account)}`,
       { method: "POST" }),
@@ -407,6 +481,10 @@ export const api = {
   turningPoints: (account: string, months = 0, timeClass?: string, limit = 24) =>
     j<TurningPoint[]>(`/api/dashboard/turning-points?${new URLSearchParams({
       account, months: String(months), limit: String(limit),
+      ...(timeClass ? { time_class: timeClass } : {}) })}`),
+  deepAnalysis: (account: string, months = 0, timeClass?: string) =>
+    j<DeepAnalysis>(`/api/dashboard/deep-analysis?${new URLSearchParams({
+      account, months: String(months),
       ...(timeClass ? { time_class: timeClass } : {}) })}`),
   skillAxes: (account: string) =>
     j<SkillAxes>(`/api/dashboard/skill-axes?account=${encodeURIComponent(account)}`),

@@ -78,6 +78,22 @@ def test_visits_isolated_per_account(client):
     assert g["last_opened_utc"] is None, "zz's visit leaked to USERNAME"
 
 
+def test_visit_all_marks_every_game(client):
+    c, _ = client
+    rows = c.get("/games", params={"account": USERNAME, "limit": 2000}).json()
+    unseen = sum(1 for g in rows if g["last_opened_utc"] is None)
+    assert unseen > 0, "fixture needs at least one unseen game"
+    r = c.post("/games/visit-all", params={"account": USERNAME})
+    assert r.status_code == 200
+    assert r.json()["marked"] == unseen
+    rows = c.get("/games", params={"account": USERNAME, "limit": 2000}).json()
+    assert all(g["last_opened_utc"] is not None for g in rows)
+    # idempotent: nothing left to mark
+    assert c.post("/games/visit-all", params={"account": USERNAME}).json()["marked"] == 0
+    # unknown account → 404
+    assert c.post("/games/visit-all", params={"account": "nobody"}).status_code == 404
+
+
 # -------------------------------------------------------------- progress
 
 def test_week_over_week_windows(client):

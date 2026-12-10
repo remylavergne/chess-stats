@@ -816,3 +816,31 @@ def test_coach_language_prompt_and_cache(client, monkeypatch):
 
     # leave the module client's settings as they were for anything after
     c.post("/settings", json={"settings": {"language": "en"}})
+
+
+def test_fairplay_repeat_offenders_contract(client):
+    """The cross-game repeat-suspect endpoint: well-shaped payload, an
+    offender only when flagged in >= min_games games, min_games clamped >= 1."""
+    c, _ = client
+    body = c.get("/fairplay/repeat-offenders",
+                 params={"account": USERNAME}).json()
+    assert body["min_games"] == 2
+    assert isinstance(body["offenders"], list)
+    for o in body["offenders"]:
+        assert o["source"] and o["username"]
+        assert o["flagged"] >= 2
+        assert o["worst_level"] in ("watch", "suspicious", "highly_suspicious")
+        assert o["games"] >= o["flagged"] >= 1
+        assert o["game_ids"] and o["game_ids"] == sorted(o["game_ids"])
+    assert c.get("/fairplay/repeat-offenders",
+                 params={"account": USERNAME, "min_games": 1}
+                 ).json()["min_games"] == 1
+    assert c.get("/fairplay/repeat-offenders",
+                 params={"account": USERNAME, "min_games": 0}
+                 ).json()["min_games"] == 1          # clamped to >= 1
+
+
+def test_fairplay_repeat_offenders_unknown_account(client):
+    c, _ = client
+    r = c.get("/fairplay/repeat-offenders", params={"account": "no-such-user"})
+    assert r.status_code == 404

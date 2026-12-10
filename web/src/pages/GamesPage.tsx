@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type GameRow, type GamesStats, type SyncStatus } from "@/lib/api";
+import { api, type GameRow, type GamesStats, type RepeatOffender, type SyncStatus } from "@/lib/api";
 import { Close, Search } from "@icon-park/react";
 import { Segmented, type SegOpt } from "@/components/Segmented";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,12 @@ registerFr({
   analyzed: "analysées", "not analyzed": "non analysées",
   debriefed: "commentées", "needs debrief": "à commenter",
   unseen: "non vues", opened: "vues",
+  "✓ mark all as seen": "✓ tout marquer comme vu",
+  "marking…": "marquage…",
+  "mark every game as opened — clean unseen baseline": "marquer toutes les parties comme ouvertes — base propre des non-vues",
+  "repeat suspects": "suspects récidivistes",
+  "opponents your games flagged (watch or worse) in at least two games — click one to list their games":
+    "adversaires que vos parties ont signalés (vigilance ou pire) dans au moins deux parties — cliquez sur un pour lister leurs parties",
   fav: "favoris",
   speed: "cadence", site: "site", result: "résultat", opp: "intégrité",
   engine: "moteur", coach: "coach", seen: "vues",
@@ -370,9 +376,11 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   const [site, setSite] = usePersistentState("chessstats.games.site", "all");
   const [q, setQ] = usePersistentState("chessstats.games.q", "");
   const [busy, setBusy] = useState(false);
+  const [marking, setMarking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const [sync, setSync] = useState<SyncStatus | null>(null);
+  const [offenders, setOffenders] = useState<RepeatOffender[]>([]);
 
   const load = useCallback(() => {
     const p: Record<string, string | number> = { limit: 2000, offset: 0, account: user };
@@ -384,6 +392,21 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setOffset(0); }, [result, flag, analysis, debrief, seen, fav, site, q]);
   useEffect(() => { api.syncStatus().then(setSync).catch(() => {}); }, [busy]);
+  useEffect(() => {
+    api.repeatOffenders(user).then((r) => setOffenders(r.offenders)).catch(() => {});
+  }, [user]);
+
+  async function markAllSeen() {
+    setMarking(true);
+    try {
+      await api.visitAll(user);
+      load();
+    } catch {
+      // transient failure — the button re-enables, the list is unchanged
+    } finally {
+      setMarking(false);
+    }
+  }
 
   const filtered = rows.filter((g) => {
     if (site !== "all" && g.source !== site) return false;
@@ -540,16 +563,50 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
               </span>
             )}
             {unseen > 0 && (
-              <button className="cursor-pointer py-1.5 -my-1.5 rounded hover:bg-muted" title={t("games you have not opened yet")}
-                      onClick={() => { setSeen("new"); setOffset(0); }}>
-                <b className="text-emerald-500">{unseen.toLocaleString(locale)}</b> {t("unseen")}
-              </button>
+              <>
+                <button className="cursor-pointer py-1.5 -my-1.5 rounded hover:bg-muted" title={t("games you have not opened yet")}
+                        onClick={() => { setSeen("new"); setOffset(0); }}>
+                  <b className="text-emerald-500">{unseen.toLocaleString(locale)}</b> {t("unseen")}
+                </button>
+                <Button size="sm" variant="ghost" className="h-7 text-xs px-2"
+                        title={t("mark every game as opened — clean unseen baseline")}
+                        onClick={markAllSeen} disabled={marking}>
+                  {marking ? t("marking…") : t("✓ mark all as seen")}
+                </Button>
+              </>
             )}
             {faved > 0 && (
               <button className="cursor-pointer" title={t("games you starred")}
                       onClick={() => { setFav("fav"); setOffset(0); }}>
                 <b style={{ color: "#f59e0b" }}>{faved.toLocaleString(locale)}</b> {t("faved")}
               </button>
+            )}
+          </CardContent>
+        </Card>
+      )}
+      {offenders.length > 0 && (
+        <Card>
+          <CardContent className="p-3 flex items-center gap-2 flex-wrap text-sm">
+            <span className="text-xs uppercase tracking-wide text-muted-foreground"
+                  title={t("opponents your games flagged (watch or worse) in at least two games — click one to list their games")}>
+              {t("repeat suspects")}
+            </span>
+            {offenders.slice(0, 8).map((o) => (
+              <button key={`${o.source}:${o.username}`}
+                      className="cursor-pointer flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-muted"
+                      onClick={() => { setQ(o.username); setOffset(0); }}>
+                <SiteIcon site={o.source} />
+                <span className="font-mono text-xs">{o.username}</span>
+                <FairPlayDot level={o.worst_level} />
+                <span className="text-xs text-muted-foreground">
+                  <b className="text-foreground">{o.flagged}</b>/{o.games}
+                </span>
+              </button>
+            ))}
+            {offenders.length > 8 && (
+              <span className="text-xs text-muted-foreground">
+                +{offenders.length - 8}
+              </span>
             )}
           </CardContent>
         </Card>

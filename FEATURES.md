@@ -72,6 +72,10 @@ Dates refer to when it shipped (see CHANGELOG.md).
   by you get a green `new`; chips filter all/unseen/opened, the stats strip
   shows a clickable "N unseen". *Use: after the nightly auto-sync, see exactly
   what's fresh since your last visit.*
+- **"Mark all as seen"** (2026-12-09) — a button beside the "N unseen" badge
+  that marks every game the account owns as opened in one click — a clean
+  unseen baseline when you want to start tracking fresh. Idempotent; keeps
+  first-opened timestamps. *Use: reset the unseen counter in one click.*
 - **★ favorites** (2026-12-03) — star any game from its list card or the game
   page header; amber star = faved. A `fav` chip filters the list to starred
   games and a clickable "N faved" counter sits in the stats strip. Per-account,
@@ -82,18 +86,27 @@ Dates refer to when it shipped (see CHANGELOG.md).
   search box; pagination; "✕ clear" resets
   all. All filters survive a page refresh. *Use: "show me my unanalyzed blitz
   losses" — tomorrow they're still set.*
-- **Fair-play suspicion dot** (2026-12-07; Elo-banded + bot-aware 2026-12-09) —
+- **Fair-play suspicion dot** (2026-12-07; Elo-banded + bot-aware 2026-12-09;
+  daily-clock fix 2026-12-10) —
   each analyzed game's opponent is scored against comparable opponents — your
   own reference pool banded to ±300 Elo around them (global pool fallback
   when the band is thin): accuracy tail, engine-perfect rate, metronome clock
   (per-move TIME SPENT — chess.com only ships the remaining clock, so spend
-  is derived), fast perfect-move bursts. Every move signal counts only
+  is derived; daily games have no running clock, so their spend is the raw
+  elapsed time), fast perfect-move bursts. Every move signal counts only
   contested positions (win chance 0.1-0.9): in a dead ending — lost or won —
   any quiet move is "engine-perfect", so shuffles there are noise. Known bots
   (lichess AI) never trip the clock signal. A colored dot + tooltip ("no
   flags" … "highly suspicious"); the game page lists every signal with its
   percentile. It is a suspicion signal, never an accusation. *Use: spot which
   opponents' play deserved a second look.*
+- **Repeat suspects** (2026-12-09) — the games page aggregates the fair-play
+  dot across games: opponents flagged (watch or worse) in at least two of
+  your analyzed games surface in a "repeat suspects" strip, worst-level
+  first (site, handle, level dot, flagged/total count); click one to filter
+  the list to their games. Grouped on the site handle; platform bots and
+  anonymous opponents are excluded. *Use: catch the player who keeps
+  triggering, not just the single game.*
 - **Opponent account watch** (2026-12-07) — the accounts of everyone you
   have played are checked on their site (polite: one request per handle)
   and recorded: open, closed (banned or hand-closed — chess.com labels
@@ -129,6 +142,10 @@ Dates refer to when it shipped (see CHANGELOG.md).
   are.*
 
 ## Game viewer — deep review of one game
+- **Game date in the header** (2026-12-10) — the detail header shows when
+  the game was played (short locale date; full date + time on hover).
+  PGN imports without a date show nothing. *Use: tell games apart by
+  when you played them without opening the list.*
 - **Move-by-move analysis** — every ply labeled (brilliant → blunder) with
   win-chance bar, engine best-move arrows, clock per move. *Use: replay the
   game and see where and why it was decided.*
@@ -247,6 +264,26 @@ Dates refer to when it shipped (see CHANGELOG.md).
 - **Time-class filter** (bullet/blitz/rapid/all) across the page, plus
   months-window and elo-class selectors — all persist across refreshes, with
   a "✕ reset view" button back to defaults. (2026-12-02)
+
+## Deep analysis — the engine's full verdict (2026-12-09)
+A dedicated "Analyse" tab: one pre-computed aggregate over your whole
+analyzed library (loads in under a second — no per-request engine work). A
+month window (all / 1 / 3 / 6 months) and time-class filter at the top
+scope the analysis.
+- **Summary strip** — average win chance, material at close (pawns ahead /
+  behind), engine agreement, and recent form at a glance.
+- **Material by phase** — average material balance in pawns for opening ·
+  middlegame · endgame, and your worst drops.
+- **Move quality** — your moves labeled by the engine, the share that played
+  its top choice, the gap to the second-best, and what a blunder costs.
+- **Eval profile** — win-probability clarity: clear positions, balanced
+  scrambles, chokes, comebacks, and volatility.
+- **Where errors concentrate** — blunders, mistakes, inaccuracies by phase.
+- **Decisive moments** — the swings that decided your games; click one to
+  open it and watch its move-by-move eval curve.
+- **Top openings** — the lines you play most and how often you reach them.
+- **Recent form** — your trend line and direction over the last 30 / 90 /
+  180 days.
 
 ## Drills — spaced repetition on YOUR mistakes (2026-12-02)
 - **Deck** — your own blunders/mistakes whose engine-best move is known
