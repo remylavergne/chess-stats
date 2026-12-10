@@ -9,6 +9,7 @@ import { CoachPage } from "@/pages/CoachPage";
 import { OpponentsPage } from "@/pages/OpponentsPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { DeepAnalysisPage } from "@/pages/DeepAnalysisPage";
+import { JourneyPage } from "@/pages/JourneyPage";
 import { Segmented } from "@/components/Segmented";
 import { SiteIcon, SITE_LABEL } from "@/components/SiteIcon";
 import { Button } from "@/components/ui/button";
@@ -69,7 +70,7 @@ export default function App() {
   const [name, setName] = useState("");
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [gameId, setGameId] = useState<number | null>(null);
-  const [tab, setTab] = useState<"games" | "dashboard" | "analysis" | "patterns" | "drills" | "coach" | "opponents" | "settings">("games");
+  const [tab, setTab] = useState<"games" | "dashboard" | "journey" | "analysis" | "patterns" | "drills" | "coach" | "opponents" | "settings">("games");
   const [dueDrills, setDueDrills] = useState(0);
   const [watchBad, setWatchBad] = useState(0);
   // "link a lichess username…" inline form (POST /sessions)
@@ -109,6 +110,7 @@ export default function App() {
   const navOpts: { v: typeof tab; label: string; badge?: number; badgeTitle?: string; title?: string }[] = [
     { v: "games", label: t("games") },
     { v: "dashboard", label: t("dashboard") },
+    { v: "journey", label: t("journey") },
     { v: "analysis", label: t("analysis") },
     { v: "patterns", label: t("patterns") },
     { v: "drills", label: t("drills"), badge: dueDrills },
@@ -270,7 +272,7 @@ export default function App() {
               visible, the Segmented nav above is hidden under sm */}
           <nav className="sm:hidden fixed inset-x-0 bottom-0 z-40 border-t bg-[var(--background)]/95 backdrop-blur supports-[backdrop-filter]:bg-[var(--background)]/80 pb-[env(safe-area-inset-bottom)]"
                aria-label={t("sections")}>
-            <div className="grid grid-cols-8">
+            <div className="grid grid-cols-9">
               {mobileNavOpts.map((o) => (
                 <button key={o.v} onClick={() => pickTab(o.v)} aria-pressed={tab === o.v}
                         title={o.title ?? o.label}
@@ -299,6 +301,8 @@ export default function App() {
             <CoachPage user={user} />
           ) : tab === "opponents" ? (
             <OpponentsPage onOpen={openGame} />
+          ) : tab === "journey" ? (
+            <JourneyPage user={user} />
           ) : (
             <SettingsPage user={user} onAccounts={setAccounts} />
           )}

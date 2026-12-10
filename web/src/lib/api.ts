@@ -199,6 +199,22 @@ export interface FormWindow {
   games: number; analyzed_games: number; plies: number;
   accuracy: number | null; errors_per_game: number | null; score_pct: number | null;
 }
+export interface Journey {
+  games: number;
+  time: { total_ms: number; games_timed: number; excluded_long: number;
+          max_span_hours: number };
+  record: { wins: number; draws: number; losses: number; unknown: number;
+            win_rate: number | null };
+  streaks: { best_win: number; worst_loss: number };
+  journey: { first_utc: number | null; last_utc: number | null;
+             months: number | null };
+  peak_rating: number | null;
+  openings: { eco: string; name: string; games: number }[];
+  active: { weekday: string | null; hour_utc: number | null };
+  flavor: { moves: number; captures: number; checks: number;
+            castles: number; promotions: number };
+}
+
 export interface DeepAnalysis {
   account: string; policy: string;
   window: { months: number; time_class: string | null };
@@ -486,6 +502,8 @@ export const api = {
     j<DeepAnalysis>(`/api/dashboard/deep-analysis?${new URLSearchParams({
       account, months: String(months),
       ...(timeClass ? { time_class: timeClass } : {}) })}`),
+  journey: (account: string) =>
+    j<Journey>(`/api/journey?${new URLSearchParams({ account })}`),
   skillAxes: (account: string) =>
     j<SkillAxes>(`/api/dashboard/skill-axes?account=${encodeURIComponent(account)}`),
   habits: (account: string) =>
