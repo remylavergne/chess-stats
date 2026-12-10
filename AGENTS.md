@@ -107,3 +107,11 @@
   always-on engine cheater is perfect everywhere, so the differential ≈ 0
   and would select clutch humans, not cheaters. Fair-play detection stays
   as-is.
+- Added 2026-12-10 (user todo, not started): **landing page** — a single
+  static page presenting the application, hosted on GitHub Pages from this
+  same repository. Spec (user): exact same theme as the app (clay),
+  beautiful screenshots, features well explained, interface not busy —
+  just clean as the app. Likely reuses the existing
+  `docs/screenshots/` captures; decide the Pages mechanism (gh-pages
+  branch vs Actions vs `docs/`) when the task is picked up. No work to do
+  now — the user will ask for it.
