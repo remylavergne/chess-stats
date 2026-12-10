@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, type Account } from "@/lib/api";
 import { GamesPage } from "@/pages/GamesPage";
 import { GamePage } from "@/pages/GamePage";
@@ -118,27 +118,32 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen]);
 
-  const navOpts: { v: typeof tab; label: string; badge?: number; badgeTitle?: string; title?: string }[] = [
-    { v: "games", label: t("games") },
-    { v: "dashboard", label: t("dashboard") },
-    { v: "journey", label: t("journey") },
-    { v: "analysis", label: t("analysis") },
-    { v: "patterns", label: t("patterns") },
-    { v: "drills", label: t("drills"), badge: dueDrills },
-    { v: "coach", label: t("coach") },
-    { v: "opponents", label: t("opponents"), badge: watchBad,
+  // section icons — one set shared by the burger menu and the desktop nav
+  const sectionIcons: Record<typeof tab, LucideIcon> = {
+    games: Library, dashboard: LayoutDashboard, journey: Footprints,
+    analysis: Microscope, patterns: Repeat, drills: Dumbbell,
+    coach: MessageSquareText, opponents: Users, settings: Settings,
+  };
+  const iconEl = (v: typeof tab, cls: string) => {
+    const Icon = sectionIcons[v];
+    return <Icon className={`${cls} shrink-0`} strokeWidth={2.25} />;
+  };
+
+  const navOpts: { v: typeof tab; label: string; icon?: ReactNode; badge?: number; badgeTitle?: string; title?: string }[] = [
+    { v: "games", label: t("games"), icon: iconEl("games", "size-3.5") },
+    { v: "dashboard", label: t("dashboard"), icon: iconEl("dashboard", "size-3.5") },
+    { v: "journey", label: t("journey"), icon: iconEl("journey", "size-3.5") },
+    { v: "analysis", label: t("analysis"), icon: iconEl("analysis", "size-3.5") },
+    { v: "patterns", label: t("patterns"), icon: iconEl("patterns", "size-3.5") },
+    { v: "drills", label: t("drills"), icon: iconEl("drills", "size-3.5"), badge: dueDrills },
+    { v: "coach", label: t("coach"), icon: iconEl("coach", "size-3.5") },
+    { v: "opponents", label: t("opponents"), icon: iconEl("opponents", "size-3.5"), badge: watchBad,
       badgeTitle: t("{count} closed / gone opponent account(s)", { count: watchBad }) },
-    { v: "settings", label: t("settings") },
+    { v: "settings", label: t("settings"), icon: iconEl("settings", "size-3.5") },
   ];
   const pickTab = (v: string) => {
     if (v === "drills") setDueDrills(0);
     setTab(v as typeof tab);
-  };
-  // burger-menu icons (mobile only — the desktop Segmented nav stays text-only)
-  const menuIcons: Record<typeof tab, LucideIcon> = {
-    games: Library, dashboard: LayoutDashboard, journey: Footprints,
-    analysis: Microscope, patterns: Repeat, drills: Dumbbell,
-    coach: MessageSquareText, opponents: Users, settings: Settings,
   };
 
   if (!user) {
@@ -265,14 +270,13 @@ export default function App() {
                 <div id="mobile-menu" className="absolute inset-x-4 top-full z-50 mt-1 sm:hidden">
                   <div className="rounded-xl bg-card p-1.5 ring-1 ring-foreground/10 shadow-clay">
                     {navOpts.map((o) => {
-                      const Icon = menuIcons[o.v];
                       return (
                         <button key={o.v} type="button"
                                 onClick={() => { pickTab(o.v); setMenuOpen(false); }}
                                 aria-pressed={tab === o.v}
                                 className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-left cursor-pointer ${
                                   tab === o.v ? "bg-muted font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
-                          <Icon className="size-4 shrink-0" strokeWidth={2.25} />
+                          {iconEl(o.v, "size-4")}
                           {o.label}
                           {o.badge != null && o.badge > 0 && (
                             <span className="ml-auto rounded-full bg-emerald-600 text-white text-[10px] leading-none px-1.5 py-0.5"

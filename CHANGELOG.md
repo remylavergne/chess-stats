@@ -10,14 +10,16 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   settings) puts its micro-label on its own line under `sm`, the option row
   below; desktop keeps the inline label. *Use: phone-width filter rows read
   as title-over-values instead of one cramped inline line.*
-- **Mobile navigation: burger menu with icons** — the cramped 9-column
-  bottom tab bar is gone; under `sm` a burger button beside the brand opens
-  a clay dropdown with all nine sections — lucide icon + full label per row
-  (Library / LayoutDashboard / Footprints / Microscope / Repeat / Dumbbell /
-  MessageSquareText / Users / Settings), drill and opponent badges on the
-  right, an emerald dot on the burger when either needs attention. Closes
-  on pick, backdrop tap or Escape. *Use: one thumb-reachable menu instead
-  of nine squeezed text columns.*
+- **Navigation: burger menu with icons on mobile, icons in the desktop
+  nav** — the cramped 9-column bottom tab bar is gone; under `sm` a burger
+  button beside the brand opens a clay dropdown with all nine sections —
+  lucide icon + full label per row (Library / LayoutDashboard / Footprints /
+  Microscope / Repeat / Dumbbell / MessageSquareText / Users / Settings),
+  drill and opponent badges on the right, an emerald dot on the burger when
+  either needs attention. Closes on pick, backdrop tap or Escape. The
+  desktop header pill nav carries the same icon set at pill size. *Use:
+  one thumb-reachable menu on the phone; one recognizable icon per section
+  everywhere.*
 - **Dashboard stat tiles — journey "by the numbers" look** — the seven
   headline cards (games, both ratings, both accuracies, errors/game, best
   move %) are now journey-style tiles: a chart-tinted icon circle (swords /
