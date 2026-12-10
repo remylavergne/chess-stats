@@ -44,6 +44,7 @@ from . import purge
 from . import report
 from . import stats
 from . import deep_analysis
+from . import journey
 from .sources.chesscom import ChessComAdapter
 from .sources.lichess import LichessAdapter
 
@@ -1097,6 +1098,12 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         missed alternatives, recent form, plus a compact context block."""
         return _stats_call(deep_analysis.deep_analysis, conn, account, policy,
                            months=months, time_class=time_class)
+
+    @app.get("/journey")
+    def journey_stats(account: str,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Fun all-time journey stats over the player's real-time games."""
+        return _stats_call(journey.journey, conn, account, "chesscom_like_v2")
 
     @app.get("/dashboard/pattern-report")
     def dashboard_pattern_report(account: str,

@@ -265,6 +265,23 @@ Dates refer to when it shipped (see CHANGELOG.md).
   months-window and elo-class selectors — all persist across refreshes, with
   a "✕ reset view" button back to defaults. (2026-12-02)
 
+## Journey — your chess life in numbers (2026-12-10)
+A lighthearted "how much chess have I actually played" tab over your
+real-time games. Daily (correspondence) games span weeks and would distort
+every number, so they're excluded everywhere.
+- **Time on the board** — total wall-clock game spans (start→end). A real-time
+  game left open for more than 24 h isn't a play session, so it's dropped from
+  the sum and counted on the page ("2 games spanning days are excluded") — the
+  difference between 218.6 h and the misleading 391.5 h. *Use: know your real
+  board time.*
+- **Record + streaks** — wins / draws / losses (plus games with no result),
+  win rate, and your longest win and loss streaks.
+- **Peak rating · favourite openings · when you play** — top rating across
+  your games, your top-5 openings by games played, and your most active
+  weekday + hour (UTC).
+- **By the numbers** — move flavour across all your moves: captures, checks,
+  castles and promotions. *Use: a fun snapshot of your chess journey.*
+
 ## Deep analysis — the engine's full verdict (2026-12-09)
 A dedicated "Analyse" tab: one pre-computed aggregate over your whole
 analyzed library (loads in under a second — no per-request engine work). A

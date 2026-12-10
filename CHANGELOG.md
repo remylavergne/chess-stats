@@ -5,6 +5,12 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-10
+- **Journey tab — fun all-time stats** — a new "journey" nav tab over your
+  real-time (non-daily) games: total time on the board (wall-clock spans, minus
+  games left open for days — 2 excluded, so 218.6 h not a misleading 391.5 h),
+  W/D/L + win rate, best win / worst loss streaks, peak rating, top-5 openings,
+  your most active weekday/hour, and move flavour (captures, checks, castles,
+  promotions). *Use: see how much chess you've really played, at a glance.*
 - **Game date on the game-detail header** — the detail page now shows when
   the game was played: short locale date ("8 déc. 2026" / "Dec 8, 2026"),
   full date + time on hover; PGN imports without a date show nothing.
