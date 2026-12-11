@@ -90,6 +90,10 @@ registerFr({
     "1–168. Le minuteur repart à chaque synchronisation, ↻ manuel compris.",
   "The server checks every minute and runs the same fetch + engine analysis as the ↻ refresh button. Takes effect without a restart. Applies to this session only — each account syncs on its own schedule.":
     "Le serveur vérifie chaque minute et lance la même récupération + analyse moteur que le bouton de rafraîchissement ↻. Effectif sans redémarrage. Ne s’applique qu’à cette session — chaque compte se synchronise à son propre rythme.",
+  "Auto-coach (most recent games)": "Auto-coach (parties les plus récentes)",
+  "0–10000. 0 turns the auto-coach off.": "0–10000. 0 désactive l’auto-coach.",
+  "Every sync analyzes all new games locally (engine — free, fast), but the AI coach is only paid for the most recent ones: after each sync, debrief + moment explanations are generated for up to N new games, newest first. A first bulk import of thousands of games never queues thousands of debriefs — statistics, journey and drills cover everything regardless. The endpoint is probed once before the queue starts; unreachable means the sync stays complete, the queue is skipped. Older games keep the per-game Debrief button in the viewer, and the rest can be caught up with a raise of N. What is needed: the chat model configured and tested in the card above.":
+    "Chaque synchro analyse toutes les nouvelles parties localement (moteur — gratuit, rapide), mais le coach IA n’est payé que pour les plus récentes : après chaque synchro, bilan + explications des moments sont générés pour les N dernières nouvelles parties, les plus récentes d’abord. Un premier import massif de milliers de parties ne met jamais des milliers de bilans en file — statistiques, parcours et drills couvrent tout, quoi qu’il arrive. Le point d’accès est sondé une fois avant le lancement de la file ; s’il est injoignable, la synchro reste complète et la file est sautée. Les parties plus anciennes gardent le bouton Debrief dans la visionneuse, et la différence se rattrape en relevant N. Ce qu’il faut : le modèle de chat configuré et testé dans la carte ci-dessus.",
   "saving…": "enregistrement…",
   saved: "enregistré",
   "Test connection": "Tester la connexion",
@@ -955,6 +959,13 @@ export function SettingsPage({ user, onAccounts }:
                  placeholder={String(defaults?.auto_sync_interval_hours)}
                  onChange={(v) => set("auto_sync_interval_hours", Number(v))}
                  hint={t("1–168. Timer restarts on every sync, manual ↻ included.")} />
+          <Field label={t("Auto-coach (most recent games)")} type="number" value={String(s.auto_coach_last_n)}
+                 placeholder={String(defaults?.auto_coach_last_n)}
+                 onChange={(v) => set("auto_coach_last_n", Number(v))}
+                 hint={t("0–10000. 0 turns the auto-coach off.")} />
+          <p className="text-xs text-muted-foreground">
+            {t("Every sync analyzes all new games locally (engine — free, fast), but the AI coach is only paid for the most recent ones: after each sync, debrief + moment explanations are generated for up to N new games, newest first. A first bulk import of thousands of games never queues thousands of debriefs — statistics, journey and drills cover everything regardless. The endpoint is probed once before the queue starts; unreachable means the sync stays complete, the queue is skipped. Older games keep the per-game Debrief button in the viewer, and the rest can be caught up with a raise of N. What is needed: the chat model configured and tested in the card above.")}
+          </p>
           <p className="text-xs text-muted-foreground">
             {t("The server checks every minute and runs the same fetch + engine analysis as the ↻ refresh button. Takes effect without a restart. Applies to this session only — each account syncs on its own schedule.")}
           </p>

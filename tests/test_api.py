@@ -9,7 +9,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from chessstats import coach
+from chessstats import coach, report
 from chessstats.api import create_app
 from chessstats.db import open_db
 from chessstats.sources.chesscom import ChessComAdapter
@@ -598,6 +598,8 @@ def test_auto_coach_after_refresh(tmp_path, monkeypatch):
         return "Auto title.\nAuto body prose."
 
     monkeypatch.setattr(coach, "chat", fake_chat)
+    # precheck pings report.chat directly (coach.py holds its own reference)
+    monkeypatch.setattr(report, "chat", lambda messages, **kw: "pong")
     c = TestClient(create_app(db, adapter_factory=StubAdapter,
                               standard_params=FAST_STANDARD,
                               brilliant_params=FAST_BRILLIANT))
@@ -645,6 +647,7 @@ def test_auto_coach_skips_fully_covered(tmp_path, monkeypatch):
         return "T.\nB."
 
     monkeypatch.setattr(coach, "chat", fake_chat)
+    monkeypatch.setattr(report, "chat", lambda messages, **kw: "pong")
     c = TestClient(create_app(db, adapter_factory=StubAdapter,
                               standard_params=FAST_STANDARD,
                               brilliant_params=FAST_BRILLIANT))
@@ -844,3 +847,100 @@ def test_fairplay_repeat_offenders_unknown_account(client):
     c, _ = client
     r = c.get("/fairplay/repeat-offenders", params={"account": "no-such-user"})
     assert r.status_code == 404
+
+
+def test_auto_coach_scope_last_n(tmp_path, monkeypatch):
+    """Bulk-import guard: a refresh engine-analyzes every new game but only
+    pays the LLM for the N most recent new games (auto_coach_last_n). Older
+    games stay engine-only: stats, journey and drills cover them anyway."""
+    db = tmp_path / "scope.db"
+    monkeypatch.setattr(coach, "chat", lambda messages, **kw: "T.\nB.")
+    monkeypatch.setattr(report, "chat", lambda messages, **kw: "pong")
+    c = TestClient(create_app(db, adapter_factory=StubAdapter,
+                              standard_params=FAST_STANDARD,
+                              brilliant_params=FAST_BRILLIANT))
+    r = c.post("/settings", params={"account": USERNAME},
+               json={"settings": {"auto_coach_last_n": 2}})
+    assert r.status_code == 200, r.text
+    job = _wait_job(c, c.post("/refresh", json={"username": USERNAME,
+                                                "analyze": True}).json()["job_id"])
+    assert job["status"] == "complete", job["error"]
+    k = json.loads(job["cursor"])["coach"]
+    assert k["state"] == "queued" and k["scoped"] == 2 and k["new"] >= 2
+    conn = open_db(db)
+    # the scoped pair = the 2 most recently started games (the scope query
+    # itself); zero-move ones are skipped by the worker before any LLM call
+    newest = {r["id"] for r in conn.execute(
+        "SELECT id FROM game ORDER BY start_utc DESC LIMIT 2")}
+    deadline = time.time() + 120
+    rows = {}
+    while time.time() < deadline:
+        rows = {r["game_id"]: r["status"] for r in conn.execute(
+            "SELECT game_id, status FROM coach_request")}
+        if len(rows) >= 1 and all(s == "done" for s in rows.values()):
+            break
+        time.sleep(0.3)
+    time.sleep(1.0)  # a scoping bug shows up as extra rows right after
+    rows = {r["game_id"]: r["status"] for r in conn.execute(
+        "SELECT game_id, status FROM coach_request")}
+    conn.close()
+    assert set(rows) <= newest, rows           # only the scoped pair touched
+    assert len(rows) >= 1, "auto-coach worker never ran"
+    assert all(s == "done" for s in rows.values()), rows
+
+
+def test_auto_coach_skipped_when_llm_unreachable(tmp_path, monkeypatch):
+    """Endpoint down at refresh time: the precheck fails once, the job stays
+    complete (games analyzed + stored, engine-only) and no worker starts —
+    zero LLM spend, cursor says why."""
+    db = tmp_path / "unreach.db"
+
+    def down(messages, **kw):
+        raise RuntimeError("endpoint down")
+
+    monkeypatch.setattr(report, "chat", down)
+    c = TestClient(create_app(db, adapter_factory=StubAdapter,
+                              standard_params=FAST_STANDARD,
+                              brilliant_params=FAST_BRILLIANT))
+    job = _wait_job(c, c.post("/refresh", json={"username": USERNAME,
+                                                "analyze": True}).json()["job_id"])
+    assert job["status"] == "complete", job["error"]
+    k = json.loads(job["cursor"])["coach"]
+    assert k["state"] == "skipped" and "endpoint down" in k["error"]
+    time.sleep(1.0)  # an (unexpected) worker would leave rows quickly
+    conn = open_db(db)
+    n = conn.execute("SELECT COUNT(*) FROM coach_request").fetchone()[0]
+    conn.close()
+    assert n == 0
+
+
+def test_auto_coach_breaker_stops_after_3_failures(tmp_path, monkeypatch):
+    """Endpoint dies mid-queue: 3 consecutive failures stop the worker —
+    it must not mark every remaining scoped game failed."""
+    db = tmp_path / "breaker.db"
+    monkeypatch.setattr(report, "chat", lambda messages, **kw: "pong")
+
+    def down(messages, **kw):
+        raise RuntimeError("endpoint died")
+
+    monkeypatch.setattr(coach, "chat", down)
+    c = TestClient(create_app(db, adapter_factory=StubAdapter,
+                              standard_params=FAST_STANDARD,
+                              brilliant_params=FAST_BRILLIANT))
+    job = _wait_job(c, c.post("/refresh", json={"username": USERNAME,
+                                                "analyze": True}).json()["job_id"])
+    assert job["status"] == "complete", job["error"]
+    conn = open_db(db)
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        rows = {r["game_id"]: r["status"] for r in conn.execute(
+            "SELECT game_id, status FROM coach_request")}
+        if sum(1 for s in rows.values() if s == "failed") >= 3:
+            break
+        time.sleep(0.3)
+    time.sleep(2.0)  # a runaway worker would keep marking games
+    rows = {r["game_id"]: r["status"] for r in conn.execute(
+        "SELECT game_id, status FROM coach_request")}
+    conn.close()
+    assert sum(1 for s in rows.values() if s == "failed") == 3, rows
+    assert len(rows) == 3, rows  # nothing outside the three was touched

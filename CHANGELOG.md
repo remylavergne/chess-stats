@@ -5,6 +5,19 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Auto-coach scoped to the N most recent new games (bulk-import guard)**
+  — a first import of thousands of games used to queue an LLM debrief for
+  every one. A refresh now engine-analyzes all new games as before (stats,
+  journey and drills need it) but the auto-coach worker only covers the
+  `auto_coach_last_n` most recent new games (new per-account setting,
+  default 20, 0 = off, Settings → Automatic sync, with a full FR/EN
+  explanation of the mechanics). The LLM endpoint is probed once before
+  the queue starts — unreachable means the job stays complete, the queue
+  is skipped, and the ↻ refresh note says why (queued / skipped / scope 0,
+  FR included); a circuit breaker stops the worker after 3 consecutive
+  failures instead of marking the whole queue failed. 3 new API tests
+  (scope, skip, breaker) + `report.chat` patches in the two existing
+  auto-coach tests.
 - **Landing mobile: parallax clamped, bento shots uncropped** — the
   scroll parallax slid postcards down without limit; on a phone the moment
   card ended up parked over the highlights ribbon. Each card now stops

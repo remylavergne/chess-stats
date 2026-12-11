@@ -28,6 +28,12 @@ DEFAULTS: dict = {
     # sync; the server thread polls every account, no restart needed)
     "auto_sync_enabled": False,
     "auto_sync_interval_hours": 24.0,
+    # auto-coach scope: a refresh analyses EVERY new game with the local
+    # engine (stats, journey and drills need it) but only pays the LLM for
+    # the N most recent new games — a first bulk import of thousands must
+    # not queue thousands of debriefs. 0 disables auto-coach entirely;
+    # per-game Debrief in the viewer stays available either way.
+    "auto_coach_last_n": 20,           # 0..10000
     # opponent account watch: every handle you faced gets a live status
     # check (chess.com/lichess public API) on a timer + manually from
     # Settings. Detects closed/deleted accounts; "flagged" is not public.
@@ -98,7 +104,7 @@ def _loads(row) -> dict:
 ACCOUNT_KEYS = frozenset({
     "llm_url", "llm_model", "api_key", "api_format", "temperature",
     "max_tokens", "timeout", "language",
-    "auto_sync_enabled", "auto_sync_interval_hours",
+    "auto_sync_enabled", "auto_sync_interval_hours", "auto_coach_last_n",
 })
 
 
@@ -196,6 +202,13 @@ def validate(patch: dict) -> dict:
                 raise ValueError("purge_older_than_days must be an integer")
             if not 30 <= val <= 3650:
                 raise ValueError("purge_older_than_days must be between 30 and 3650")
+        elif key == "auto_coach_last_n":
+            try:
+                val = int(val)
+            except (TypeError, ValueError):
+                raise ValueError("auto_coach_last_n must be an integer")
+            if not 0 <= val <= 10000:
+                raise ValueError("auto_coach_last_n must be between 0 and 10000")
         elif key == "auto_sync_interval_hours":
             try:
                 val = float(val)

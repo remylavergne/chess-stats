@@ -380,6 +380,7 @@ export interface LlmSettings {
   temperature: number; max_tokens: number; timeout: number;
   embed_url: string; embed_model: string;
   auto_sync_enabled: boolean; auto_sync_interval_hours: number;
+  auto_coach_last_n: number;
   purge_enabled: boolean; purge_older_than_days: number;
   purge_embeddings_enabled: boolean;
   opponent_watch_enabled: boolean; opponent_watch_interval_hours: number;

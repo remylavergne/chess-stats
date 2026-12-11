@@ -3,6 +3,19 @@
 Catalog of everything the app does today, with the use case each one serves.
 Dates refer to when it shipped (see CHANGELOG.md).
 
+## Auto-coach — bulk-import guard (2026-12-11)
+- **LLM debriefs scoped to the N most recent new games** — every sync
+  engine-analyzes all new games (free, local), but the AI coach (debrief +
+  moment explanations) only pays for the `auto_coach_last_n` newest new
+  games per sync (default 20, 0 = off; Settings → Automatic sync). A
+  first import of thousands of games never queues thousands of debriefs;
+  statistics, journey and drills cover everything regardless. The
+  endpoint is probed once before the queue starts — unreachable means the
+  sync stays complete and the queue is skipped (the ↻ note says why); a
+  circuit breaker stops the queue after 3 consecutive failures. Older
+  games keep the per-game Debrief button in the viewer. *Use: import your
+  whole history without burning an evening of GPU time.*
+
 ## Look & feel — Claymorphism (2026-12-10)
 - **App-wide visual language** — violet primary on a soft clay canvas,
   Plus Jakarta Sans (+ Roboto Mono for code/ECO tables), sharp 6 px
