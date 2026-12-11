@@ -20,7 +20,9 @@ Dates refer to when it shipped (see CHANGELOG.md).
   `prefers-color-scheme`. Hero = scattered postcard collage — five
   tilted live crops of the app (board, eval chart, moment card, radar,
   streak; `landing/assets/frag-*.png`) — then 6 feature cards with
-  fragment crops and the local-first band; zero JS, zero build step.
+  fragment crops and the local-first band; ~30 lines of
+  progressive-enhancement JS (scroll-reveal + parallax — content fully
+  visible without it), zero build step.
   The Pages site is created by the workflow itself (configure-pages
   `enablement: true`) — no manual Settings toggle needed.
   *Use: show the project without running it.*

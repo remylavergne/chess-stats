@@ -17,8 +17,12 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   of the clipper `.pc` — some rasterizers blank an `overflow: hidden`
   img child when the clipper itself carries border/shadow (headless
   WebKit reproduces it; real Chrome renders both). Verified with Chrome
-  headless screenshots, desktop + mobile. *Use: a landing page that
-  shows the app's actual pixels instead of fake chrome.*
+  headless screenshots, desktop + mobile. It also carries ~30 lines of
+  progressive-enhancement JS (a `.js` class gate, IntersectionObserver
+  scroll-reveal, postcard parallax): content is fully visible without
+  it and every animation honours prefers-reduced-motion. *Use: a
+  landing page that shows the app's actual pixels instead of fake
+  chrome.*
 - **Dashboard stat tiles re-aligned, title-first** — the seven headline
   tiles (games, both ratings, both accuracies, errors per game, best-move
   %) move from "value beside the icon, tiny label underneath" to
