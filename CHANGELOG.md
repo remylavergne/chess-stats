@@ -5,6 +5,13 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Landing mobile: parallax clamped, bento shots uncropped** — the
+  scroll parallax slid postcards down without limit; on a phone the moment
+  card ended up parked over the highlights ribbon. Each card now stops
+  30 px above the collage floor (re-measured on resize), so the float
+  stays but the ribbon stays visible. ≤680 px, bento shots render at
+  their natural aspect instead of a 172 px cover box — the board and
+  radar fragments were losing ~half their image to the crop.
 - **Favicon + app logo, clay edition** — the Dec-2 favicon (dark
   `#262626` tile, pre-clay) is replaced by the brand mark: a violet
   gradient tile (`#7d81f7`→`#585ce6`, rx 11) with the white rook whose

@@ -343,7 +343,8 @@ footer a:hover { text-decoration: underline; }
   .pc-moment { top: 292px; right: 6px; }
   .pc-moment .pc { width: 300px; height: 158px; }
   .cell, .cell.wide { grid-column: span 6; }
-  .cell .shot, .cell.tall .shot { height: 172px; }
+  .cell .shot, .cell.tall .shot { height: auto; }
+  .cell .shot img { height: auto; }
   section { padding-top: 44px; }
   h2 { font-size: 1.4rem; }
   .rchip { font-size: 0.72rem; }
@@ -559,15 +560,32 @@ footer a:hover { text-decoration: underline; }
   /* postcard parallax — skipped entirely under prefers-reduced-motion */
   var pcs = Array.prototype.slice.call(document.querySelectorAll(".pcw"));
   if (pcs.length && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    var collage = document.querySelector(".collage");
+    /* a card may slide down only until it stays 30 px above the collage
+       floor — unclamped, a deep scroll parked the moment card on the ribbon */
+    var maxShifts = pcs.map(function () { return 0; });
+    function measure() {
+      if (!collage) return;
+      var floor = collage.offsetHeight;
+      for (var i = 0; i < pcs.length; i++) {
+        var el = pcs[i];
+        maxShifts[i] = el.offsetWidth
+          ? Math.max(0, floor - el.offsetTop - el.offsetHeight - 30)
+          : 0;
+      }
+    }
+    measure();
+    addEventListener("resize", measure);
     var ticking = false;
     addEventListener("scroll", function () {
       if (ticking) return;
       ticking = true;
       requestAnimationFrame(function () {
         var y = scrollY;
-        for (var el of pcs) {
-          var d = parseFloat(el.getAttribute("data-depth") || "0");
-          el.style.transform = "translateY(" + (y * d).toFixed(1) + "px)";
+        for (var i = 0; i < pcs.length; i++) {
+          var d = parseFloat(pcs[i].getAttribute("data-depth") || "0");
+          var shift = Math.max(0, Math.min(y * d, maxShifts[i]));
+          pcs[i].style.transform = "translateY(" + shift.toFixed(1) + "px)";
         }
         ticking = false;
       });
