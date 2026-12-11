@@ -5,6 +5,15 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-10
+- **Landing page on GitHub Pages** — `landing/index.html`: one static
+  clay-themed page presenting the app (hero + 6 feature cards + 4 fresh
+  screenshots framed as browser windows — traffic-light dots + URL pill —
+  + local-first band), zero JS and zero build step; fonts bundled locally
+  (Plus Jakarta Sans / Roboto Mono woff2 — no external requests),
+  auto-dark via `prefers-color-scheme`. Deployed by
+  `.github/workflows/pages.yml` (official Pages Actions, `landing/`
+  uploaded as-is) on every push touching `landing/**`. *Use: a clean
+  public face for the project at remylavergne.github.io/chess-stats.*
 - **Mobile filter labels stack above their options** — every labelled
   segmented picker (games toolbar, dashboard/analysis/coach windows,
   settings) puts its micro-label on its own line under `sm`, the option row
