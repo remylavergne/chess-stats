@@ -603,6 +603,12 @@ export const api = {
   backupDelete: (name: string) =>
     j<{ deleted: string }>(`/api/settings/backups/${encodeURIComponent(name)}`,
       { method: "DELETE" }),
+  wipeData: (opts: { also_settings?: boolean; also_backups?: boolean }) =>
+    j<{ tables: Record<string, number>; settings_reset: boolean;
+        backups_removed: string[] }>("/api/settings/data", {
+      method: "DELETE", headers: { "content-type": "application/json" },
+      body: JSON.stringify(opts),
+    }),
   dbLocation: () => j<DbLocation>("/api/settings/db"),
   setDbLocation: (path: string, mode: "move" | "new") =>
     j<DbMoveResult>("/api/settings/db", {

@@ -46,6 +46,7 @@ from . import report
 from . import stats
 from . import deep_analysis
 from . import journey
+from . import wipe
 from .sources.chesscom import ChessComAdapter
 from .sources.lichess import LichessAdapter
 
@@ -82,6 +83,12 @@ class OpponentSweepBody(BaseModel):
     # (549 opponents today => one weekly run refreshes everyone; raising it
     # only re-verified faster, never in bursts)
     max_new: int = 600
+
+
+class DataWipeBody(BaseModel):
+    # danger zone: what ELSE goes besides the data tables
+    also_settings: bool = False
+    also_backups: bool = False
 
 
 class SessionLinkBody(BaseModel):
@@ -1629,6 +1636,31 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         except (ValueError, FileNotFoundError) as e:
             raise HTTPException(404, "no such backup") from e
         return {"deleted": name}
+
+    @app.delete("/settings/data")
+    def data_wipe(body: DataWipeBody,
+                  conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Danger zone — delete ALL user data (Settings → Danger zone).
+        Games, moves, analysis, coach texts, chats, drills, visits,
+        favourites, ratings, vectors and job history go, for every
+        account; identity (login) stays; settings stay unless
+        also_settings; snapshots on disk stay unless also_backups.
+        Blocked while a sync/analysis job runs — the wipe must not fight
+        the writer (same guard as the purge and the backup run)."""
+        running = _backup_busy(conn)
+        if running:
+            raise HTTPException(
+                409, f"a sync/analysis job (#{running['id']}) is running — "
+                     "the wipe must wait for it")
+        res = wipe.wipe_all(conn, also_settings=body.also_settings)
+        try:
+            conn.execute("VACUUM")   # hand the freed pages back
+        except sqlite3.OperationalError:
+            pass                     # busy DB: already deleted, compact later
+        res["backups_removed"] = (
+            wipe.remove_backup_files(current_db()) if body.also_backups
+            else [])
+        return res
 
     @app.get("/jobs/{job_id}")
     def get_job(job_id: int) -> dict:

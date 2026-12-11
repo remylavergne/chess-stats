@@ -5,6 +5,14 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Danger zone — "delete all data"** — Settings ends with a Danger zone
+  card: type SUPPRIMER/DELETE to arm the button (refused with a 409 while
+  a sync runs) and `DELETE /api/settings/data` empties every data table —
+  games, moves, analysis, coach texts, chats, drills, visits, favourites,
+  ratings, vectors, job history — for every account, then VACUUMs. Login
+  always stays; settings and on-disk snapshots stay unless ticked
+  (`src/chessstats/wipe.py`). The rm var/chessstats.db button, minus the
+  terminal.
 - **Auto-coach scoped to the N most recent new games (bulk-import guard)**
   — a first import of thousands of games used to queue an LLM debrief for
   every one. A refresh now engine-analyzes all new games as before (stats,
