@@ -5,6 +5,10 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **README captures re-shot** — all six docs screenshots (dashboard,
+  games, game-viewer, patterns, drills, coach) re-captured at 1440×900
+  EN after the nav-icon and stat-tile changes; the landing og:image
+  shares the new dashboard capture.
 - **Landing page v2 — postcard-collage hero** — the hero drops the
   browser-window mockups for a scattered postcard collage: five tilted
   cards, each a live crop of the app (`landing/assets/frag-*.png` —
