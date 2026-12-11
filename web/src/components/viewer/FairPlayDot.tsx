@@ -15,6 +15,8 @@ registerFr({
   "Engine-perfect moves": "Coups parfaits selon le moteur",
   "Clock flatness": "Platitude de l’horloge",
   "Fast perfect-move bursts": "Rafales de coups parfaits rapides",
+  "Thinking time vs position difficulty": "Temps de réflexion vs difficulté de la position",
+  "Imperfections still engine moves": "Imperfections encore dans les lignes moteur",
   mild: "léger",
   strong: "fort",
   "reference pool {n} games": "bassin de référence de {n} parties",
@@ -41,6 +43,8 @@ const SIGNAL_NAME: Record<string, string> = {
   perfect_rate: "Engine-perfect moves",
   flat_clock: "Clock flatness",
   fast_perfect_burst: "Fast perfect-move bursts",
+  timing_vs_difficulty: "Thinking time vs position difficulty",
+  engine_line_deviation: "Imperfections still engine moves",
 };
 
 /** Coloured dot + tooltip explaining the engine-derived suspicion signals.
