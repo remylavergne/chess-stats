@@ -34,7 +34,7 @@ registerFr({
   "reset time class, window, elo class and skill axes to their defaults":
     "rétablir la cadence, la période, la catégorie Elo et les axes de jeu par défaut",
   // headline KPIs
-  "blunders+mistakes / game": "gaffes+erreurs / partie",
+  "errors / game": "erreurs / partie",
   "best move %": "% de meilleur coup",
   "accuracy (lichess)": "précision (lichess)",
   "not computed": "non calculée",
@@ -48,10 +48,10 @@ registerFr({
     "part de vos coups où vous avez joué le premier choix de Stockfish.",
   "big errors only (inaccuracies excluded), per game.":
     "grosses erreurs seulement (imprécisions exclues), par partie.",
-  "rating (chess.com)": "Elo (chess.com)",
-  "rating (lichess)": "Elo (lichess)",
+  "chess.com rating": "Elo chess.com",
+  "lichess rating": "Elo lichess",
   "{tc} · {n} games": "{tc} · {n} parties",
-  "rating (chess.com) / rating (lichess)": "Elo (chess.com) / Elo (lichess)",
+  "chess.com rating / lichess rating": "Elo chess.com / Elo lichess",
   "the rating each platform publishes for you today — the time class you play most there, fetched live and cached 6 h.":
     "le Elo que chaque plateforme publie pour vous aujourd'hui — la cadence la plus jouée dessus, récupéré en direct et mis en cache 6 h.",
   // headline KPI subs
@@ -331,27 +331,27 @@ function Term({ label, tip, value }: { label: string; tip: string; value: ReactN
   );
 }
 
-// journey "by the numbers" tile language: icon in a chart-tinted circle
-// beside a title-first text column (uppercase micro-label, bold tabular
-// value, optional sub); the label reserves two lines so every tile's
-// value and sub sit at the same height
+// journey "by the numbers" tile language, stacked: label on its own
+// full-width row (uppercase micro-label, two-line reservation so every
+// tile's value row starts at the same height), then icon in a chart-tinted
+// circle + bold tabular value, then the optional sub-line
 function StatTile({ label, value, sub, Icon, chartVar }: {
   label: string; value: string; sub?: string; Icon: LucideIcon; chartVar: string;
 }) {
   return (
-    <div className="flex items-start gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 shadow-clay">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-full"
-            style={{ background: `color-mix(in oklab, var(${chartVar}) 15%, transparent)`,
-                     color: `var(${chartVar})` }}>
-        <Icon className="size-4" strokeWidth={2.25} />
+    <div className="flex flex-col gap-2 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 shadow-clay">
+      <span className="flex min-h-[2.5em] items-center text-xs font-semibold uppercase leading-tight tracking-wide text-muted-foreground">
+        <span className="min-w-0 break-words">{label}</span>
       </span>
-      <div className="flex min-w-0 flex-col gap-1">
-        <span className="flex min-h-[2.5em] items-center text-xs font-semibold uppercase leading-tight tracking-wide text-muted-foreground">
-          {label}
+      <div className="flex items-center gap-3">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full"
+              style={{ background: `color-mix(in oklab, var(${chartVar}) 15%, transparent)`,
+                       color: `var(${chartVar})` }}>
+          <Icon className="size-4" strokeWidth={2.25} />
         </span>
-        <span className="text-2xl font-bold leading-none tracking-tight tabular-nums">{value}</span>
-        {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
+        <span className="min-w-0 text-2xl font-bold leading-none tracking-tight tabular-nums">{value}</span>
       </div>
+      {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
     </div>
   );
 }
@@ -497,7 +497,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
         {(["chesscom", "lichess"] as const).map((src) => {
           const p = plat?.find((x) => x.source === src);
           return (
-            <StatTile key={src} label={t(src === "chesscom" ? "rating (chess.com)" : "rating (lichess)")}
+            <StatTile key={src} label={t(src === "chesscom" ? "chess.com rating" : "lichess rating")}
                   value={p ? String(p.rating) : "—"}
                   Icon={src === "chesscom" ? Trophy : Crown}
                   chartVar={src === "chesscom" ? "--chart-2" : "--chart-3"}
@@ -510,7 +510,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
         <StatTile label={t("accuracy (lichess)")} Icon={Gauge} chartVar="--chart-5" value={ov?.lichess_accuracy
               ? (((ov.lichess_accuracy.white ?? 0) + (ov.lichess_accuracy.black ?? 0)) / 2).toFixed(1) : "—"}
               sub={ov?.lichess_accuracy ? t("white {w} · black {b}", { w: ov.lichess_accuracy.white, b: ov.lichess_accuracy.black }) : t("not computed")} />
-        <StatTile label={t("blunders+mistakes / game")} Icon={AlertTriangle} chartVar="--chart-1" value={ov ? String(ov.big_errors_per_game) : "—"} />
+        <StatTile label={t("errors / game")} Icon={AlertTriangle} chartVar="--chart-1" value={ov ? String(ov.big_errors_per_game) : "—"} />
         <StatTile label={t("best move %")} Icon={Sparkles} chartVar="--chart-2" value={ov ? `${(100 * ((ov.label_counts.best ?? 0) + (ov.label_counts.brilliant ?? 0)) / Object.values(ov.label_counts).reduce((a, b) => a + b, 0)).toFixed(1)}%` : "—"} />
       </div>
 
@@ -518,8 +518,8 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
         <Def term={t("the whole page follows these filters")}>{t("speed + window narrow every card below; the window counts your last N months of games, not calendar months.")}</Def>
         <Def term={t("accuracy / accuracy (lichess)")}>{t("your average game — White and Black counted equally — computed locally from the engine pass; open any game and its \"how to read this\" for the exact formula.")}</Def>
         <Def term={t("best move %")}>{t("share of all your moves where you played Stockfish's top choice.")}</Def>
-        <Def term={t("blunders+mistakes / game")}>{t("big errors only (inaccuracies excluded), per game.")}</Def>
-        <Def term={t("rating (chess.com) / rating (lichess)")}>{t("the rating each platform publishes for you today — the time class you play most there, fetched live and cached 6 h.")}</Def>
+        <Def term={t("errors / game")}>{t("big errors only (inaccuracies excluded), per game.")}</Def>
+        <Def term={t("chess.com rating / lichess rating")}>{t("the rating each platform publishes for you today — the time class you play most there, fetched live and cached 6 h.")}</Def>
       </How>
 
       {(tc !== "rapid" || months !== 0 || eloCl !== "rapid"
