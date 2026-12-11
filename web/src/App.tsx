@@ -19,6 +19,7 @@ import {
   Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator,
   SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { registerFr, useLang, useT } from "@/lib/i18n";
 import { Menu, X, Library, LayoutDashboard, Footprints, Microscope, Repeat, Dumbbell, MessageSquareText, Users, Settings, type LucideIcon } from "lucide-react";
 
@@ -353,10 +354,28 @@ export default function App() {
               if (v === "__link__") { setLinkOpen(true); setLinkErr(null); return; }
               if (v !== user) { setUser(v); localStorage.setItem(LS_KEY, v); setGameId(null); }
             }}>
-              <SelectTrigger size="sm" aria-label={t("switch account")} title={t("switch account")}
-                             className="ml-auto h-7 border-transparent bg-transparent hover:bg-muted">
-                <SelectValue />
-              </SelectTrigger>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <SelectTrigger size="sm" aria-label={t("switch account")}
+                                 className="ml-auto h-7 border-transparent bg-transparent hover:bg-muted">
+                    <SelectValue>{user}</SelectValue>
+                  </SelectTrigger>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" align="end"
+                                className="flex flex-col items-start gap-1">
+                  <span className="font-medium">{user}</span>
+                  {me?.chesscom_username && (
+                    <SiteTag source="chesscom" name={me.chesscom_username}
+                             games={me.chesscom_games} />)}
+                  {me?.lichess_username && (
+                    <SiteTag source="lichess" name={me.lichess_username}
+                             games={me.lichess_games} />)}
+                  {noHandles && (
+                    <span className="text-xs text-muted-foreground">
+                      {t("no handle linked yet")}
+                    </span>)}
+                </TooltipContent>
+              </Tooltip>
               <SelectContent align="end">
                 <SelectGroup>
                   <SelectLabel>{t("signed in — data is per account")}</SelectLabel>

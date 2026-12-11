@@ -5,13 +5,18 @@ import { useT } from "@/lib/i18n";
 
 /** Collapsible "how to read this" note under a card or chart.
  * Open/closed is remembered per `storeKey` so an explained card stays
- * explained across reloads. Copy here must state *how the number was
- * produced* (formula, source, window) — never just restate the label. */
+ * explained across reloads. Settings → Explanations hides every block at
+ * once (`chessstats.how.shown`, device-level). Copy here must state *how
+ * the number was produced* (formula, source, window) — never just restate
+ * the label. */
 export function How({ storeKey, title = "how to read this", children }: {
   storeKey: string; title?: string; children: ReactNode;
 }) {
   const t = useT();
+  // Settings → Explanations toggles every block at once; default shown.
+  const [shown] = usePersistentState("chessstats.how.shown", true);
   const [open, setOpen] = usePersistentState(storeKey, false);
+  if (!shown) return null;
   return (
     <details open={open}
              onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}

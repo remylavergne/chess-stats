@@ -13,6 +13,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { registerFr, useLang, useLocale, useT } from "@/lib/i18n";
+import { usePersistentState } from "@/lib/store";
 
 registerFr({
   "Settings — LLM": "Réglages — LLM",
@@ -200,6 +201,10 @@ registerFr({
   rename: "renommer",
   "{user} — your profile. Linked handles below open the same library.":
     "{user} — votre profil. Les identifiants liés ci-dessous ouvrent la même bibliothèque.",
+  "Explanations": "Explications",
+  "Show \"how to read this\" panels": "Afficher les panneaux « comment lire ceci »",
+  "The collapsible notes under cards and charts — how each number is produced. Uncheck to hide them everywhere.":
+    "Les notes repliables sous les cartes et les graphiques — comment chaque nombre est produit. Décochez pour les masquer partout.",
 });
 
 /** one text field + helper line; placeholder shows where the current value
@@ -901,6 +906,7 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
     onRenamed?: (name: string) => void; profileName?: string | null }) {
   const t = useT();
   const { lang, setLang } = useLang();
+  const [howShown, setHowShown] = usePersistentState("chessstats.how.shown", true);
   const [s, setS] = useState<LlmSettings | null>(null);
   const [env, setEnv] = useState<Partial<LlmSettings>>({});
   const [defaults, setDefaults] = useState<LlmSettings | null>(null);
@@ -1007,6 +1013,22 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
                      ]} />
           <p className="text-xs text-muted-foreground">
             {t("One switch for both: menus, buttons and explainer panels, and the language the coach writes in (debriefs, moment explanations, reports, chat). Text generated earlier stays in the language it was written in — switching regenerates it on the next visit to a game. Chat replies follow the language you write in first. This choice belongs to the signed-in account; each other session keeps its own.")}
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">{t("Explanations")}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={howShown}
+                   onChange={(e) => setHowShown(e.target.checked)} />
+            {t("Show \"how to read this\" panels")}
+          </label>
+          <p className="text-xs text-muted-foreground">
+            {t("The collapsible notes under cards and charts — how each number is produced. Uncheck to hide them everywhere.")}
           </p>
         </CardContent>
       </Card>
