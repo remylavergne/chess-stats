@@ -113,10 +113,12 @@
   target `https://remylavergne.github.io/chess-stats/` — live since
   2026-12-11; configure-pages `enablement: true` creates the Pages site
   on the first run, no manual toggle). Exact clay theme, bundled fonts,
-  auto-dark, zero JS. v2 (2026-12-11): hero = scattered
+  auto-dark. v2 (2026-12-11): hero = scattered
   postcard collage of live app crops (`landing/assets/frag-*.png`)
   replacing the browser-window mockups; the frame border lives on the
   img, not the overflow-hidden clipper (some rasterizers blank
   clipper-decorated img children — headless WebKit; real Chrome renders
   both). `portfolio/index.html` is a separate pre-clay dev showcase —
-  untouched.
+  untouched. v2 carries ~30 lines of progressive-enhancement JS (gate
+  + IO reveal + parallax): content visible without JS, all motion
+  reduced-motion-guarded.
