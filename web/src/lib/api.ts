@@ -43,12 +43,14 @@ export interface Analysis {
   moment_coach: Record<number, MomentEntry>;
   moment_status: "queued" | "running" | "done" | "failed" | null;
   fair_play: FairPlay | null;
+  fair_play_loose?: FairPlay | null;
 }
 
 export type FairPlayLevel = "clear" | "watch" | "suspicious" | "highly_suspicious" | "unknown";
 export interface FairPlaySignal {
   key: string; verdict: "normal" | "mild" | "strong";
   value?: number; percentile?: number; gate?: number;
+  ceiling_acc?: number; ceiling_perfect?: number;
 }
 export interface FairPlay {
   side: "white" | "black" | null;
@@ -97,6 +99,7 @@ export interface GameRow {
   last_opened_utc?: number | null;
   favorited?: number;
   fair_play_level: FairPlayLevel | null;
+  fair_play_level_loose?: FairPlayLevel | null;
   opponent_watch_status?: string | null;
 }
 

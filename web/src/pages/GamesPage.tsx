@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
-import { api, type GameRow, type GamesStats, type RepeatOffender, type SyncStatus } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, type GameRow, type GamesStats, type RepeatOffender } from "@/lib/api";
 import { Close, Search } from "@icon-park/react";
 import { Segmented, type SegOpt } from "@/components/Segmented";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
+import { useSync } from "@/components/SyncIndicator";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
 import { TimeClassBadge, TimeClassIcon } from "@/components/TimeClassBadge";
 import { SiteIcon } from "@/components/SiteIcon";
@@ -227,7 +228,7 @@ function GameCard({ g, onOpen, onFav }: {
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{oppRating}</span>
             )}
             <OpponentWatchBadge status={g.opponent_watch_status} site={g.source} />
-            {g.fair_play_level && <FairPlayDot level={g.fair_play_level} />}
+            {g.fair_play_level && <FairPlayDot level={g.fair_play_level} levelLoose={g.fair_play_level_loose} />}
           </span>
           <span className="ml-auto shrink-0 text-right leading-none">
             {analyzed ? (
@@ -380,12 +381,10 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   const [fav, setFav] = usePersistentState("chessstats.games.fav", "all");
   const [site, setSite] = usePersistentState("chessstats.games.site", "all");
   const [q, setQ] = usePersistentState("chessstats.games.q", "");
-  const [busy, setBusy] = useState(false);
   const [marking, setMarking] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
-  const [sync, setSync] = useState<SyncStatus | null>(null);
   const [offenders, setOffenders] = useState<RepeatOffender[]>([]);
+  const { active, lastCompleted, doneJobId, notifyStarted, reportError } = useSync();
 
   const load = useCallback(() => {
     const p: Record<string, string | number> = { limit: 2000, offset: 0, account: user };
@@ -396,10 +395,15 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setOffset(0); }, [result, flag, analysis, debrief, seen, fav, site, q]);
-  useEffect(() => { api.syncStatus().then(setSync).catch(() => {}); }, [busy]);
   useEffect(() => {
     api.repeatOffenders(user).then((r) => setOffenders(r.offenders)).catch(() => {});
   }, [user]);
+  // a global sync finished (manual or auto) -> reload so the new games show
+  const prevDone = useRef<number | null>(null);
+  useEffect(() => {
+    if (doneJobId != null && doneJobId !== prevDone.current) load();
+    prevDone.current = doneJobId;
+  }, [doneJobId, load]);
 
   async function markAllSeen() {
     setMarking(true);
@@ -439,45 +443,12 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   const unseen = rows.filter((g) => g.last_opened_utc == null).length;
   const faved = rows.filter((g) => g.favorited).length;
 
-  function doneNote(j: { cursor?: string | null }) {
-    try {
-      const c = j.cursor ? JSON.parse(j.cursor) : null;
-      const k = c?.coach;
-      if (k?.state === "queued") {
-        return t("done — auto-coach queued for the {scoped} most recent new game(s) of {new}",
-                 { scoped: k.scoped, new: k.new });
-      }
-      if (k?.state === "skipped") {
-        return t("done — AI endpoint unreachable, auto-coach skipped (games are analyzed and stored; retry a refresh or the per-game Debrief)");
-      }
-      if (k?.state === "disabled") {
-        return t("done — auto-coach off (scope = 0)");
-      }
-    } catch { /* unparsable cursor: plain done */ }
-    return t("done");
-  }
-
   async function refresh() {
-    setBusy(true);
-    setNote(t("fetching new games + analyzing… this can take minutes"));
     try {
       const { job_id } = await api.refresh(user);
-      const timer = setInterval(async () => {
-        const j = await api.job(job_id);
-        if (j.status === "complete") {
-          clearInterval(timer);
-          setBusy(false);
-          setNote(doneNote(j));
-          load();
-        } else if (j.status === "failed") {
-          clearInterval(timer);
-          setBusy(false);
-          setNote(t("refresh failed: {error}", { error: j.error ?? "unknown error" }));
-        }
-      }, 2000);
+      notifyStarted(job_id);
     } catch (e) {
-      setBusy(false);
-      setNote(String(e));
+      reportError(t("refresh failed: {error}", { error: String(e) }));
     }
   }
 
@@ -528,8 +499,8 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
               {anyFilter || tc !== "all" ? t("{a} of {b} games", { a: filtered.length, b: rows.length }) : ""}
             </span>
             <Button size="sm" variant="outline" className="h-7 text-xs px-2.5" title={t("fetch new games from chess.com and lichess")}
-                    onClick={refresh} disabled={busy}>
-              {busy ? t("↻ fetching…") : t("↻ refresh")}
+                    onClick={refresh} disabled={active}>
+              {t("↻ refresh")}
             </Button>
           </div>
           <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
@@ -634,28 +605,25 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
           </CardContent>
         </Card>
       )}
-      {sync && (
+      {lastCompleted && (
         <p className="text-xs text-muted-foreground -mt-2">
-          {sync.status === "queued" || sync.status === "running" ? (
-            <>{sync.auto ? t("auto-sync running…") : t("sync running…")}</>
-          ) : sync.status === "failed" ? (
-            <span style={{ color: "var(--error)" }} title={sync.error ?? undefined}>
-              {sync.auto ? t("auto-sync failed — hover for the error") : t("sync failed — hover for the error")}
+          {lastCompleted.status === "failed" ? (
+            <span style={{ color: "var(--error)" }} title={lastCompleted.error ?? undefined}>
+              {lastCompleted.auto ? t("auto-sync failed — hover for the error") : t("sync failed — hover for the error")}
             </span>
           ) : (
-            <>{t("last sync")} {sync.synced_utc &&
-              new Date(sync.synced_utc).toLocaleString(locale,
+            <>{t("last sync")} {lastCompleted.synced_utc &&
+              new Date(lastCompleted.synced_utc).toLocaleString(locale,
                 { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
               {/* pre-existing jobs have no count in their cursor — omit, don't claim 0 */}
-              {sync.new_games != null
-                ? <>{sync.new_games === 1
-                    ? t(" · {n} new game", { n: sync.new_games })
-                    : t(" · {n} new games", { n: sync.new_games })}</> : ""}
-              {sync.auto ? t(" · automatic") : ""}</>
+              {lastCompleted.new_games != null
+                ? <>{lastCompleted.new_games === 1
+                    ? t(" · {n} new game", { n: lastCompleted.new_games })
+                    : t(" · {n} new games", { n: lastCompleted.new_games })}</> : ""}
+              {lastCompleted.auto ? t(" · automatic") : ""}</>
           )}
         </p>
       )}
-      {note && <p className="text-sm text-muted-foreground">{note}</p>}
 
       {shown.length === 0 ? (
         <Card><CardContent className="p-6 text-center text-sm text-muted-foreground">

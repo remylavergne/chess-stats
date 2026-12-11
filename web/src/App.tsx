@@ -11,6 +11,7 @@ import { SettingsPage } from "@/pages/SettingsPage";
 import { DeepAnalysisPage } from "@/pages/DeepAnalysisPage";
 import { JourneyPage } from "@/pages/JourneyPage";
 import { Segmented } from "@/components/Segmented";
+import { SyncProvider } from "@/components/SyncIndicator";
 import { SiteIcon, SITE_LABEL } from "@/components/SiteIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -331,6 +332,7 @@ export default function App() {
   const noHandles = me != null && !me.chesscom_username && !me.lichess_username;
 
   return (
+    <SyncProvider onDoneClick={() => { setGameId(null); setTab("games"); }}>
     <div className="min-h-screen">
       {gameId == null ? (
         <>
@@ -502,5 +504,6 @@ export default function App() {
         <GamePage gameId={gameId} user={user} onBack={() => setGameId(null)} />
       )}
     </div>
+    </SyncProvider>
   );
 }

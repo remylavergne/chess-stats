@@ -53,10 +53,32 @@ import statistics
 MIN_MOVES = 16           # qualifying midgame moves needed for a verdict
 MIN_PERFECT_MOVES = 24   # perfect-rate needs a bigger sample to mean anything
 MIN_DEVIATIONS = 8      # non-perfect moves needed for the deviation-shape signal
-QUALITY_GATE_P = 95     # engine-level quality tail that unlocks bot-shape signals
+QUALITY_GATE_P = 95     # strict engine-level quality tail that unlocks bot-shape
 DECISIVE_DIFF = 0.10     # contested window: 0.1 <= wc_before <= 0.9
 BAND_ELO = 300            # +/- Elo window for the rating-banded reference
-MIN_BAND_SLOTS = 40       # a thinner band falls back to the global pool
+MIN_BAND_SLOTS = 40       # a thinner band => no band-quality signal (guard)
+
+# scoring profiles: (mild_pct, strong_pct) per signal, the quality gate that
+# unlocks the bot-shape pair, and the level point thresholds (high,
+# suspicious, watch). "strict" is the verdict the dot shows; "loose" is the
+# discreet secondary pass — lower percentiles, lower gate, lower thresholds,
+# so it flags more (at lower certainty). Both share the same signals + pool.
+_PROFILES = {
+    "strict": {"midgame_accuracy": (95, 99), "perfect_rate": (95, 99),
+               "flat_clock": (95, 98), "fast_perfect_burst": (95, 99),
+               "timing_vs_difficulty": (95, 98), "engine_line_deviation": (95, 99),
+               "gate": QUALITY_GATE_P, "levels": (5, 3, 1)},
+    "loose": {"midgame_accuracy": (90, 95), "perfect_rate": (90, 95),
+              "flat_clock": (90, 95), "fast_perfect_burst": (90, 95),
+              "timing_vs_difficulty": (90, 95), "engine_line_deviation": (90, 95),
+              "gate": 80, "levels": (4, 2, 1)},
+}
+# rating plausibility: an opponent below PLAUS_RATING_MAX whose quality tops
+# the PLAUS_CEILING_P-th percentile of the thick sub-PLAUS_POOL_MAX pool plays
+# beyond what that rating produces — an absolute, band-independent anchor.
+PLAUS_RATING_MAX = 600
+PLAUS_POOL_MAX = 500
+PLAUS_CEILING_P = 99
 
 LEVELS = ("clear", "watch", "suspicious", "highly_suspicious")
 CAVEATS = [
@@ -68,6 +90,12 @@ CAVEATS = [
     "bot-shape signals (timing_vs_difficulty, engine_line_deviation) only "
     "score on engine-level quality; a tuned low-depth bot with strong "
     "humanization can still blend in",
+    "quality signals need a reliable rating reference: an opponent whose "
+    "rating is unknown or whose peer band is thinner than MIN_BAND_SLOTS is "
+    "scored on clock/burst only (the low-Elo-dominated global pool would "
+    "inflate their percentiles into false positives)",
+    "rating plausibility is an absolute low-Elo anchor, reliable only below "
+    "~600 Elo; above that the library holds no peer data to judge plausibility",
 ]
 
 
@@ -233,9 +261,12 @@ def _is_bot(name: str | None) -> bool:
 
 def _band_ref(stats: dict, rating: int | None, global_ref: dict) -> tuple[dict, dict | None]:
     """acc/perfect percentiles restricted to slots within +/-BAND_ELO of
-    `rating`; falls back to the global reference when the rating is unknown
-    or the band is too thin to be honest. cv/burst stay global (they are not
-    rating-sensitive). Returns (reference, band descriptor | None)."""
+    `rating`; returns (global reference, None) when the rating is unknown or
+    the band is too thin to be honest — the caller then scores NO band-quality
+    signal for that slot (the global pool is low-Elo-dominated, so comparing
+    a mid/high-rated opponent against it would inflate their percentiles into
+    false positives). cv/burst stay global (not rating-sensitive). The low-Elo
+    plausibility ceiling travels along. Returns (reference, band descriptor)."""
     if rating is None:
         return global_ref, None
     band = [s for s in stats.values()
@@ -251,58 +282,96 @@ def _band_ref(stats: dict, rating: int | None, global_ref: dict) -> tuple[dict, 
              "cv": global_ref["cv"], "burst": global_ref["burst"],
              "rho": global_ref["rho"], "top3": global_ref["top3"],
              "perfect_share": global_ref["perfect_share"],
-             "n_slots": len(band)},
+             "n_slots": len(band),
+             "low_ceiling_acc": global_ref.get("low_ceiling_acc"),
+             "low_ceiling_perfect": global_ref.get("low_ceiling_perfect"),
+             "low_pool_n": global_ref.get("low_pool_n")},
             {"center": rating, "width": BAND_ELO, "slots": len(band)})
 
 
-def _score(st: dict, ref: dict) -> tuple[int, list[dict]]:
-    """points + per-signal detail; gates are the reference class's own tail."""
+def _p_of(pct: float, mild: int, strong: int) -> int:
+    return 2 if pct >= strong else 1 if pct >= mild else 0
+
+
+def _score(st: dict, ref: dict, profile: dict | None = None,
+           band_ok: bool = True) -> tuple[int, list[dict]]:
+    """points + per-signal detail; gates are the reference class's own tail.
+
+    `profile` selects the threshold set (default strict). `band_ok=False`
+    (rating unknown or peer band too thin) skips the band-relative quality
+    signals and the bot-shape gate entirely — clock/burst (global reference)
+    and the absolute low-Elo plausibility ceiling still apply."""
+    prof = profile or _PROFILES["strict"]
     signals, pts = [], 0
     def add(key, verdict, detail, points):
         nonlocal pts
         pts += points
         signals.append({"key": key, "verdict": verdict, **detail})
-    pa = (_pct_rank(st["midgame_acc"], ref["acc"])
-          if st["midgame_acc"] is not None else None)
-    if pa is not None:
-        p = 2 if pa >= 99 else 1 if pa >= 95 else 0
-        add("midgame_accuracy", "mild" if p == 1 else "strong" if p else "normal",
-            {"value": round(st["midgame_acc"], 1), "percentile": round(pa)}, p)
-    pp = (_pct_rank(st["perfect_rate"], ref["perfect"])
-          if st["perfect_rate"] is not None else None)
-    if pp is not None:
-        p = 2 if pp >= 99 else 1 if pp >= 95 else 0
-        add("perfect_rate", "mild" if p == 1 else "strong" if p else "normal",
-            {"value": round(st["perfect_rate"], 3), "percentile": round(pp),
-             "pool_perfect_share": ref["perfect_share"]}, p)
+    pa = pp = None
+    if band_ok:
+        if st["midgame_acc"] is not None:
+            pa = _pct_rank(st["midgame_acc"], ref["acc"])
+            mild, strong = prof["midgame_accuracy"]
+            p = _p_of(pa, mild, strong)
+            add("midgame_accuracy", "mild" if p == 1 else "strong" if p else "normal",
+                {"value": round(st["midgame_acc"], 1), "percentile": round(pa)}, p)
+        if st["perfect_rate"] is not None:
+            pp = _pct_rank(st["perfect_rate"], ref["perfect"])
+            mild, strong = prof["perfect_rate"]
+            p = _p_of(pp, mild, strong)
+            add("perfect_rate", "mild" if p == 1 else "strong" if p else "normal",
+                {"value": round(st["perfect_rate"], 3), "percentile": round(pp),
+                 "pool_perfect_share": ref["perfect_share"]}, p)
     if st["clock_cv"] is not None and not st.get("is_bot"):
         pc = 100.0 - _pct_rank(st["clock_cv"], ref["cv"])  # low cv = flat = up
-        p = 2 if pc >= 98 else 1 if pc >= 95 else 0
+        mild, strong = prof["flat_clock"]
+        p = _p_of(pc, mild, strong)
         add("flat_clock", "mild" if p == 1 else "strong" if p else "normal",
             {"value": round(st["clock_cv"], 2), "percentile": round(pc)}, p)
     pb = _pct_rank(st["burst"], ref["burst"])
-    add("fast_perfect_burst", "strong" if pb >= 99 else "mild" if pb >= 95 else "normal",
-        {"value": st["burst"], "percentile": round(pb)},
-        2 if pb >= 99 else 1 if pb >= 95 else 0)
+    mild, strong = prof["fast_perfect_burst"]
+    p = _p_of(pb, mild, strong)
+    add("fast_perfect_burst", "strong" if p == 2 else "mild" if p == 1 else "normal",
+        {"value": st["burst"], "percentile": round(pb)}, p)
     # bot-shape signals: only on top of engine-level quality (either quality
-    # signal at p95+) — a timing oddity or off-line deviation on its own is
-    # not an assistance fingerprint
-    if ((pa is not None and pa >= QUALITY_GATE_P)
-            or (pp is not None and pp >= QUALITY_GATE_P)):
+    # signal at the profile gate) — a timing oddity or off-line deviation on
+    # its own is not an assistance fingerprint
+    if band_ok and ((pa is not None and pa >= prof["gate"])
+                    or (pp is not None and pp >= prof["gate"])):
         if st.get("timing_rho") is not None and ref["rho"]:
             # timing outlier: flags the low-rho tail — time spent strongly
             # anti-correlates with the best-move gap (margin)
             pr = 100.0 - _pct_rank(st["timing_rho"], ref["rho"])
-            p = 2 if pr >= 98 else 1 if pr >= 95 else 0
+            mild, strong = prof["timing_vs_difficulty"]
+            p = _p_of(pr, mild, strong)
             add("timing_vs_difficulty",
                 "mild" if p == 1 else "strong" if p else "normal",
                 {"value": round(st["timing_rho"], 2), "percentile": round(pr)}, p)
         if st.get("top3_share") is not None and ref["top3"]:
             p3 = _pct_rank(st["top3_share"], ref["top3"])
-            p = 2 if p3 >= 99 else 1 if p3 >= 95 else 0
+            mild, strong = prof["engine_line_deviation"]
+            p = _p_of(p3, mild, strong)
             add("engine_line_deviation",
                 "strong" if p == 2 else "mild" if p == 1 else "normal",
                 {"value": round(st["top3_share"], 2), "percentile": round(p3)}, p)
+    # rating plausibility (absolute, band-independent): a sub-PLAUS_RATING_MAX
+    # opponent playing above the low-Elo ceiling is beyond what that rating
+    # produces. Applies even when the peer band is too thin to judge.
+    rating = st.get("rating")
+    if rating is not None and rating < PLAUS_RATING_MAX:
+        ceil_acc = ref.get("low_ceiling_acc")
+        ceil_perf = ref.get("low_ceiling_perfect")
+        over_acc = (ceil_acc is not None and st["midgame_acc"] is not None
+                    and st["midgame_acc"] > ceil_acc)
+        over_perf = (ceil_perf is not None and st["perfect_rate"] is not None
+                     and st["perfect_rate"] > ceil_perf)
+        if over_acc or over_perf:
+            p = 2 if (over_acc and over_perf) else 1
+            add("rating_plausibility", "strong" if p == 2 else "mild",
+                {"value": (round(st["midgame_acc"], 1)
+                           if st["midgame_acc"] is not None
+                           else round(st["perfect_rate"], 3)),
+                 "ceiling_acc": ceil_acc, "ceiling_perfect": ceil_perf}, p)
     return pts, signals
 
 
@@ -328,16 +397,19 @@ def _ref(ref_stats: list[dict]) -> dict:
     }
 
 
-def _level(pts: int) -> str:
-    return ("highly_suspicious" if pts >= 5 else
-            "suspicious" if pts >= 3 else
-            "watch" if pts >= 1 else "clear")
+def _level(pts: int, profile: dict | None = None) -> str:
+    high, susp, watch = (profile or _PROFILES["strict"])["levels"]
+    return ("highly_suspicious" if pts >= high else
+            "suspicious" if pts >= susp else
+            "watch" if pts >= watch else "clear")
 
 
 def _ref_stats(conn: sqlite3.Connection, policy: str):
     """All per-slot stats + the reference class, one DB pass. Each slot stat
     also carries the player's rating and a known-bot flag (for rating banding
-    and for skipping platform bots' robotic clock)."""
+    and for skipping platform bots' robotic clock). The reference also carries
+    the low-Elo plausibility ceiling (p-th percentile of the thick sub-500
+    pool) used by the absolute rating-plausibility signal."""
     slots = _slots(conn, policy)
     stats = {k: _slot_stats(ms) for k, ms in slots.items()}
     meta = {(r["gid"], r["color"]): (r["rating"], _is_bot(r["name"]))
@@ -347,13 +419,28 @@ def _ref_stats(conn: sqlite3.Connection, policy: str):
     for k, s in stats.items():
         if s is not None:
             s["rating"], s["is_bot"] = meta.get(k, (None, False))
-    return stats, _ref([s for s in stats.values() if s])
+    ref = _ref([s for s in stats.values() if s])
+    low = [s for s in stats.values()
+           if s and s.get("rating") is not None and s["rating"] < PLAUS_POOL_MAX]
+    low_acc = sorted(s["midgame_acc"] for s in low
+                     if s["midgame_acc"] is not None)
+    low_perf = sorted(s["perfect_rate"] for s in low
+                      if s["perfect_rate"] is not None)
+    ref["low_ceiling_acc"] = (
+        round(low_acc[int(PLAUS_CEILING_P / 100 * len(low_acc))], 1)
+        if low_acc else None)
+    ref["low_ceiling_perfect"] = (
+        round(low_perf[int(PLAUS_CEILING_P / 100 * len(low_perf))], 3)
+        if low_perf else None)
+    ref["low_pool_n"] = len(low)
+    return stats, ref
 
 
-def _worst(stats: dict, game_id: int, self_color: str | None,
-           ref: dict) -> tuple[str | None, str | None, int | None]:
+def _worst(stats: dict, game_id: int, self_color: str | None, ref: dict,
+           profile: dict | None = None) -> tuple[str | None, str | None, int | None]:
     """(level, side, points) for the scariest non-self color of one game,
-    each scored against its own rating band (global pool as fallback)."""
+    each scored against its own rating band; a thin/unknown band skips the
+    band-quality signals (see _band_ref)."""
     colors = (["white", "black"] if self_color is None
               else [c for c in ("white", "black") if c != self_color])
     best_lvl, best_side, best_pts = None, None, None
@@ -363,39 +450,47 @@ def _worst(stats: dict, game_id: int, self_color: str | None,
             if best_lvl is None or best_lvl == "unknown":
                 best_lvl, best_side, best_pts = "unknown", color, None
             continue
-        band, _ = _band_ref(stats, st.get("rating"), ref)
-        pts, _ = _score(st, band)
+        band, bdesc = _band_ref(stats, st.get("rating"), ref)
+        pts, _ = _score(st, band, profile, band_ok=bdesc is not None)
         if best_pts is None or pts > best_pts:
-            best_lvl, best_side, best_pts = _level(pts), color, pts
+            best_lvl, best_side, best_pts = _level(pts, profile), color, pts
     return best_lvl, best_side, best_pts
 
 
 def levels(conn: sqlite3.Connection, game_ids: list[int],
            self_colors: dict[int, str | None] | None = None,
-           policy: str = "chesscom_like_v2") -> dict[int, str]:
+           policy: str = "chesscom_like_v2",
+           profile: str = "strict") -> dict[int, str]:
     """Opponent suspicion level for many games in ONE reference pass (list view)."""
     stats, ref = _ref_stats(conn, policy)
+    prof = _PROFILES[profile]
     out = {}
     for gid in game_ids:
-        lvl, _, _ = _worst(stats, gid, (self_colors or {}).get(gid), ref)
+        lvl, _, _ = _worst(stats, gid, (self_colors or {}).get(gid), ref, prof)
         out[gid] = lvl or "unknown"
     return out
 
 
-def suspicion(conn: sqlite3.Connection, game_id: int,
-              self_color: str | None = None,
-              policy: str = "chesscom_like_v2") -> dict:
-    """Score the opponent's slot for one game against its rating band (the
-    global pool when the band is thin or the rating is unknown). account picks
-    which side is "self" (skipped); without it the worst side is reported.
-    side=None + reason="insufficient data" when the slot is too short to
-    judge honestly."""
-    game = conn.execute("SELECT id FROM game WHERE id=?", (game_id,)).fetchone()
-    if not game:
-        raise LookupError(f"game {game_id} not found")
+def levels_dual(conn: sqlite3.Connection, game_ids: list[int],
+                self_colors: dict[int, str | None] | None = None,
+                policy: str = "chesscom_like_v2") -> dict[int, dict]:
+    """{gid: {"strict": level, "loose": level}} in ONE reference pass — the
+    list view ships both verdicts (the loose pass is the discreet secondary
+    indicator)."""
     stats, ref = _ref_stats(conn, policy)
-    colors = (["white", "black"] if self_color is None
-              else [c for c in ("white", "black") if c != self_color])
+    out = {}
+    for gid in game_ids:
+        sc = (self_colors or {}).get(gid)
+        s_lvl, _, _ = _worst(stats, gid, sc, ref, _PROFILES["strict"])
+        l_lvl, _, _ = _worst(stats, gid, sc, ref, _PROFILES["loose"])
+        out[gid] = {"strict": s_lvl or "unknown", "loose": l_lvl or "unknown"}
+    return out
+
+
+def _suspicion_side(stats: dict, ref: dict, game_id: int, colors: list,
+                    profile: dict) -> dict:
+    """Best (highest-scoring) non-self side for one profile; internal keys
+    _ref/_band ride along for the caller to decorate."""
     best = None
     for color in colors:
         st = stats.get((game_id, color))
@@ -409,12 +504,17 @@ def suspicion(conn: sqlite3.Connection, game_id: int,
                     "_ref": ref, "_band": None}
         else:
             band, bdesc = _band_ref(stats, st.get("rating"), ref)
-            pts, signals = _score(st, band)
-            cand = {"side": color, "level": _level(pts), "score": pts,
+            pts, signals = _score(st, band, profile, band_ok=bdesc is not None)
+            cand = {"side": color, "level": _level(pts, profile), "score": pts,
                     "signals": signals, "reason": None,
                     "_ref": band, "_band": bdesc}
         if best is None or (cand["score"] or 0) > (best["score"] or 0):
             best = cand
+    return best
+
+
+def _decorate(best: dict | None, ref: dict, game_id: int,
+              policy: str) -> dict:
     if best is None:
         best = {"side": None, "level": "unknown", "score": None,
                 "signals": [], "reason": "no players recorded for this game",
@@ -432,6 +532,44 @@ def suspicion(conn: sqlite3.Connection, game_id: int,
     best["game_id"] = game_id
     best["policy"] = policy
     return best
+
+
+def suspicion(conn: sqlite3.Connection, game_id: int,
+              self_color: str | None = None,
+              policy: str = "chesscom_like_v2",
+              profile: str = "strict") -> dict:
+    """Score the opponent's slot for one game against its rating band. account
+    picks which side is "self" (skipped); without it the worst side is
+    reported. side=None + reason="insufficient data" when the slot is too
+    short to judge honestly. `profile` selects the threshold set."""
+    game = conn.execute("SELECT id FROM game WHERE id=?", (game_id,)).fetchone()
+    if not game:
+        raise LookupError(f"game {game_id} not found")
+    stats, ref = _ref_stats(conn, policy)
+    colors = (["white", "black"] if self_color is None
+              else [c for c in ("white", "black") if c != self_color])
+    return _decorate(_suspicion_side(stats, ref, game_id, colors,
+                                     _PROFILES[profile]), ref, game_id, policy)
+
+
+def suspicion_dual(conn: sqlite3.Connection, game_id: int,
+                   self_color: str | None = None,
+                   policy: str = "chesscom_like_v2") -> dict:
+    """{"strict": payload, "loose": payload} for one game — ONE reference pass,
+    both threshold sets. The game page shows the strict verdict as the dot and
+    the loose pass as the discreet secondary indicator."""
+    game = conn.execute("SELECT id FROM game WHERE id=?", (game_id,)).fetchone()
+    if not game:
+        raise LookupError(f"game {game_id} not found")
+    stats, ref = _ref_stats(conn, policy)
+    colors = (["white", "black"] if self_color is None
+              else [c for c in ("white", "black") if c != self_color])
+    return {"strict": _decorate(_suspicion_side(stats, ref, game_id, colors,
+                                                _PROFILES["strict"]),
+                                ref, game_id, policy),
+            "loose": _decorate(_suspicion_side(stats, ref, game_id, colors,
+                                               _PROFILES["loose"]),
+                               ref, game_id, policy)}
 
 
 # suspicion severity for the cross-game aggregation; "clear"/"unknown" are

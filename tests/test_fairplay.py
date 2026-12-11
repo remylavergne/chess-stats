@@ -1,8 +1,8 @@
 """Unit tests for the fair-play scoring internals: rating-band reference,
 platform-bot clock suppression, and the score gates. Pure functions, no DB."""
 from chessstats.fairplay import (BAND_ELO, MIN_BAND_SLOTS, _band_ref, _is_bot,
-                                 _offender_groups, _score, _slot_stats,
-                                 _spearman)
+                                 _level, _offender_groups, _PROFILES, _score,
+                                 _slot_stats, _spearman)
 
 
 def _global_ref(cv, burst, share=0.0, rho=None, top3=None):
@@ -335,3 +335,101 @@ def test_slot_stats_rapid_countdown_formula_unchanged():
     assert moves[0].get("spent_ms") is None
     assert all(moves[i]["spent_ms"] == 10000 for i in range(1, 17))
     assert moves[1]["spent_ms"] != moves[1]["clock_ms"]   # derived, not raw
+
+
+def _plaus_ref():
+    """A reference carrying a low-Elo plausibility ceiling (acc 50, perf 0.5)."""
+    return {"acc": [], "perfect": [], "cv": [0.5], "burst": [0, 1],
+            "rho": [], "top3": [], "perfect_share": 0.0, "n_slots": 0,
+            "low_ceiling_acc": 50.0, "low_ceiling_perfect": 0.5}
+
+
+def _plaus_slot(rating, acc, perf):
+    return {"midgame_acc": acc, "perfect_rate": perf, "clock_cv": None,
+            "burst": 0, "is_bot": False, "timing_rho": None,
+            "top3_share": None, "rating": rating}
+
+
+def test_rating_plausibility_strong_when_both_over_ceiling():
+    # rating 400 (< PLAUS_RATING_MAX), acc 70 > 50 AND perfect 0.9 > 0.5
+    _, signals = _score(_plaus_slot(400, 70.0, 0.9), _plaus_ref(), band_ok=False)
+    k = {s["key"]: s for s in signals}
+    assert "rating_plausibility" in k
+    assert k["rating_plausibility"]["verdict"] == "strong"
+    assert k["rating_plausibility"]["ceiling_acc"] == 50.0
+    assert k["rating_plausibility"]["ceiling_perfect"] == 0.5
+
+
+def test_rating_plausibility_mild_when_only_acc_over():
+    _, signals = _score(_plaus_slot(400, 70.0, 0.3), _plaus_ref(), band_ok=False)
+    k = {s["key"]: s for s in signals}
+    assert k["rating_plausibility"]["verdict"] == "mild"
+
+
+def test_rating_plausibility_absent_when_under_ceiling():
+    _, signals = _score(_plaus_slot(400, 40.0, 0.3), _plaus_ref(), band_ok=False)
+    assert "rating_plausibility" not in {s["key"] for s in signals}
+
+
+def test_rating_plausibility_absent_for_high_rating():
+    # rating >= PLAUS_RATING_MAX (600): the absolute anchor never applies
+    _, signals = _score(_plaus_slot(800, 95.0, 0.99), _plaus_ref(), band_ok=False)
+    assert "rating_plausibility" not in {s["key"] for s in signals}
+
+
+def test_rating_plausibility_uses_whichever_ceiling_exists():
+    # acc ceiling missing, perfect ceiling present -> perfect-driven still fires
+    ref = _plaus_ref()
+    ref["low_ceiling_acc"] = None
+    _, signals = _score(_plaus_slot(400, None, 0.9), ref, band_ok=False)
+    k = {s["key"]: s for s in signals}
+    assert k["rating_plausibility"]["verdict"] == "mild"
+    assert k["rating_plausibility"]["ceiling_acc"] is None
+
+
+def test_thin_band_skips_band_quality_and_bot_shape():
+    # band_ok=False (thin peer band / unknown rating): no band-relative quality
+    # signals and no bot-shape gate — clock/burst/plausibility still apply.
+    ref = {"acc": [40.0, 45.0, 50.0], "perfect": [0.1, 0.2, 0.3],
+           "cv": [0.5], "burst": [1, 2, 3], "rho": [], "top3": [],
+           "perfect_share": 0.0, "n_slots": 3}
+    st = {"midgame_acc": 95.0, "perfect_rate": 0.99, "clock_cv": None,
+          "burst": 0, "is_bot": False, "timing_rho": 0.02, "top3_share": 0.9,
+          "rating": 1200}
+    _, signals = _score(st, ref, band_ok=False)
+    keys = {s["key"] for s in signals}
+    assert "midgame_accuracy" not in keys
+    assert "perfect_rate" not in keys
+    assert "timing_vs_difficulty" not in keys
+    assert "engine_line_deviation" not in keys
+    # sanity: with band_ok=True the same data does fire the quality signals
+    _, signals2 = _score(st, ref, band_ok=True)
+    keys2 = {s["key"] for s in signals2}
+    assert "midgame_accuracy" in keys2 and "perfect_rate" in keys2
+
+
+def test_loose_profile_flags_what_strict_calls_normal():
+    # acc 50 sits at p92 of the pool: strict midgame_accuracy (95,99) -> normal;
+    # loose (90,95) -> mild. Same data, different verdict.
+    ref = {"acc": [10.0] * 23 + [90.0, 95.0], "perfect": [], "cv": [0.5],
+           "burst": [0, 1], "rho": [], "top3": [], "perfect_share": 0.0,
+           "n_slots": 25}
+    st = {"midgame_acc": 50.0, "perfect_rate": None, "clock_cv": None,
+          "burst": 0, "is_bot": False, "timing_rho": None,
+          "top3_share": None, "rating": None}
+    pts_s, sig_s = _score(st, ref, profile=_PROFILES["strict"])
+    pts_l, sig_l = _score(st, ref, profile=_PROFILES["loose"])
+    ks = {s["key"]: s for s in sig_s}
+    kl = {s["key"]: s for s in sig_l}
+    assert ks["midgame_accuracy"]["verdict"] == "normal"
+    assert kl["midgame_accuracy"]["verdict"] == "mild"
+    assert pts_s == 0 and pts_l == 1
+
+
+def test_level_uses_profile_thresholds():
+    # strict levels (5,3,1) vs loose (4,2,1); default is strict
+    assert _level(2, _PROFILES["strict"]) == "watch"              # 2 < 3
+    assert _level(2, _PROFILES["loose"]) == "suspicious"          # 2 >= 2
+    assert _level(4, _PROFILES["strict"]) == "suspicious"         # >=3, <5
+    assert _level(4, _PROFILES["loose"]) == "highly_suspicious"   # 4 >= 4
+    assert _level(3) == "suspicious"
