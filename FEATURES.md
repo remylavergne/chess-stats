@@ -3,6 +3,17 @@
 Catalog of everything the app does today, with the use case each one serves.
 Dates refer to when it shipped (see CHANGELOG.md).
 
+## Sync status & completion toast (2026-12-11)
+- **Refresh you can walk away from** — the manual ↻ refresh and the
+  server's auto-sync share one global tracker. While a job runs, a small
+  fixed chip ("syncing games…" / "auto-sync running…") stays visible across
+  every page, so you can navigate freely mid-refresh; when it lands, a
+  bottom-right toast announces ✓ "N new games" (or ✗ the error),
+  auto-dismisses, and clicking it takes you straight to the games list.
+  The games-page refresh button is disabled while a sync runs and its old
+  inline note is gone. *Use: start a refresh, keep browsing, get notified
+  and one click from the result.*
+
 ## Profiles — create first, link handles later (2026-12-11)
 - **Name-only profile creation** — the login screen creates a profile
   from a name alone (`POST /api/profiles`); a wizard then offers to link
@@ -154,23 +165,32 @@ Dates refer to when it shipped (see CHANGELOG.md).
   all. All filters survive a page refresh. *Use: "show me my unanalyzed blitz
   losses" — tomorrow they're still set.*
 - **Fair-play suspicion dot** (2026-12-07; Elo-banded + bot-aware 2026-12-09;
-  daily-clock fix 2026-12-10; bot-shape signals 2026-12-11) —
+  daily-clock fix 2026-12-10; bot-shape signals, rating plausibility and a
+  loose pass 2026-12-11) —
   each analyzed game's opponent is scored against comparable opponents — your
-  own reference pool banded to ±300 Elo around them (global pool fallback
-  when the band is thin): accuracy tail, engine-perfect rate, metronome clock
+  own reference pool banded to ±300 Elo around them (a too-thin band skips
+  the band-relative signals rather than falling back to the global pool,
+  which is low-Elo-dominated and would inflate mid/high-rated opponents):
+  accuracy tail, engine-perfect rate, metronome clock
   (per-move TIME SPENT — chess.com only ships the remaining clock, so spend
   is derived; daily games have no running clock, so their spend is the raw
-  elapsed time), fast perfect-move bursts, and two bot-shape signals gated
+  elapsed time), fast perfect-move bursts, two bot-shape signals gated
   on engine-level quality (p95+ of the reference): thinking time vs
   position difficulty — a humanized auto-bot's delays ignore how hard the
   position is — and imperfections still inside the engine's top-3 lines
-  (MultiPV-style « human-like » picks). Every move signal counts only
-  contested positions (win chance 0.1-0.9): in a dead ending — lost or won —
-  any quiet move is "engine-perfect", so shuffles there are noise. Known bots
-  (lichess AI) never trip the clock signal. A colored dot + tooltip ("no
-  flags" … "highly suspicious"); the game page lists every signal with its
-  percentile. It is a suspicion signal, never an accusation. *Use: spot which
-  opponents' play deserved a second look.*
+  (MultiPV-style « human-like » picks) — plus an absolute rating-plausibility
+  anchor: a sub-600 opponent whose accuracy or perfect-rate tops the 99th
+  percentile of the thick sub-500 pool plays beyond what that rating
+  produces, even when their own band is too thin to judge. Every move signal
+  counts only contested positions (win chance 0.1-0.9): in a dead ending —
+  lost or won — any quiet move is "engine-perfect", so shuffles there are
+  noise. Known bots (lichess AI) never trip the clock signal. A strict pass
+  drives the colored dot + tooltip ("no flags" … "highly suspicious"); a
+  loose pass (lower percentiles, lower gate) runs beside it on the same pool
+  and adds a discreet secondary dot when its verdict differs, the tooltip
+  detailing both. The game page lists every signal with its percentile. It
+  is a suspicion signal, never an accusation. *Use: spot which opponents'
+  play deserved a second look.*
 - **Repeat suspects** (2026-12-09) — the games page aggregates the fair-play
   dot across games: opponents flagged (watch or worse) in at least two of
   your analyzed games surface in a "repeat suspects" strip, worst-level

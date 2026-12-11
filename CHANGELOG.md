@@ -5,6 +5,31 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Fair-play: rating plausibility + a loose secondary pass** — two
+  additions to the bot-shape scorer. (1) `rating_plausibility`: an opponent
+  rated under 600 whose accuracy or engine-perfect rate tops the 99th
+  percentile ceiling of the thick sub-500 pool plays beyond what that rating
+  produces — an absolute, band-independent anchor that fires even when the
+  peer band is too thin to judge. (2) A **loose pass** (p90/p95 thresholds,
+  gate 80, levels 4/2/1) runs beside strict on the same pool: the games list
+  and game page keep the strict dot and add a discreet secondary dot when the
+  loose verdict differs, the tooltip detailing both passes. A thin peer band
+  now skips the band-relative quality signals and the bot-shape gate instead
+  of silently falling back to the low-Elo-dominated global pool (which
+  inflated mid/high-rated opponents into false positives). *Use: catch
+  sub-600 players over-performing their rating, and surface borderline cases
+  at lower certainty without touching the strict verdict.*
+- **Global sync status chip + completion toast** — the manual ↻ refresh
+  and the server's auto-sync are tracked by one app-wide `SyncProvider`
+  that polls `/api/sync/status`: a small fixed chip ("syncing games…" /
+  "auto-sync running…") stays visible while the job runs *and while you
+  navigate anywhere*, then a bottom-right completion toast (✓ "N new
+  games" / ✗ "sync failed: …") pops, auto-dismisses, and clicking it jumps
+  to the games list. Polling is adaptive (~2 s active, ~10 s idle, ~15 s
+  hidden tab); the refresh button lights the chip up instantly via
+  `notifyStarted`. The games-page inline "fetching…" label/note is gone —
+  the chip owns status. *Use: kick off a refresh, keep browsing, get
+  notified and land on the result.*
 - **Fair-play: two bot-shape signals for Checkmate-style auto-bots** —
   humanized tools (random delays, MultiPV « human-like » picks) slip past
   the flat-clock/perfect-rate pair, so two gated signals join the scorer:

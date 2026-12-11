@@ -577,14 +577,17 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 FROM game g WHERE g.id IN ({marks})""",
             [coach_lang, coach_lang, *ids]):
             extra[r["gid"]].update(debriefed=r["debriefed"], moments=r["moments"])
-        # opponent suspicion level for analyzed games (one reference pass)
+        # opponent suspicion levels for analyzed games (ONE reference pass,
+        # strict + loose verdicts — the loose pass is the discreet secondary)
         analyzed_ids = [g["id"] for g in games if g["analyzed"]]
         if analyzed_ids:
-            lvl = fairplay.levels(conn, analyzed_ids,
-                                  {i: extra[i].get("my_color") for i in analyzed_ids},
-                                  policy)
-            for gid, level in lvl.items():
-                extra[gid]["fair_play_level"] = level
+            lv = fairplay.levels_dual(conn, analyzed_ids,
+                                      {i: extra[i].get("my_color")
+                                       for i in analyzed_ids},
+                                      policy)
+            for gid, pair in lv.items():
+                extra[gid]["fair_play_level"] = pair["strict"]
+                extra[gid]["fair_play_level_loose"] = pair["loose"]
         # opponent account-watch status for the card badge (opponent side =
         # the player row with no account attached, same-site handle)
         for r in conn.execute(
@@ -955,9 +958,9 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             (game_id,)).fetchone()
         sig = coach.significant_moments(conn, game_id, pol["id"], run_id)
         req = coach.get_request_status(conn, game_id)
-        fp = fairplay.suspicion(conn, game_id,
-                                self_color=owner["color"] if owner else None,
-                                policy=policy)
+        fp = fairplay.suspicion_dual(conn, game_id,
+                                     self_color=owner["color"] if owner else None,
+                                     policy=policy)
         return {**base, "eval_run_id": run_id, "moves": moves,
                 "accuracy": {c: round(accuracy_from_losses(v), 1)
                              for c, v in losses.items()},
@@ -972,7 +975,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 "moments": sig,
                 "moment_coach": coach.cached_moments(conn, game_id),
                 "moment_status": req["status"] if req else None,
-                "fair_play": fp}
+                "fair_play": fp["strict"], "fair_play_loose": fp["loose"]}
 
     # ---------------------------------------------------------------- coach
 

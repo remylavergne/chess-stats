@@ -128,7 +128,7 @@ function PlayerCard({ a, color, linked }: {
             </a>
           ) : (p?.name ?? t(color))}
           {a.fair_play?.side === color && (
-            <span className="ml-1.5 align-middle"><FairPlayDot fp={a.fair_play} /></span>
+            <span className="ml-1.5 align-middle"><FairPlayDot fp={a.fair_play} fpLoose={a.fair_play_loose} /></span>
           )}
           {p?.watch_status && (
             <span className="ml-1.5 align-middle inline-block">
