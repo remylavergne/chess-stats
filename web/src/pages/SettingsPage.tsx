@@ -196,6 +196,10 @@ registerFr({
   "deleting…": "suppression…",
   "{n} game{plural} of {user} deleted": "{n} partie{plural} de {user} supprimée{plural}",
   " Settings erased too.": " Réglages du compte effacés aussi.",
+  "Profile name": "Nom du profil",
+  rename: "renommer",
+  "{user} — your profile. Linked handles below open the same library.":
+    "{user} — votre profil. Les identifiants liés ci-dessous ouvrent la même bibliothèque.",
 });
 
 /** one text field + helper line; placeholder shows where the current value
@@ -430,9 +434,10 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
  * accounts are untouched; the login stays (↻ re-sync can rebuild);
  * shared caches stay. Type the username to arm; the server refuses while
  * a sync job runs (409). No undo. */
-function DangerZoneCard({ user, onSettingsReset }: {
-  user: string; onSettingsReset: () => void;
+function DangerZoneCard({ user, displayName, onSettingsReset }: {
+  user: string; displayName: string | null; onSettingsReset: () => void;
 }) {
+  const who = displayName ?? user;   // profile name when known — wipe resolves it
   const t = useT();
   const locale = useLocale();
   const [confirm, setConfirm] = useState("");
@@ -444,11 +449,11 @@ function DangerZoneCard({ user, onSettingsReset }: {
   async function wipe() {
     setBusy(true); setErr(null); setDone(null);
     try {
-      const r = await api.wipeAccountData(user,
+      const r = await api.wipeAccountData(who,
         { also_settings: alsoSettings });
       const n = r.games;
       setDone(t("{n} game{plural} of {user} deleted", {
-        n: n.toLocaleString(locale), plural: n === 1 ? "" : "s", user,
+        n: n.toLocaleString(locale), plural: n === 1 ? "" : "s", user: who,
       }) + (alsoSettings ? t(" Settings erased too.") : ""));
       setConfirm("");
       if (alsoSettings) onSettingsReset();
@@ -466,7 +471,7 @@ function DangerZoneCard({ user, onSettingsReset }: {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <p className="text-xs text-muted-foreground">
-          {t("Erases EVERY game, move, engine analysis, coach text, chat, drill, visit, favourite and rating linked to {user} — on every site where this account plays (chess.com, lichess…). Data belonging to another login is untouched. The login stays (↻ re-sync can rebuild it). Blocked while a sync runs. No undo.", { user })}
+          {t("Erases EVERY game, move, engine analysis, coach text, chat, drill, visit, favourite and rating linked to {user} — on every site where this account plays (chess.com, lichess…). Data belonging to another login is untouched. The login stays (↻ re-sync can rebuild it). Blocked while a sync runs. No undo.", { user: who })}
         </p>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={alsoSettings}
@@ -475,11 +480,11 @@ function DangerZoneCard({ user, onSettingsReset }: {
         </label>
         <div className="flex items-center gap-2">
           <Input value={confirm} onChange={(e) => setConfirm(e.target.value)}
-                 placeholder={t("Type {word} to confirm", { word: user })}
+                 placeholder={t("Type {word} to confirm", { word: who })}
                  className="max-w-52" />
           <Button variant="destructive" onClick={wipe}
-                  disabled={busy || confirm !== user}>
-            {busy ? t("deleting…") : t("Delete {user}'s data", { user })}
+                  disabled={busy || confirm !== who}>
+            {busy ? t("deleting…") : t("Delete {user}'s data", { user: who })}
           </Button>
         </div>
         {err && <span className="text-sm text-destructive">{err}</span>}
@@ -723,20 +728,25 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
 /** The signed-in session: both handles (chess.com / lichess) it logs in
  * under, and the only place to link or unlink one. Games belong to the
  * session, not the handle — unlinking keeps everything already imported. */
-function AccountCard({ user, onAccounts }:
-  { user: string; onAccounts: (a: Account[]) => void }) {
+function AccountCard({ user, onAccounts, onRenamed }:
+  { user: string; onAccounts: (a: Account[]) => void;
+    onRenamed?: (name: string) => void }) {
   const t = useT();
   const [acc, setAcc] = useState<Account | null>(null);
   const [linkSource, setLinkSource] = useState<Site | null>(null);
   const [linkName, setLinkName] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [nameEdit, setNameEdit] = useState("");
+  // keep the edit field in sync with the loaded profile
+  useEffect(() => { setNameEdit(acc?.display_name ?? ""); }, [acc?.display_name]);
 
   useEffect(() => {
     setAcc(null); setLinkSource(null); setLinkName(""); setErr(null);
     api.accounts()
       .then((list) => {
-        setAcc(list.find((a) => a.username === user
+        setAcc(list.find((a) => a.display_name === user
+                             || a.username === user
                              || a.chesscom_username === user
                              || a.lichess_username === user) ?? null);
         onAccounts(list);
@@ -751,7 +761,8 @@ function AccountCard({ user, onAccounts }:
       await api.linkSession(user, linkName.trim(), linkSource);
       setLinkSource(null); setLinkName("");
       const list = await api.accounts();
-      setAcc(list.find((a) => a.username === user
+      setAcc(list.find((a) => a.display_name === user
+                           || a.username === user
                            || a.chesscom_username === user
                            || a.lichess_username === user) ?? null);
       onAccounts(list);
@@ -770,7 +781,8 @@ function AccountCard({ user, onAccounts }:
     try {
       await api.unlinkSource(acc.self_player_id, source);
       const list = await api.accounts();
-      setAcc(list.find((a) => a.username === user
+      setAcc(list.find((a) => a.display_name === user
+                           || a.username === user
                            || a.chesscom_username === user
                            || a.lichess_username === user) ?? null);
       onAccounts(list);
@@ -779,6 +791,25 @@ function AccountCard({ user, onAccounts }:
     } finally {
       setBusy(false);
     }
+  }
+
+  async function rename() {
+    if (!acc || busy) return;
+    const n = nameEdit.trim();
+    if (!n || n === acc.display_name) return;
+    setBusy(true); setErr(null);
+    try {
+      await api.renameSession(acc.self_player_id, n);
+      const list = await api.accounts();
+      setAcc(list.find((a) => a.display_name === n
+                           || a.username === n
+                           || a.chesscom_username === n
+                           || a.lichess_username === n) ?? null);
+      onAccounts(list);
+      onRenamed?.(n);
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e).replace(/^4\d\d |^5\d\d /, ""));
+    } finally { setBusy(false); }
   }
 
   const row = (source: Site, name: string | null, games: number) => (
@@ -837,9 +868,22 @@ function AccountCard({ user, onAccounts }:
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
-          {t("{user} — the handle you signed in with. Either linked handle opens the same library.",
-             { user })}
+          {t("{user} — your profile. Linked handles below open the same library.",
+             { user: acc?.display_name ?? user })}
         </p>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-xs text-muted-foreground w-24 shrink-0">
+            {t("Profile name")}
+          </span>
+          <Input value={nameEdit} onChange={(e) => setNameEdit(e.target.value)}
+                 disabled={!acc || busy} className="h-7 w-52" />
+          <Button variant="outline" size="sm" className="h-6 text-xs"
+                  disabled={!acc || busy || !nameEdit.trim()
+                            || nameEdit.trim() === acc.display_name}
+                  onClick={rename}>
+            {t("rename")}
+          </Button>
+        </div>
         {acc ? (
           <div className="flex flex-col gap-2">
             {row("chesscom", acc.chesscom_username, acc.chesscom_games)}
@@ -852,8 +896,9 @@ function AccountCard({ user, onAccounts }:
   );
 }
 
-export function SettingsPage({ user, onAccounts }:
-  { user: string; onAccounts: (a: Account[]) => void }) {
+export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
+  { user: string; onAccounts: (a: Account[]) => void;
+    onRenamed?: (name: string) => void; profileName?: string | null }) {
   const t = useT();
   const { lang, setLang } = useLang();
   const [s, setS] = useState<LlmSettings | null>(null);
@@ -947,7 +992,7 @@ export function SettingsPage({ user, onAccounts }:
         </p>
       </div>
 
-      <AccountCard user={user} onAccounts={onAccounts} />
+      <AccountCard user={user} onAccounts={onAccounts} onRenamed={onRenamed} />
 
       <Card>
         <CardHeader className="pb-2">
@@ -1074,7 +1119,8 @@ export function SettingsPage({ user, onAccounts }:
 
       <DbCard />
 
-      <DangerZoneCard user={user} onSettingsReset={reload} />
+      <DangerZoneCard user={user} displayName={profileName ?? null}
+                      onSettingsReset={reload} />
 
       <div className="flex items-center gap-2">
         <Button onClick={save} disabled={busy}>{busy ? t("saving…") : t("save")}</Button>

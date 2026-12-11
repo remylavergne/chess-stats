@@ -43,16 +43,23 @@ def open_db(path: str | Path, *, create: bool = True,
 
 
 def session_for(conn: sqlite3.Connection, username: str) -> "dict | None":
-    """Resolve either handle of a session to its canonical self player:
+    """Resolve a handle OR a profile name to its canonical self player:
     {"self_player_id": int, "names": {source: username}}; None = unknown.
-    Link direction: account.self_player_id points every row of the session
-    at one self player; the legacy a.id=p.account_id edge keeps
-    pre-backfill rows resolvable."""
+    Handle lookup wins (account rows); a profile created with no linked
+    handle yet resolves through its player.name. Link direction:
+    account.self_player_id points every row of the session at one self
+    player; the legacy a.id=p.account_id edge keeps pre-backfill rows
+    resolvable."""
     row = conn.execute(
         """SELECT p.id AS pid FROM player p
            JOIN account a ON (a.self_player_id = p.id OR a.id = p.account_id)
            WHERE a.username=? AND p.kind='self' LIMIT 1""",
         (username,)).fetchone()
+    if row is None:
+        row = conn.execute(
+            """SELECT id AS pid FROM player
+               WHERE kind='self' AND name=? COLLATE NOCASE LIMIT 1""",
+            (username,)).fetchone()
     if row is None:
         return None
     pid = row["pid"]

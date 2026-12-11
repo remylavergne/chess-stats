@@ -436,7 +436,9 @@ export interface SettingsTestResult {
 
 export interface Account {
   self_player_id: number;
-  username: string; chesscom_username: string | null;
+  username: string | null;   // canonical handle — null until a handle is linked
+  display_name: string;      // profile name — the entity identity (never null)
+  chesscom_username: string | null;
   lichess_username: string | null;
   games: number; chesscom_games: number; lichess_games: number;
   last_utc: number | null;
@@ -454,6 +456,18 @@ export const api = {
   unlinkSource: (selfPlayerId: number, source: string) =>
     j<{ ok: boolean }>(`/api/sessions/${selfPlayerId}/source?${new URLSearchParams({ source })}`,
       { method: "DELETE" }),
+  createProfile: (name: string) =>
+    j<{ self_player_id: number; display_name: string;
+        names: Record<string, string> }>("/api/profiles", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
+  renameSession: (selfPlayerId: number, displayName: string) =>
+    j<{ self_player_id: number; display_name: string }>(
+      `/api/sessions/${selfPlayerId}`, {
+        method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ display_name: displayName }),
+      }),
   games: (p: Record<string, string | number>) =>
     j<GameRow[]>(`/api/games?${new URLSearchParams(
       Object.entries(p).map(([k, v]) => [k, String(v)]))}`),

@@ -1171,3 +1171,111 @@ def test_wipe_unknown_handle_and_drill_days(tmp_path):
     assert w.execute("SELECT COUNT(*) FROM drill_state WHERE move_id = 90001"
                      ).fetchone()[0] == 1   # other account's drill intact
     w.close()
+
+
+def test_create_profile_validation_and_listing(tmp_path):
+    """POST /profiles mints a handleless self player: /accounts must list
+    it (username null, display_name set, zero games); a duplicate (case
+    -insensitive) and a linked-handle collision are refused, blank or
+    oversized names 422."""
+    db = tmp_path / "profiles.db"
+    c = _app(db)
+    w = open_db(db)
+    w.execute("INSERT INTO account (id, source, username, added_utc)"
+              " VALUES (40, 'chesscom', ?, 0)", (USERNAME,))
+    w.commit()
+    w.close()
+    r = c.post("/api/profiles", json={"name": "  Tester  "})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["display_name"] == "Tester"
+    assert body["names"] == {}
+    pid = body["self_player_id"]
+    assert c.post("/api/profiles", json={"name": "tester"}).status_code == 422
+    assert c.post("/api/profiles", json={"name": USERNAME}).status_code == 422
+    assert c.post("/api/profiles", json={"name": "   "}).status_code == 422
+    assert c.post("/api/profiles", json={"name": "x" * 65}).status_code == 422
+    accts = c.get("/api/accounts").json()
+    mine = [a for a in accts if a["self_player_id"] == pid]
+    assert len(mine) == 1
+    a = mine[0]
+    assert a["display_name"] == "Tester"
+    assert a["username"] is None
+    assert a["chesscom_username"] is None and a["lichess_username"] is None
+    assert a["games"] == 0
+
+
+def test_rename_session(tmp_path):
+    """PATCH /sessions/{pid} renames the display name: the new name shows
+    in /accounts, the old one stops resolving; collisions (other profile,
+    handle — case-insensitive) 422, unknown pid 404."""
+    db = tmp_path / "rename.db"
+    c = _app(db)
+    w = open_db(db)
+    w.execute("INSERT INTO account (id, source, username, added_utc)"
+              " VALUES (41, 'lichess', ?, 0)", (USERNAME,))
+    w.commit()
+    w.close()
+    pid = c.post("/api/profiles", json={"name": "Old Name"}).json()["self_player_id"]
+    c.post("/api/profiles", json={"name": "Second"})
+    r = c.patch(f"/api/sessions/{pid}", json={"display_name": "  New Name "})
+    assert r.status_code == 200, r.text
+    assert r.json()["display_name"] == "New Name"
+    names = [a["display_name"] for a in c.get("/api/accounts").json()]
+    assert "New Name" in names and "Old Name" not in names
+    assert c.patch(f"/api/sessions/{pid}",
+                   json={"display_name": "second"}).status_code == 422
+    assert c.patch("/api/sessions/999999",
+                   json={"display_name": "x"}).status_code == 404
+    assert c.patch(f"/api/sessions/{pid}",
+                   json={"display_name": USERNAME.upper()}).status_code == 422
+    assert c.patch(f"/api/sessions/{pid}",
+                   json={"display_name": " "}).status_code == 422
+    # the renamed-away name is free again; renaming back works
+    r2 = c.patch(f"/api/sessions/{pid}", json={"display_name": "old name"})
+    assert r2.status_code == 200 and r2.json()["display_name"] == "old name"
+
+
+def test_wipe_by_profile_name(tmp_path):
+    """Wipe resolves a profile name even with zero linked handles (the
+    rating-history delete must not fire on an empty handle list), and a
+    profile with a linked handle wipes exactly like its handle would."""
+    db = tmp_path / "wipe-profile.db"
+    c = _app(db)
+    pid = c.post("/api/profiles", json={"name": "Empty"}).json()["self_player_id"]
+    res = c.request("DELETE", "/api/accounts/data",
+                    json={"username": "Empty"}).json()
+    assert res["games"] == 0 and res["handles"] == []
+    w = open_db(db)
+    assert w.execute("SELECT COUNT(*) FROM player WHERE id=?",
+                     (pid,)).fetchone()[0] == 1   # identity stays
+    w.close()
+    pid2 = c.post("/api/profiles", json={"name": "Wiper"}).json()["self_player_id"]
+    w = open_db(db)
+    w.execute("INSERT INTO account (id, source, username, added_utc,"
+              " self_player_id) VALUES (60, 'chesscom', 'wiper-cc', 0, ?)",
+              (pid2,))
+    w.execute("INSERT INTO game (id, source, source_game_id, rules,"
+              " time_class, start_utc, result) VALUES (?,?,?,?,?,?,?)",
+              (901, "chesscom", "GAME_WIPER", "chess", "blitz",
+               1733788800000, "white"))
+    w.execute("INSERT INTO game_player (game_id, player_id, color)"
+              " VALUES (?,?,?)", (901, pid2, "white"))
+    w.execute("INSERT INTO platform_rating (source, username, payload,"
+              " fetched_utc) VALUES ('chesscom', 'wiper-cc', '{}', 0)")
+    w.commit()
+    w.close()
+    res = c.request("DELETE", "/api/accounts/data",
+                    json={"username": "Wiper"}).json()
+    assert res["games"] == 1
+    assert res["handles"] == ["wiper-cc"]
+    w = open_db(db)
+    assert w.execute("SELECT COUNT(*) FROM game WHERE id=901").fetchone()[0] == 0
+    assert w.execute("SELECT COUNT(*) FROM platform_rating"
+                     " WHERE username='wiper-cc'").fetchone()[0] == 0
+    # identity stays: profile + account row remain for re-linking
+    assert w.execute("SELECT COUNT(*) FROM player WHERE id=?",
+                     (pid2,)).fetchone()[0] == 1
+    assert w.execute("SELECT COUNT(*) FROM account"
+                     " WHERE username='wiper-cc'").fetchone()[0] == 1
+    w.close()

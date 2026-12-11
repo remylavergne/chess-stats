@@ -98,6 +98,38 @@ class SessionLinkBody(BaseModel):
     add_username: str
 
 
+class ProfileCreateBody(BaseModel):
+    name: str  # profile display name — the entity identity, not a site handle
+
+
+class SessionRenameBody(BaseModel):
+    display_name: str  # new profile display name
+
+
+def _check_profile_name(conn: sqlite3.Connection, name: str,
+                        exclude_pid: int | None = None) -> str:
+    """Validate a profile display name: 1-64 chars stripped, unique among
+    self profiles (case-insensitive — the login screen types free text),
+    and never a linked handle (handles keep their own namespace —
+    session_for resolves handles first). Returns stripped."""
+    name = name.strip()
+    if not name or len(name) > 64:
+        raise HTTPException(422, "profile name must be 1-64 characters")
+    q = "SELECT 1 FROM player WHERE kind='self' AND name=? COLLATE NOCASE"
+    args = [name]
+    if exclude_pid is not None:
+        q += " AND id != ?"
+        args.append(exclude_pid)
+    if conn.execute(q, args).fetchone():
+        raise HTTPException(422, f"another profile already uses {name!r}")
+    if conn.execute("SELECT 1 FROM account WHERE username=? COLLATE NOCASE"
+                    " LIMIT 1", (name,)).fetchone():
+        raise HTTPException(422,
+                            f"{name!r} is already a linked handle — "
+                            "profile names stay clear of handles")
+    return name
+
+
 class ReportBody(BaseModel):
     account: str
     days: int = 30
@@ -293,6 +325,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         return [dict(r) for r in conn.execute(
             """SELECT p.id AS self_player_id,
                       p.source_username AS username,
+                      p.name AS display_name,
                       (SELECT a.username FROM account a
                         WHERE a.self_player_id=p.id AND a.source='chesscom')
                           AS chesscom_username,
@@ -311,6 +344,40 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                WHERE p.kind='self'
                GROUP BY p.id
                ORDER BY last_utc DESC, p.id ASC""")]
+
+    @app.post("/profiles")
+    def profile_create(body: ProfileCreateBody,
+                       conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Create a profile: the entity's identity (display name) exists
+        first; site handles are linked afterwards (POST /sessions or
+        Settings → This account). A profile with no handle yet is valid —
+        it simply has nothing to import until a handle is linked."""
+        name = _check_profile_name(conn, body.name)
+        with _job_lock:
+            cur = conn.execute(
+                "INSERT INTO player(name, kind) VALUES(?, 'self')", (name,))
+            pid = cur.lastrowid
+            conn.commit()
+        return {"self_player_id": pid, "display_name": name, "names": {}}
+
+    @app.patch("/sessions/{self_player_id}")
+    def session_rename(self_player_id: int, body: SessionRenameBody,
+                       conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Rename a profile (its display name). Linked handles keep
+        resolving to the same session; the old name stops resolving."""
+        row = conn.execute("SELECT name FROM player"
+                           " WHERE id=? AND kind='self'",
+                           (self_player_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "no such profile")
+        name = _check_profile_name(conn, body.display_name,
+                                   exclude_pid=self_player_id)
+        with _job_lock:
+            conn.execute("UPDATE player SET name=? WHERE id=?",
+                         (name, self_player_id))
+            conn.commit()
+        return {"self_player_id": self_player_id, "display_name": name,
+                "names": session_for(conn, name)["names"]}
 
     @app.post("/sessions")
     def session_link(

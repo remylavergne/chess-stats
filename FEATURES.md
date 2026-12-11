@@ -3,6 +3,18 @@
 Catalog of everything the app does today, with the use case each one serves.
 Dates refer to when it shipped (see CHANGELOG.md).
 
+## Profiles — create first, link handles later (2026-12-11)
+- **Name-only profile creation** — the login screen creates a profile
+  from a name alone (`POST /api/profiles`); a wizard then offers to link
+  chess.com / lichess handles, skippable (link later in Settings → This
+  account). The profile name is the identity: login picker, header
+  switcher, `/accounts` `display_name` and the danger-zone confirmation
+  all use it; Settings renames it (`PATCH /api/sessions/{id}`,
+  case-insensitive uniqueness, never a linked handle). A handle-less
+  profile shows a "no handle linked yet" banner with a Settings shortcut.
+  *Use: start using the app before committing to a handle; several
+  profiles can share one server.*
+
 ## Danger zone — delete one account (2026-12-11)
 - **Per-account wipe** — Settings → Danger zone erases everything
   belonging to the displayed account: every game its session played, all
