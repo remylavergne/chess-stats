@@ -10,6 +10,11 @@ Dates refer to when it shipped (see CHANGELOG.md).
   Full spec lives in `DESIGN.md` at the repo root; the dark palette ships
   as tokens but the app has no theme toggle yet — light is the live theme.
   *Use: a friendlier, more colourful app.*
+- **Favicon + logo mark** — the rook-with-stat-bars mark on a violet
+  gradient tile: web favicon (SVG), apple-touch-icon (180 px PNG),
+  in-app brand (header + login card) and landing brand/hero all share
+  the single `favicon.svg` asset. *Use: recognisable identity at any
+  size, tab bar to home screen.*
 
 ## Landing page — GitHub Pages (2026-12-10)
 - **Public one-page showcase** — `landing/index.html`, deployed by
