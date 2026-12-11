@@ -106,6 +106,11 @@ registerFr({
   "fetching new games + analyzing… this can take minutes":
     "récupération des nouvelles parties + analyse… cela peut prendre plusieurs minutes",
   done: "terminé",
+  "done — auto-coach queued for the {scoped} most recent new game(s) of {new}":
+    "terminé — auto-coach en file pour les {scoped} parties les plus récentes sur {new}",
+  "done — AI endpoint unreachable, auto-coach skipped (games are analyzed and stored; retry a refresh or the per-game Debrief)":
+    "terminé — point d’accès IA injoignable, auto-coach sauté (parties analysées et enregistrées ; relancez une synchro ou le Debrief par partie)",
+  "done — auto-coach off (scope = 0)": "terminé — auto-coach désactivé (périmètre = 0)",
   "refresh failed: {error}": "échec de l’actualisation : {error}",
   // empty states + pager
   "no games match the filters — ✕ clear all to reset":
@@ -434,6 +439,24 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   const unseen = rows.filter((g) => g.last_opened_utc == null).length;
   const faved = rows.filter((g) => g.favorited).length;
 
+  function doneNote(j: { cursor?: string | null }) {
+    try {
+      const c = j.cursor ? JSON.parse(j.cursor) : null;
+      const k = c?.coach;
+      if (k?.state === "queued") {
+        return t("done — auto-coach queued for the {scoped} most recent new game(s) of {new}",
+                 { scoped: k.scoped, new: k.new });
+      }
+      if (k?.state === "skipped") {
+        return t("done — AI endpoint unreachable, auto-coach skipped (games are analyzed and stored; retry a refresh or the per-game Debrief)");
+      }
+      if (k?.state === "disabled") {
+        return t("done — auto-coach off (scope = 0)");
+      }
+    } catch { /* unparsable cursor: plain done */ }
+    return t("done");
+  }
+
   async function refresh() {
     setBusy(true);
     setNote(t("fetching new games + analyzing… this can take minutes"));
@@ -444,7 +467,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
         if (j.status === "complete") {
           clearInterval(timer);
           setBusy(false);
-          setNote(t("done"));
+          setNote(doneNote(j));
           load();
         } else if (j.status === "failed") {
           clearInterval(timer);

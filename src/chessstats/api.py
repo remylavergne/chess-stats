@@ -1736,10 +1736,44 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                         "WHERE gla.game_id IS NULL")]
                     if missing:
                         lichess_acc.recompute(jconn, missing)
-                if analyze and new_analyses and auto_coach:
-                    threading.Thread(target=_coach_new_games,
-                                     args=(path, new_analyses),
-                                     daemon=True).start()
+                # auto-coach: scope to the N most recent new games (a bulk
+                # import must not queue thousands of LLM debriefs), then
+                # probe the endpoint once before starting the worker — down
+                # means skip with a cursor note, not per-game failures.
+                coach_info: dict | None = None
+                if analyze and new_analyses:
+                    if not auto_coach:
+                        coach_info = {"state": "off"}
+                    else:
+                        pid = _account_pid(jconn, username)
+                        ccfg = llm_config.resolve(jconn, pid)
+                        n = int(ccfg["auto_coach_last_n"])
+                        if n <= 0:
+                            coach_info = {"state": "disabled"}
+                        else:
+                            new_set = set(new_analyses)
+                            rows = jconn.execute(
+                                "SELECT id, start_utc FROM game").fetchall()
+                            scoped = [r["id"] for r in sorted(
+                                (r for r in rows if r["id"] in new_set),
+                                key=lambda r: -(r["start_utc"] or 0))[:n]]
+                            try:
+                                report.chat(
+                                    [{"role": "user", "content": "ping"}],
+                                    conn=jconn, max_tokens=16,
+                                    timeout=min(30, ccfg["timeout"]),
+                                    self_player_id=pid)
+                            except Exception as pe:
+                                coach_info = {"state": "skipped",
+                                              "error": repr(pe)[:200]}
+                            else:
+                                threading.Thread(
+                                    target=_coach_new_games,
+                                    args=(path, scoped),
+                                    daemon=True).start()
+                                coach_info = {"state": "queued",
+                                              "scoped": len(scoped),
+                                              "new": len(new_analyses)}
                 # habit clusters: best-effort — needs the embeddings
                 # endpoint (llama.cpp/Ollama) for new embeddings; never
                 # fail the refresh job over it
@@ -1758,21 +1792,26 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                     "new_games": 0 if ing is None else ing.games_new,
                     "ingest": None if ing is None else str(ing),
                     "lichess_since": lichess_since,
-                    "habit": habit_note})
+                    "habit": habit_note,
+                    "coach": coach_info})
         except Exception as e:  # job never aborts silently
             jobs.finish(job_id, "failed", error=repr(e))
         finally:
             jconn.close()
 
     def _coach_new_games(path: str | Path, gids: list[int]) -> None:
-        """Auto-debrief: for every game freshly analyzed by a refresh, run
-        the debrief + all significant-moment explanations. One worker on
-        purpose: the LLM endpoint is single-instance, and a user opening a
-        game mid-queue still gets partial results (each row commits alone).
-        coach_request rows carry status so the game page polls as usual."""
+        """Auto-debrief: for the scoped new games of a refresh (newest
+        first — the caller trims to auto_coach_last_n and pre-checks the
+        endpoint), run the debrief + all significant-moment explanations.
+        One worker on purpose: the LLM endpoint is single-instance, and a
+        user opening a game mid-queue still gets partial results (each row
+        commits alone). coach_request rows carry status so the game page
+        polls as usual. Circuit breaker: 3 consecutive failures stop the
+        queue — the endpoint is down, don't burn through the rest."""
         w = open_db(path)
         w.execute("PRAGMA busy_timeout = 15000;")
         try:
+            consecutive = 0
             for gid in gids:
                 try:
                     pol_id, run_id = coach.resolve_run(w, gid, "chesscom_like_v2")
@@ -1789,8 +1828,12 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                     if coach.moments_to_narrate(w, gid, pol_id, run_id):
                         coach.generate_moments(w, gid, "chesscom_like_v2")
                     coach.set_request_status(w, gid, "done")
+                    consecutive = 0
                 except Exception as e:
                     coach.set_request_status(w, gid, "failed", repr(e))
+                    consecutive += 1
+                    if consecutive >= 3:
+                        break  # endpoint down: stop, don't queue failures
         finally:
             w.close()
 
