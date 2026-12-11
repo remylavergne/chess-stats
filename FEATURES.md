@@ -154,13 +154,17 @@ Dates refer to when it shipped (see CHANGELOG.md).
   all. All filters survive a page refresh. *Use: "show me my unanalyzed blitz
   losses" — tomorrow they're still set.*
 - **Fair-play suspicion dot** (2026-12-07; Elo-banded + bot-aware 2026-12-09;
-  daily-clock fix 2026-12-10) —
+  daily-clock fix 2026-12-10; bot-shape signals 2026-12-11) —
   each analyzed game's opponent is scored against comparable opponents — your
   own reference pool banded to ±300 Elo around them (global pool fallback
   when the band is thin): accuracy tail, engine-perfect rate, metronome clock
   (per-move TIME SPENT — chess.com only ships the remaining clock, so spend
   is derived; daily games have no running clock, so their spend is the raw
-  elapsed time), fast perfect-move bursts. Every move signal counts only
+  elapsed time), fast perfect-move bursts, and two bot-shape signals gated
+  on engine-level quality (p95+ of the reference): thinking time vs
+  position difficulty — a humanized auto-bot's delays ignore how hard the
+  position is — and imperfections still inside the engine's top-3 lines
+  (MultiPV-style « human-like » picks). Every move signal counts only
   contested positions (win chance 0.1-0.9): in a dead ending — lost or won —
   any quiet move is "engine-perfect", so shuffles there are noise. Known bots
   (lichess AI) never trip the clock signal. A colored dot + tooltip ("no

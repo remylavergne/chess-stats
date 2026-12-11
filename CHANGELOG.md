@@ -5,6 +5,20 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Fair-play: two bot-shape signals for Checkmate-style auto-bots** —
+  humanized tools (random delays, MultiPV « human-like » picks) slip past
+  the flat-clock/perfect-rate pair, so two gated signals join the scorer:
+  `timing_vs_difficulty` (Spearman rho between per-move time spent and the
+  engine margin cp(top1)−cp(top2) — a humanized bot's delay ignores
+  difficulty, rho ≈ 0; scored on the LOW rho tail) and
+  `engine_line_deviation` (share of non-perfect contested moves that are
+  still engine top-3 choices — MultiPV picks stay inside engine lines,
+  human blunders leave them; scored on the HIGH tail). Both only count on
+  top of engine-level quality (accuracy or perfect-rate p95+ of the
+  reference), so a lone timing oddity on an ordinary human never scores;
+  thresholds and levels are unchanged. New caveat: a tuned low-depth bot
+  with strong humanization can still blend in. *Use: catch auto-bots at
+  their parameter extremes — depth, delay and MultiPV turned up or down.*
 - **Dashboard tiles restacked: label gets its own full-width row** —
   the `max-w-6xl` container caps the seven columns at ≈74 px whatever
   the window width, so side-by-side labels overflowed (« BLUNDERS+

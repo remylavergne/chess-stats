@@ -1,11 +1,13 @@
 """Unit tests for the fair-play scoring internals: rating-band reference,
 platform-bot clock suppression, and the score gates. Pure functions, no DB."""
 from chessstats.fairplay import (BAND_ELO, MIN_BAND_SLOTS, _band_ref, _is_bot,
-                                 _offender_groups, _score, _slot_stats)
+                                 _offender_groups, _score, _slot_stats,
+                                 _spearman)
 
 
-def _global_ref(cv, burst, share=0.0):
+def _global_ref(cv, burst, share=0.0, rho=None, top3=None):
     return {"acc": [], "perfect": [], "cv": cv, "burst": burst,
+            "rho": rho or [], "top3": top3 or [],
             "perfect_share": share, "n_slots": 0}
 
 
@@ -101,6 +103,100 @@ def test_score_bot_flat_clock_suppressed():
     assert "flat_clock" not in keys
     # only the (normal) burst signal remains; no clock points
     assert pts == 0
+
+
+def test_spearman_monotonic_ties_and_degenerate():
+    assert _spearman([1, 2, 3, 4], [10, 20, 30, 40]) == 1.0
+    assert _spearman([1, 2, 3, 4], [40, 30, 20, 10]) == -1.0
+    # ties get average ranks: identical sequences -> perfect rho
+    assert _spearman([1, 2, 2, 3], [5, 7, 7, 9]) == 1.0
+    assert _spearman([1, 2, 3], [1, 2]) is None        # length mismatch
+    assert _spearman([1], [1]) is None                 # fewer than 3 points
+    assert _spearman([5, 5, 5], [1, 2, 3]) is None     # constant side
+
+
+def _bot_moves(margins, spends, wc_losses, ucis=None, pvs=None):
+    """Synthetic daily-class slot: clock_ms IS the spend; contested midgame.
+    cp1=100 / cp2=100-margin so the difficulty margin is `margins[i]`."""
+    n = len(spends)
+    return [{"time_class": "daily", "clock_ms": s, "wc_before": 0.5,
+             "wc_after": 0.4, "wc_loss": wc_losses[i], "is_only_move": False,
+             "piece_count": 20, "uci": (ucis or [None] * n)[i],
+             "cp1": 100, "cp2": 100 - margins[i], "mate1": None, "mate2": None,
+             "pv1": (pvs or [None] * n)[i], "pv2": None, "pv3": None}
+            for i, s in enumerate(spends)]
+
+
+def test_slot_stats_timing_rho_human_vs_bot():
+    margins = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100,
+               110, 120, 130, 140, 150, 160]
+    human = _bot_moves(margins, [1000 * (i + 1) for i in range(16)],
+                       [0.01] * 16)
+    # humanized bot: random-looking delays uncorrelated with difficulty
+    bot = _bot_moves(margins,
+                     [3000, 1000, 5000, 2000, 4000, 1500, 6000, 2500,
+                      3500, 1200, 4500, 2200, 5500, 2800, 3800, 1800],
+                     [0.01] * 16)
+    st_h, st_b = _slot_stats(human), _slot_stats(bot)
+    assert st_h["timing_rho"] == 1.0          # spend tracks difficulty
+    assert st_b["timing_rho"] is not None
+    assert st_b["timing_rho"] < 0.5           # delay ignores difficulty
+
+
+def test_slot_stats_top3_share_and_minimums():
+    # 10 non-perfect contested moves, 8 of them engine top-3 heads
+    ucis = [f"e{i}e4" for i in range(10)]
+    pvs = [f"e{i}e4 d7d5" if i < 8 else "c7c5" for i in range(10)]
+    st = _slot_stats(_bot_moves([20] * 10, [5000] * 10, [0.05] * 10,
+                                ucis, pvs))
+    assert st["top3_share"] == 0.8
+    # 7 non-perfect moves: below MIN_DEVIATIONS -> None
+    st2 = _slot_stats(_bot_moves([20] * 7, [5000] * 7, [0.05] * 7,
+                                 ucis[:7], pvs[:7]))
+    assert st2["top3_share"] is None
+
+
+def _bot_shape_ref():
+    return {"acc": [50.0, 60.0, 70.0], "perfect": [0.1, 0.2, 0.3],
+            "cv": [0.5, 0.6, 0.7, 0.8], "burst": [0, 1, 2, 3],
+            "rho": [0.3, 0.4, 0.5, 0.6, 0.7],
+            "top3": [0.0, 0.1, 0.2, 0.3, 0.4],
+            "perfect_share": 0.0}
+
+
+def _engine_slot(**over):
+    st = {"midgame_acc": None, "perfect_rate": 0.99, "clock_cv": 0.6,
+          "burst": 0, "is_bot": False,
+          "timing_rho": 0.02, "top3_share": 0.75}
+    st.update(over)
+    return st
+
+
+def test_bot_shape_signals_need_quality_gate():
+    # perfect_rate 0.99 vs [0.1, 0.2, 0.3] -> p100 -> gate open:
+    # rho 0.02 below the whole pool -> pr 100 -> strong (+2);
+    # top3 0.75 above the whole pool -> p100 -> strong (+2)
+    pts, signals = _score(_engine_slot(), _bot_shape_ref())
+    keys = {s["key"]: s for s in signals}
+    assert "timing_vs_difficulty" in keys and "engine_line_deviation" in keys
+    assert keys["timing_vs_difficulty"]["verdict"] == "strong"
+    assert keys["engine_line_deviation"]["verdict"] == "strong"
+    assert pts >= 4
+    # same shape, quality BELOW the gate -> bot-shape signals never added
+    pts2, signals2 = _score(_engine_slot(perfect_rate=0.3, midgame_acc=60.0),
+                            _bot_shape_ref())
+    keys2 = {s["key"] for s in signals2}
+    assert "timing_vs_difficulty" not in keys2
+    assert "engine_line_deviation" not in keys2
+
+
+def test_bot_shape_signals_skip_empty_pools():
+    ref = _bot_shape_ref()
+    ref["rho"], ref["top3"] = [], []
+    _, signals = _score(_engine_slot(), ref)   # gate open, pools empty
+    keys = {s["key"] for s in signals}
+    assert "timing_vs_difficulty" not in keys
+    assert "engine_line_deviation" not in keys
 
 
 def _obs(gid, source, username, level, rating=None):
