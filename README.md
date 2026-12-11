@@ -2,9 +2,10 @@
 
 # chess-stats
 
-**Take control of your Chess.com data.** A local personal chess coach: it
-pulls your full game archive, re-analyzes **every move** with Stockfish, then
-goes where chess.com never does — *how you actually play*. Habits, repertoire
+**Take control of your chess.com and lichess data.** A local personal chess
+coach: it pulls your full archives from both sites, re-analyzes **every move**
+with Stockfish, then goes where neither site does — *how you actually play*.
+Habits, repertoire
 fit, weakness ranking, a coach that talks to you in your own games.
 
 Everything runs on your machine: your games, your engine, your LLM endpoint.
@@ -17,8 +18,9 @@ Nothing is uploaded anywhere.
 
 ## Why
 
-chess.com shows you one game at a time and paywalls the engine. Your *whole
-archive* — 500+ games, years of decisions — holds the answers that matter:
+chess.com shows you one game at a time and paywalls the engine; lichess gives
+you a board, not an archive-wide view. Your *whole archive* — 500+ games
+across both sites, years of decisions — holds the answers that matter:
 which time control you actually play, which opening structures you lose in,
 whether you blunder in time trouble or in the opening, whether your play is
 improving. chess-stats turns that archive into a training system.
@@ -34,7 +36,7 @@ improving. chess-stats turns that archive into a training system.
 | **Patterns** | every blunder is embedded (local embeddings, no cloud) and clustered: "you sacrifice the exchange in open-ended middlegames and it costs you 21 % win chance" — not a guess, your N most repeated mistakes. |
 | **Drills** | your own blunders come back as spaced-repetition training (10 min → 1 day → 3 days → 1 week → …), streaks, mastered tracking. Practice the exact moves you missed, forever. |
 | **Coach reports** | weekly/monthly prose report from a local LLM (you supply the model), fed by *deterministic* stats — the model narrates the numbers, it never judges the moves. |
-| **Multi-account** | GitHub-style switcher: every chess.com username gets its own library, favorites, drills and reports — and a lichess handle links into the same session, so both sites feed one library. |
+| **Multi-account** | GitHub-style switcher: every account gets its own library, favorites, drills and reports — each session carries your chess.com handle plus a linked lichess handle, so both sites feed one library. |
 
 Every chart and table carries a collapsible **"how to read this"** — no
 mystery numbers. The interface (and the coach) speaks **French or English** —
@@ -73,8 +75,9 @@ Design rules that make it honest:
    deterministic code and writes prose. Reproducible, no hallucinated advice.
 3. **Provenance on every derived row** (engine, depth, policy), so reports can
    be re-derived and compared across versions.
-4. **chess.com is a plugin.** Source-agnostic model; a Lichess adapter is an
-   adapter, not a rewrite.
+4. **Sources are plugins.** Source-agnostic model: the chess.com and lichess
+   adapters both sit behind the same GameSource contract — adding a site is
+   an adapter, not a rewrite.
 
 ## Quickstart
 
@@ -112,9 +115,10 @@ scripts/one-click-install.ps1   # Windows: winget/uv/npm same path
 They install uv, Python deps (numpy, scikit-learn, python-chess, httpx, fastapi, uvicorn), Node, Stockfish, build the SPA (`npm run build`), and run the app on :8000 with coach disabled (embed URL empty, no LLM endpoint).
 
 
-Open http://localhost:8000, enter your chess.com username — the full archive
-is fetched and engine-analyzed in the background (first sync of a few hundred
-games takes a while; every later sync is incremental). For upcoming
+Open http://localhost:8000, enter your chess.com username — and link your
+lichess handle in **Settings** if you play there — both archives are fetched
+and engine-analyzed in the background (first sync of a few hundred games
+takes a while; every later sync is incremental). For upcoming
 developments, use only the local dev server (API on :8000, vite dev on :5173).
 Set your LLM endpoint in **Settings** and click *generate* anywhere you see a
 debrief.
