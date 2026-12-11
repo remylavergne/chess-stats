@@ -5,6 +5,22 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Settings → Explanations: one switch for the "how to read this" panels** —
+  the collapsible notes under cards and charts (~19 of them across the app)
+  can now be hidden everywhere at once. The checkbox in Settings is checked
+  by default (panels shown); unchecking hides every block. Device-level
+  preference (localStorage `chessstats.how.shown`), like the per-card
+  open/closed state. *Use: a quieter UI once you know how the numbers are
+  produced.*
+- **Header switcher stays on the nav line** — the account trigger showed
+  the profile name twice (profile + linked handle) plus both site tags,
+  so at 1440 px it weighed 385 px and wrapped under the nav, breaking the
+  header. The trigger is now just the profile name + chevron (~80–135 px,
+  line 1); the rich look (name + chess.com / lichess handle and game
+  count per site, or "no handle linked yet") moved into a hover tooltip
+  on the trigger. The dropdown items and Settings → This account rows
+  keep the full detail. *Use: a one-line header that still tells you at
+  a glance which profiles exist and where they play.*
 - **Profiles come first — create a profile, link handles later** — The
   login screen no longer requires a site handle: a profile name +
   `POST /api/profiles` creates the identity, and a wizard offers to link
