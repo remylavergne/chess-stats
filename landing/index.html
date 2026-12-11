@@ -6,11 +6,13 @@
 <title>chess-stats — your local chess coach</title>
 <meta name="description" content="A local personal chess coach: pulls your full archive from chess.com and lichess, re-analyzes every move with Stockfish, labels the mistakes, drills them and explains them in French or English. Everything runs on your machine.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://remylavergne.github.io/chess-stats/">
 <meta property="og:title" content="chess-stats — your local chess coach">
 <meta property="og:description" content="Full-archive engine analysis, AI coach, drills on your own mistakes, habit patterns and fair-play signals — running entirely on your machine.">
 <meta property="og:image" content="https://remylavergne.github.io/chess-stats/assets/dashboard.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>document.documentElement.classList.add("js");</script>
 <style>
 /* fonts — bundled locally (same typefaces as the app, no external requests) */
 @font-face {
@@ -46,6 +48,8 @@
   --accent: #ab66f0;
   --radius: 0.375rem;
   --clay-shadow: 2px 4px 10px 4px hsl(240 4% 60% / 0.4);
+  --clay-shadow-lg: 6px 14px 34px 8px hsl(240 4% 50% / 0.45);
+  --mono: "Roboto Mono Variable", ui-monospace, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -64,147 +68,285 @@
     --chart-5: #4f46e5;
     --accent: #6468f0;
     --clay-shadow: 2px 4px 10px 4px hsl(20 12% 6% / 0.6);
+    --clay-shadow-lg: 6px 14px 34px 8px hsl(20 12% 4% / 0.7);
   }
 }
 
 * { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
+  font-family: "Plus Jakarta Sans Variable", system-ui, -apple-system, sans-serif;
   background: var(--background);
   color: var(--foreground);
-  font: 16px/1.6 "Plus Jakarta Sans Variable", system-ui, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+  line-height: 1.55;
 }
-.wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
-a { color: var(--primary); text-decoration: none; }
-a:hover { text-decoration: underline; }
-a:focus-visible, .btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius); }
+::selection { background: color-mix(in srgb, var(--primary) 28%, transparent); }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
+img { max-width: 100%; }
 
-/* header */
-.site-head { display: flex; align-items: center; gap: 12px; padding: 20px 0; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--foreground); }
-.brand img { width: 32px; height: 32px; border-radius: 8px; }
-.head-link { margin-left: auto; font-size: 14px; color: var(--muted-foreground); }
-.head-link:hover { color: var(--foreground); }
+.wrap { max-width: 1120px; margin-inline: auto; padding-inline: 24px; }
 
-/* hero */
-.hero { text-align: center; padding: 48px 0 8px; }
-.hero .logo {
-  width: 76px; height: 76px; border-radius: 16px;
+/* ── header ─────────────────────────────────────────── */
+.site-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 20px 0 6px;
+}
+.brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 800; font-size: 1.02rem; letter-spacing: -0.01em; }
+.brand img { width: 24px; height: 24px; }
+.head-link {
+  font-size: 0.84rem; font-weight: 600; text-decoration: none;
+  padding: 7px 14px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--card);
+  box-shadow: var(--clay-shadow);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.head-link:hover { transform: translateY(-1px); box-shadow: var(--clay-shadow-lg); }
+
+/* ── hero ───────────────────────────────────────────── */
+.hero {
+  display: grid; grid-template-columns: 1.04fr 1fr; gap: 32px;
+  align-items: center; padding: 44px 0 40px; position: relative;
+}
+.logo { width: 52px; height: 52px; margin-bottom: 14px; }
+h1 {
+  font-size: clamp(2.15rem, 4.4vw, 3.3rem);
+  font-weight: 800; letter-spacing: -0.03em; line-height: 1.08;
+  margin: 0 0 16px;
+}
+.grad {
+  background-image: linear-gradient(100deg, var(--chart-1), var(--chart-2) 55%, var(--chart-4));
+  -webkit-background-clip: text; background-clip: text;
+}
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .grad { color: transparent; }
+}
+.tagline { font-size: 1.02rem; color: var(--muted-foreground); max-width: 54ch; margin: 0 0 20px; }
+.tagline b { color: var(--foreground); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+.chip {
+  font-size: 0.8rem; padding: 7px 13px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--card);
   box-shadow: var(--clay-shadow);
 }
-h1 { font-size: clamp(34px, 6vw, 52px); letter-spacing: -0.02em; margin: 18px 0 10px; }
-.tagline {
-  color: var(--muted-foreground); font-size: clamp(16px, 2.4vw, 19px);
-  max-width: 64ch; margin: 0 auto;
-}
-.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 22px 0 26px; }
-.chip {
-  background: var(--card); border: 1px solid var(--border); border-radius: 999px;
-  padding: 5px 14px; font-size: 13.5px; color: var(--muted-foreground);
-}
-.chip b { color: var(--foreground); font-weight: 600; }
+.chip b { color: var(--primary); }
 .btn {
   display: inline-flex; align-items: center; gap: 8px;
   background: var(--primary); color: var(--primary-foreground);
-  border-radius: var(--radius); padding: 11px 20px;
-  font-weight: 600; font-size: 15px; box-shadow: var(--clay-shadow);
-  transition: transform 0.15s ease;
+  font-weight: 700; font-size: 0.95rem; text-decoration: none;
+  padding: 12px 22px; border-radius: calc(var(--radius) + 4px);
+  box-shadow: var(--clay-shadow);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
-.btn:hover { text-decoration: none; transform: translateY(-1px); }
-.hero-shot { margin: 44px auto 0; max-width: 1000px; }
+.btn:hover { transform: translateY(-2px); box-shadow: var(--clay-shadow-lg); }
 
-/* sections */
-section { padding: 60px 0 8px; }
-h2 { font-size: clamp(24px, 3.4vw, 30px); letter-spacing: -0.01em; margin: 0 0 6px; }
-.section-sub { color: var(--muted-foreground); margin: 0 0 28px; max-width: 72ch; }
-
-/* feature cards */
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
-.card {
-  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: var(--clay-shadow); padding: 20px;
-  transition: transform 0.15s ease;
+/* floating postcard collage */
+.collage { position: relative; height: 560px; }
+.collage::before, .collage::after {
+  content: ""; position: absolute; border-radius: 50%; filter: blur(58px);
+  pointer-events: none; animation: glowpulse 9s ease-in-out infinite;
 }
-.card:hover { transform: translateY(-2px); }
+.collage::before {
+  width: 340px; height: 340px; right: -40px; top: -30px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--chart-1) 30%, transparent), transparent 70%);
+}
+.collage::after {
+  width: 300px; height: 300px; left: -50px; bottom: 10px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--chart-2) 24%, transparent), transparent 70%);
+  animation-delay: 4.5s;
+}
+@keyframes glowpulse { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
+.pcw { position: absolute; margin: 0; transition: translate 0.35s cubic-bezier(0.2, 0.7, 0.3, 1); will-change: transform; }
+.pcw:hover { translate: 0 -10px; z-index: 10; }
+.pc {
+  display: block; border-radius: calc(var(--radius) + 5px); overflow: hidden;
+  background: var(--card);
+  box-shadow: var(--clay-shadow-lg);
+  rotate: var(--r, 0deg);
+  transition: rotate 0.35s cubic-bezier(0.2, 0.7, 0.3, 1), box-shadow 0.35s ease;
+  animation: floaty var(--fdur, 6.4s) ease-in-out var(--fdel, 0s) infinite;
+}
+.pcw:hover .pc { rotate: 0deg; animation-play-state: paused; }
+/* the frame border lives on the img, not the clipper: some rasterizers blank
+   an overflow-hidden img child when the clipper itself carries a border/shadow */
+.pc img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center;
+  border: 1px solid var(--border); box-sizing: border-box; }
+@keyframes floaty { 0%, 100% { translate: 0 0; } 50% { translate: 0 -9px; } }
+.pc-board   { top: -14px; right: 0;    z-index: 5; }
+.pc-eval    { top: 84px;  left: 0;     z-index: 2; }
+.pc-moment  { top: 316px; right: 16px; z-index: 4; }
+.pc-radar   { top: 268px; left: 24px;  z-index: 3; }
+.pc-streak  { top: -6px;  left: 56px;  z-index: 6; }
+.pc-board .pc  { width: 300px; height: 300px; }
+.pc-eval .pc   { width: 344px; height: 156px; }
+.pc-moment .pc { width: 320px; height: 168px; }
+.pc-radar .pc  { width: 206px; height: 210px; }
+.pc-streak .pc { width: 176px; height: 112px; }
+
+/* ── marquee ribbon ─────────────────────────────────── */
+.ribbon {
+  overflow: hidden; padding: 15px 0;
+  border-block: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 55%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+}
+.ribbon-track {
+  display: flex; align-items: center; width: max-content;
+  animation: scrollx 44s linear infinite;
+}
+.ribbon:hover .ribbon-track { animation-play-state: paused; }
+@keyframes scrollx { to { transform: translateX(-50%); } }
+.rgroup { display: flex; align-items: center; gap: 26px; padding-right: 26px; }
+.rchip {
+  font-family: var(--mono); font-size: 0.78rem; font-weight: 500;
+  padding: 8px 14px; border-radius: 999px; white-space: nowrap;
+  border: 1px solid var(--border); background: var(--card);
+  box-shadow: var(--clay-shadow);
+}
+.rchip b { color: var(--primary); font-weight: 700; }
+.rshot {
+  height: 64px; border-radius: calc(var(--radius) + 3px); overflow: hidden;
+  border: 1px solid var(--border); background: var(--card);
+  box-shadow: var(--clay-shadow); flex: none;
+}
+.rshot img { display: block; height: 100%; width: auto; }
+
+/* ── sections ───────────────────────────────────────── */
+section { padding: 56px 0 8px; }
+h2 { font-size: 1.65rem; font-weight: 800; letter-spacing: -0.025em; margin: 0 0 8px; }
+.section-sub { color: var(--muted-foreground); max-width: 64ch; margin: 0 0 28px; font-size: 0.95rem; }
+
+/* bento grid */
+.bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; }
+.cell {
+  grid-column: span 2;
+  display: flex; flex-direction: column;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 6px);
+  box-shadow: var(--clay-shadow); overflow: hidden;
+  transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.3, 1), box-shadow 0.3s ease;
+}
+.cell:hover { transform: translateY(-4px); box-shadow: var(--clay-shadow-lg); }
+.cell.wide { grid-column: span 3; }
+.cell .shot { height: 200px; overflow: hidden; border-bottom: 1px solid var(--border); }
+.cell.tall .shot { height: 236px; }
+.cell .shot img {
+  width: 100%; height: 100%; object-fit: cover; object-position: top center;
+  transition: transform 0.55s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.cell:hover .shot img { transform: scale(1.045); }
+.cell .txt { padding: 15px 17px 17px; }
+.cell h3 { font-size: 1rem; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 6px; }
+.cell p { font-size: 0.845rem; color: var(--muted-foreground); margin: 0; }
 .icon-circle {
-  width: 40px; height: 40px; border-radius: 10px;
-  display: grid; place-items: center; margin-bottom: 14px;
-  background: color-mix(in oklab, var(--tint) 15%, var(--card));
-  color: var(--tint);
+  width: 34px; height: 34px; border-radius: 50%; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-bottom: 10px;
+  background: color-mix(in srgb, var(--ic, var(--primary)) 14%, var(--card));
+  color: var(--ic, var(--primary));
+  border: 1px solid color-mix(in srgb, var(--ic, var(--primary)) 26%, var(--border));
 }
-.icon-circle svg { width: 20px; height: 20px; }
-.t1 { --tint: var(--chart-1); }
-.t2 { --tint: var(--chart-2); }
-.t3 { --tint: var(--chart-3); }
-.t4 { --tint: var(--chart-4); }
-.t5 { --tint: var(--chart-5); }
-.t6 { --tint: var(--accent); }
-.card h3 { font-size: 17px; margin: 0 0 6px; letter-spacing: -0.01em; }
-.card p { font-size: 14.5px; color: var(--muted-foreground); margin: 0; line-height: 1.55; }
+.icon-circle svg { width: 17px; height: 17px; }
+.t1 { --ic: var(--chart-1); } .t2 { --ic: var(--chart-2); } .t3 { --ic: var(--chart-4); }
+.t4 { --ic: var(--chart-3); } .t5 { --ic: var(--chart-5); } .t6 { --ic: var(--accent); }
 
-/* showcase — screenshots framed as browser windows */
-.shot { margin: 0 0 40px; text-align: center; }
-.browser {
-  border: 1px solid var(--border); border-radius: 10px;
-  background: var(--card); box-shadow: var(--clay-shadow); overflow: hidden;
+/* fair-play accent cell — gradient, signal rings */
+.cell.accent-cell {
+  grid-column: span 6; position: relative; overflow: hidden;
+  background: linear-gradient(115deg,
+    color-mix(in srgb, var(--chart-1) 12%, var(--card)),
+    color-mix(in srgb, var(--chart-2) 12%, var(--card)) 60%,
+    color-mix(in srgb, var(--chart-4) 14%, var(--card)));
+  border-color: color-mix(in srgb, var(--chart-1) 30%, var(--border));
+  align-items: center; text-align: center; padding: 34px 24px 30px;
 }
-.browser img { display: block; width: 100%; height: auto; }
-.browser-bar {
-  display: grid; grid-template-columns: 47px 1fr 47px; align-items: center;
-  padding: 9px 14px; border-bottom: 1px solid var(--border);
-  background: color-mix(in oklab, var(--foreground) 5%, var(--card));
+.cell.accent-cell:hover { transform: translateY(-3px); }
+.cell.accent-cell .txt { padding: 0; max-width: 62ch; position: relative; z-index: 1; }
+.cell.accent-cell h3 { font-size: 1.12rem; }
+.cell.accent-cell .icon-circle { margin-inline: auto; }
+.rings { position: absolute; inset: 0; pointer-events: none; }
+.rings i {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+  width: 130px; height: 130px; border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--chart-1) 40%, transparent);
+  animation: ringpulse 4.2s ease-out infinite;
 }
-.browser-dots { display: flex; gap: 7px; }
-/* traffic lights — literal macOS colors, theme-independent */
-.browser-dots i { width: 11px; height: 11px; border-radius: 50%; }
-.browser-dots i:nth-child(1) { background: #ff5f57; }
-.browser-dots i:nth-child(2) { background: #febc2e; }
-.browser-dots i:nth-child(3) { background: #28c840; }
-.browser-url {
-  justify-self: center; max-width: 100%;
-  font-family: "Roboto Mono Variable", ui-monospace, monospace;
-  font-size: 12px; line-height: 1.4; color: var(--muted-foreground);
-  background: var(--background); border: 1px solid var(--border);
-  border-radius: 999px; padding: 4px 14px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.rings i:nth-child(2) { animation-delay: 1.4s; }
+.rings i:nth-child(3) { animation-delay: 2.8s; }
+@keyframes ringpulse {
+  0% { width: 110px; height: 110px; opacity: 0.9; }
+  100% { width: 560px; height: 560px; opacity: 0; }
 }
-.shot figcaption { margin-top: 10px; font-size: 14px; color: var(--muted-foreground); }
 
-/* local-first band */
+/* ── local-first band ───────────────────────────────── */
 .band {
-  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-  box-shadow: var(--clay-shadow); padding: 32px; margin: 28px 0 8px;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 8px); box-shadow: var(--clay-shadow);
+  padding: 36px 30px 30px; margin-top: 12px;
 }
-.band h2 { margin-bottom: 4px; }
-.band .band-sub { color: var(--muted-foreground); margin: 0 0 24px; }
-.band-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 20px; }
-.band-item { display: flex; gap: 12px; align-items: flex-start; }
-.band-item .icon-circle { width: 34px; height: 34px; border-radius: 9px; margin-bottom: 0; flex-shrink: 0; }
-.band-item .icon-circle svg { width: 17px; height: 17px; }
-.band-item b { display: block; font-size: 15px; margin-bottom: 2px; }
-.band-item p { margin: 0; font-size: 13.5px; color: var(--muted-foreground); line-height: 1.5; }
+.band h2 { text-align: center; }
+.band-sub { text-align: center; color: var(--muted-foreground); margin: 0 auto 26px; max-width: 56ch; font-size: 0.95rem; }
+.band-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.band-item {
+  display: flex; gap: 13px; align-items: flex-start;
+  border: 1px solid var(--border); border-radius: calc(var(--radius) + 4px);
+  padding: 16px; background: color-mix(in srgb, var(--background) 45%, var(--card));
+}
+.band-item .icon-circle { margin-bottom: 0; margin-top: 2px; }
+.band-item b { font-size: 0.92rem; }
+.band-item p { font-size: 0.83rem; color: var(--muted-foreground); margin: 4px 0 0; }
 
-/* footer */
+/* ── footer ─────────────────────────────────────────── */
 footer {
-  margin-top: 48px; padding: 24px 0 56px;
+  display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 34px 0 30px; margin-top: 40px;
   border-top: 1px solid var(--border);
-  color: var(--muted-foreground); font-size: 14px;
-  display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline;
+  font-size: 0.83rem; color: var(--muted-foreground);
 }
-footer .sp { margin-left: auto; }
+footer a { color: var(--primary); font-weight: 600; text-decoration: none; }
+footer a:hover { text-decoration: underline; }
 
-@media (max-width: 640px) {
-  .wrap { padding: 0 16px; }
-  .hero { padding-top: 28px; }
-  section { padding-top: 44px; }
-  .band { padding: 22px; }
-  .browser-bar { padding: 8px 10px; }
-  .browser-url { font-size: 11px; }
+/* ── scroll reveal (JS-gated: content visible without JS) ── */
+.js .reveal {
+  opacity: 0; transform: translateY(18px);
+  transition: opacity 0.6s ease var(--d, 0s), transform 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) var(--d, 0s);
 }
+.js .reveal.in { opacity: 1; transform: none; }
+
+/* ── reduced motion ─────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
-  .btn, .card { transition: none; }
-  .btn:hover, .card:hover { transform: none; }
+  .pc, .collage::before, .collage::after, .ribbon-track, .rings i { animation: none; }
+  .pcw, .cell, .btn, .head-link, .cell .shot img { transition: none; }
+  .js .reveal { opacity: 1; transform: none; transition: none; }
+}
+
+/* ── responsive ─────────────────────────────────────── */
+@media (max-width: 1020px) {
+  .hero { grid-template-columns: 1fr; gap: 8px; padding-top: 30px; }
+  .collage { height: 540px; margin-top: 18px; }
+  .cell, .cell.wide { grid-column: span 3; }
+  .band-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 680px) {
+  .wrap { padding-inline: 18px; }
+  .collage { height: 452px; }
+  .collage::before { right: 0; width: 280px; height: 280px; }
+  .collage::after { left: 0; width: 260px; height: 260px; }
+  .pc-more { display: none; }
+  .pc-board  { top: -6px; right: -8px; }
+  .pc-board .pc { width: 230px; height: 230px; }
+  .pc-eval   { top: 158px; left: -4px; }
+  .pc-eval .pc { width: 280px; height: 127px; }
+  .pc-moment { top: 292px; right: 6px; }
+  .pc-moment .pc { width: 300px; height: 158px; }
+  .cell, .cell.wide { grid-column: span 6; }
+  .cell .shot, .cell.tall .shot { height: 172px; }
+  section { padding-top: 44px; }
+  h2 { font-size: 1.4rem; }
+  .rchip { font-size: 0.72rem; }
 }
 </style>
 </head>
@@ -217,139 +359,161 @@ footer .sp { margin-left: auto; }
   </header>
 
   <section class="hero">
-    <img class="logo" src="assets/favicon.svg" alt="chess-stats logo — a rook whose crenellations are rising stat bars">
-    <h1>Take control of your chess data</h1>
-    <p class="tagline">A local personal chess coach: it pulls your full game archive,
-      re-analyzes <b>every move</b> with Stockfish, then goes where chess.com never
-      does — <i>how you actually play</i>. Habits, repertoire fit, weakness ranking,
-      and a coach that talks to you in your own games.</p>
-    <div class="chips">
-      <span class="chip"><b>Stockfish</b> on every move</span>
-      <span class="chip"><b>100 % local</b> — nothing uploaded</span>
-      <span class="chip"><b>chess.com + lichess</b>, one library</span>
-      <span class="chip">French / <b>English</b> UI</span>
-    </div>
-    <a class="btn" href="https://github.com/remylavergne/chess-stats">View on GitHub
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>
-    </a>
-    <figure class="hero-shot">
-      <div class="browser">
-        <div class="browser-bar" aria-hidden="true">
-          <span class="browser-dots"><i></i><i></i><i></i></span>
-          <span class="browser-url">localhost:5173 · Dashboard</span>
-          <span aria-hidden="true"></span>
-        </div>
-        <img src="assets/dashboard.png" alt="The dashboard: week-over-week stat tiles, accuracy trend and skill profile in the clay theme" width="1440" height="900">
+    <div class="hero-copy">
+      <img class="logo" src="assets/favicon.svg" alt="chess-stats logo — a rook whose crenellations are rising stat bars">
+      <h1>Take control of your <span class="grad">chess data</span></h1>
+      <p class="tagline">A local personal chess coach: it pulls your full game archive,
+        re-analyzes <b>every move</b> with Stockfish, then goes where chess.com never
+        does — <i>how you actually play</i>. Habits, repertoire fit, weakness ranking,
+        and a coach that talks to you in your own games.</p>
+      <div class="chips">
+        <span class="chip"><b>Stockfish</b> on every move</span>
+        <span class="chip"><b>100 % local</b> — nothing uploaded</span>
+        <span class="chip"><b>chess.com + lichess</b>, one library</span>
+        <span class="chip">French / <b>English</b> UI</span>
       </div>
-    </figure>
+      <a class="btn" href="https://github.com/remylavergne/chess-stats">View on GitHub
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>
+      </a>
+    </div>
+
+    <div class="collage" aria-label="Fragments of the app: board, evaluation chart, moment card, skill radar and streak card">
+      <figure class="pcw pc-board" data-depth="0.05" style="left:auto">
+        <span class="pc" style="--r:4deg; --fdur:6.4s">
+          <img src="assets/frag-board.png" alt="A drill position from your own games on the board, ready to be solved" width="984" height="984">
+        </span>
+      </figure>
+      <figure class="pcw pc-eval" data-depth="0.09">
+        <span class="pc" style="--r:-6deg; --fdur:7.2s; --fdel:0.7s">
+          <img src="assets/frag-eval.png" alt="The evaluation chart of one of your games, with dots marking the costliest moments" width="888" height="403">
+        </span>
+      </figure>
+      <figure class="pcw pc-moment" data-depth="0.13">
+        <span class="pc" style="--r:-3deg; --fdur:5.8s; --fdel:1.4s">
+          <img src="assets/frag-moment.png" alt="A moment card: the move, its label, the engine verdict and the coach's explanation" width="888" height="466">
+        </span>
+      </figure>
+      <figure class="pcw pc-radar pc-more" data-depth="0.17">
+        <span class="pc" style="--r:5deg; --fdur:6.8s; --fdel:2.1s">
+          <img src="assets/frag-radar.png" alt="The skill profile radar — six dimensions measured over hundreds of games" width="462" height="470">
+        </span>
+      </figure>
+      <figure class="pcw pc-streak pc-more" data-depth="0.21">
+        <span class="pc" style="--r:-8deg; --fdur:7.6s; --fdel:2.8s">
+          <img src="assets/frag-streak.png" alt="The streak card: days drilled in a row" width="264" height="168">
+        </span>
+      </figure>
+    </div>
   </section>
 
+  <div class="ribbon" aria-label="Highlights">
+    <div class="ribbon-track">
+      <div class="rgroup">
+        <span class="rchip"><b>Stockfish</b> depth 16 · every ply</span>
+        <span class="rshot"><img src="assets/frag-streak.png" alt="" width="264" height="168"></span>
+        <span class="rchip"><b>2,500+</b> drill positions from your blunders</span>
+        <span class="rshot"><img src="assets/frag-deck.png" alt="" width="264" height="250"></span>
+        <span class="rchip">k-means <b>habit clusters</b></span>
+        <span class="rshot"><img src="assets/frag-tiles.png" alt="" width="664" height="150"></span>
+        <span class="rchip"><b>Leitner</b> ladder · 10 min → 30 days</span>
+        <span class="rchip"><b>6</b> skill dimensions</span>
+        <span class="rchip"><b>FR · EN</b> interface &amp; coach</span>
+        <span class="rchip"><b>100 %</b> local — nothing uploaded</span>
+      </div>
+      <div class="rgroup" aria-hidden="true">
+        <span class="rchip"><b>Stockfish</b> depth 16 · every ply</span>
+        <span class="rshot"><img src="assets/frag-streak.png" alt="" width="264" height="168"></span>
+        <span class="rchip"><b>2,500+</b> drill positions from your blunders</span>
+        <span class="rshot"><img src="assets/frag-deck.png" alt="" width="264" height="250"></span>
+        <span class="rchip">k-means <b>habit clusters</b></span>
+        <span class="rshot"><img src="assets/frag-tiles.png" alt="" width="664" height="150"></span>
+        <span class="rchip"><b>Leitner</b> ladder · 10 min → 30 days</span>
+        <span class="rchip"><b>6</b> skill dimensions</span>
+        <span class="rchip"><b>FR · EN</b> interface &amp; coach</span>
+        <span class="rchip"><b>100 %</b> local — nothing uploaded</span>
+      </div>
+    </div>
+  </div>
+
   <section>
-    <h2>What you get</h2>
-    <p class="section-sub">chess.com shows you one game at a time and paywalls the
+    <h2 class="reveal">What you get</h2>
+    <p class="section-sub reveal" style="--d:0.05s">chess.com shows you one game at a time and paywalls the
       engine. Your whole archive — years of decisions — holds the answers that
       matter, and chess-stats turns it into a training system.</p>
-    <div class="grid">
+    <div class="bento">
 
-      <div class="card t1">
-        <div class="icon-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg></div>
-        <h3>Full-archive engine analysis</h3>
-        <p>Stockfish depth 16 on every ply of every game, position-keyed so
-          refreshes stay cheap. Labels follow a chess.com-like policy calibrated
-          to ±4 points, with lichess accuracy computed in parallel.</p>
+      <div class="cell wide reveal" style="--d:0s">
+        <div class="shot"><img src="assets/frag-eval.png" alt="Evaluation chart of a real game, every ply labeled, moment dots on the costliest moves" width="888" height="403"></div>
+        <div class="txt">
+          <div class="icon-circle t1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg></div>
+          <h3>Full-archive engine analysis</h3>
+          <p>Stockfish depth 16 on every ply of every game, position-keyed so
+            refreshes stay cheap. Labels follow a chess.com-like policy calibrated
+            to ±4 points, with lichess accuracy computed in parallel.</p>
+        </div>
       </div>
 
-      <div class="card t2">
-        <div class="icon-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M7 8h10"/><path d="M7 12h6"/></svg></div>
-        <h3>A coach that read your games</h3>
-        <p>Per-game debriefs and explanations of your costliest moments from a
-          local LLM, plus a chat scoped to the move you're looking at. It cites
-          the pattern you repeat across games, not just the board.</p>
+      <div class="cell wide reveal" style="--d:0.06s">
+        <div class="shot"><img src="assets/frag-moment.png" alt="Moment card: the labeled move, engine verdict and the coach's explanation of why it cost points" width="888" height="466"></div>
+        <div class="txt">
+          <div class="icon-circle t2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M7 8h10"/><path d="M7 12h6"/></svg></div>
+          <h3>A coach that read your games</h3>
+          <p>Per-game debriefs and explanations of your costliest moments from a
+            local LLM, plus a chat scoped to the move you're looking at. It cites
+            the pattern you repeat across games, not just the board.</p>
+        </div>
       </div>
 
-      <div class="card t3">
-        <div class="icon-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg></div>
-        <h3>Drills on your own mistakes</h3>
-        <p>Your blunders become a 2,500+ position deck. Stockfish grades each
-          attempt, a Leitner ladder reschedules it (10 min → 30 days), solve
-          time adapts the climb, and one-ply misses go to the front.</p>
+      <div class="cell tall reveal" style="--d:0.12s">
+        <div class="shot"><img src="assets/frag-board.png" alt="A position from your own games presented as a drill, with the solution graded by the engine" width="984" height="984" style="object-position:center"></div>
+        <div class="txt">
+          <div class="icon-circle t3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg></div>
+          <h3>Drills on your own mistakes</h3>
+          <p>Your blunders become a 2,500+ position deck. Stockfish grades each
+            attempt, a Leitner ladder reschedules it (10 min → 30 days), solve
+            time adapts the climb, and one-ply misses go to the front.</p>
+        </div>
       </div>
 
-      <div class="card t4">
-        <div class="icon-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg></div>
-        <h3>Patterns you keep repeating</h3>
-        <p>k-means clusters your error positions into recurring situation
-          types, ranked by error rate against your baseline — with example
-          boards and a one-click boost straight into the drill queue.</p>
+      <div class="cell tall reveal" style="--d:0.18s">
+        <div class="shot"><img src="assets/frag-radar.png" alt="Skill profile radar with six axes, measured over 627 games" width="462" height="470"></div>
+        <div class="txt">
+          <div class="icon-circle t4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg></div>
+          <h3>Patterns you keep repeating</h3>
+          <p>k-means clusters your error positions into recurring situation
+            types, ranked by error rate against your baseline — with example
+            boards and a one-click boost straight into the drill queue.</p>
+        </div>
       </div>
 
-      <div class="card t5">
-        <div class="icon-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg></div>
-        <h3>Numbers that answer questions</h3>
-        <p>Week-over-week deltas, live rating per platform, skill radar, error
-          cascades, repertoire fit — plus Journey: board time, streaks, peak
-          rating, captures and checks “by the numbers”.</p>
+      <div class="cell tall reveal" style="--d:0.24s">
+        <div class="shot"><img src="assets/frag-chart.png" alt="Accuracy over time chart with a moving average across recent games" width="1144" height="450"></div>
+        <div class="txt">
+          <div class="icon-circle t5"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg></div>
+          <h3>Numbers that answer questions</h3>
+          <p>Week-over-week deltas, live rating per platform, skill radar, error
+            cascades, repertoire fit — plus Journey: board time, streaks, peak
+            rating, captures and checks “by the numbers”.</p>
+        </div>
       </div>
 
-      <div class="card t6">
-        <div class="icon-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></div>
-        <h3>Fair-play suspicion signals</h3>
-        <p>Opponents scored against Elo-banded peers: accuracy tail,
-          engine-perfect rate, metronome clock, fast perfect bursts — counted
-          only in contested positions. A signal to look closer, never an
-          accusation.</p>
+      <div class="cell accent-cell reveal" style="--d:0.1s">
+        <div class="rings" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="txt">
+          <div class="icon-circle t6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></div>
+          <h3>Fair-play suspicion signals</h3>
+          <p>Opponents scored against Elo-banded peers: accuracy tail,
+            engine-perfect rate, metronome clock, fast perfect bursts — counted
+            only in contested positions. A signal to look closer, never an
+            accusation.</p>
+        </div>
       </div>
 
     </div>
   </section>
 
   <section>
-    <h2>See it</h2>
-    <p class="section-sub">The same clay theme everywhere — soft canvas, violet
-      primary, thick offset shadows, sharp 6 px corners.</p>
-
-    <figure class="shot">
-      <div class="browser">
-        <div class="browser-bar" aria-hidden="true">
-          <span class="browser-dots"><i></i><i></i><i></i></span>
-          <span class="browser-url">localhost:5173 · Library</span>
-          <span aria-hidden="true"></span>
-        </div>
-        <img src="assets/games.png" alt="The games library: every game from chess.com and lichess with filters, badges and accuracy stats" width="1440" height="900">
-      </div>
-      <figcaption>Your library — every game from both sites, filter rows that
-        survive refresh, NEW and ★ badges, fair-play dots.</figcaption>
-    </figure>
-
-    <figure class="shot">
-      <div class="browser">
-        <div class="browser-bar" aria-hidden="true">
-          <span class="browser-dots"><i></i><i></i><i></i></span>
-          <span class="browser-url">localhost:5173 · Game #617</span>
-          <span aria-hidden="true"></span>
-        </div>
-        <img src="assets/game-viewer.png" alt="The game viewer: board, eval chart with moment dots and the coach chat" width="1440" height="900">
-      </div>
-      <figcaption>Deep review — eval chart with moment dots, every ply labeled
-        brilliant → blunder, the coach chat one click away.</figcaption>
-    </figure>
-
-    <figure class="shot">
-      <div class="browser">
-        <div class="browser-bar" aria-hidden="true">
-          <span class="browser-dots"><i></i><i></i><i></i></span>
-          <span class="browser-url">localhost:5173 · Drills</span>
-          <span aria-hidden="true"></span>
-        </div>
-        <img src="assets/drills.png" alt="The drills page: a position from one of your games with the drill queue" width="1440" height="900">
-      </div>
-      <figcaption>Drills — the exact position from your game, graded by
-        Stockfish, rescheduled by Leitner.</figcaption>
-    </figure>
-  </section>
-
-  <section>
-    <div class="band">
+    <div class="band reveal">
       <h2>Everything runs on your machine</h2>
       <p class="band-sub">Your games, your engine, your LLM endpoint. Nothing is
         uploaded anywhere.</p>
@@ -382,5 +546,34 @@ footer .sp { margin-left: auto; }
   </footer>
 
 </div>
+<script>
+/* scroll-reveal: content is visible without JS; this only adds the entrance */
+(function () {
+  var io = new IntersectionObserver(function (entries) {
+    for (var e of entries) {
+      if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+    }
+  }, { threshold: 0.12, rootMargin: "0px 0px -36px 0px" });
+  document.querySelectorAll(".reveal").forEach(function (el) { io.observe(el); });
+
+  /* postcard parallax — skipped entirely under prefers-reduced-motion */
+  var pcs = Array.prototype.slice.call(document.querySelectorAll(".pcw"));
+  if (pcs.length && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    var ticking = false;
+    addEventListener("scroll", function () {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () {
+        var y = scrollY;
+        for (var el of pcs) {
+          var d = parseFloat(el.getAttribute("data-depth") || "0");
+          el.style.transform = "translateY(" + (y * d).toFixed(1) + "px)";
+        }
+        ticking = false;
+      });
+    }, { passive: true });
+  }
+})();
+</script>
 </body>
 </html>

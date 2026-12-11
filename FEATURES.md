@@ -17,9 +17,10 @@ Dates refer to when it shipped (see CHANGELOG.md).
   on every push touching `landing/**`: exact clay theme (tokens verbatim
   from the app), bundled Plus Jakarta Sans / Roboto Mono (no external
   requests — the "nothing is uploaded" promise holds), auto-dark via
-  `prefers-color-scheme`. Hero + 6 feature cards + 4 fresh screenshots
-  framed as browser windows (traffic-light dots + URL pill; captures live
-  in `landing/assets/`) + local-first band; zero JS, zero build step.
+  `prefers-color-scheme`. Hero = scattered postcard collage — five
+  tilted live crops of the app (board, eval chart, moment card, radar,
+  streak; `landing/assets/frag-*.png`) — then 6 feature cards with
+  fragment crops and the local-first band; zero JS, zero build step.
   The Pages site is created by the workflow itself (configure-pages
   `enablement: true`) — no manual Settings toggle needed.
   *Use: show the project without running it.*

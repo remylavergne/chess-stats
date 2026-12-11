@@ -5,6 +5,16 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Landing page v2 — postcard-collage hero** — the hero drops the
+  browser-window mockups for a scattered postcard collage: five tilted
+  cards, each a live crop of the app (`landing/assets/frag-*.png` —
+  board, eval chart, moment card, skill radar, streak); the bento cells
+  use fragment crops too. The frame border moved onto `.pc img` instead
+  of the clipper `.pc` — some rasterizers blank an `overflow: hidden`
+  img child when the clipper itself carries border/shadow (headless
+  WebKit reproduces it; real Chrome renders both). Verified with Chrome
+  headless screenshots, desktop + mobile. *Use: a landing page that
+  shows the app's actual pixels instead of fake chrome.*
 - **Dashboard stat tiles re-aligned, title-first** — the seven headline
   tiles (games, both ratings, both accuracies, errors per game, best-move
   %) move from "value beside the icon, tiny label underneath" to
