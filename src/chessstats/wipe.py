@@ -1,66 +1,126 @@
-"""Danger zone: wipe every piece of user data from the database.
+"""Danger zone: wipe one account's data — the displayed account only.
 
-The Settings → Danger zone button ("delete all data") runs this: every
-game-derived row goes — games, moves, labels, analysis, engine runs,
-payloads, openings, coach texts, chats, drills, visits, favourites,
-ratings, opponent watch, habit vectors, embeddings and job history — for
-every account. Identity (account/player rows) always stays so the login
-survives; the settings rows (app_config global + account_config per
-account) stay unless `also_settings`; the snapshots on disk stay unless
-`also_backups` — deleting them makes the wipe undoable through a
-restore, which matches the local-first promise.
+The Settings → Danger zone button runs this: every game the account's
+session played, all rows derived from those games, and the account's
+own per-player rows (habit coach, reports, rating history for ALL
+handles of the session — chess.com + lichess share one self_player_id).
+Identity (account + player rows) always stays so the login survives
+and ↻ re-sync can rebuild; other accounts and their data are never
+touched; shared regenerable caches (positions, embeddings, evaluations,
+label policy, habit clusters) stay because other accounts' games may
+reference them. The session's settings row (account_config) goes only
+with also_settings; app_config (global) is never touched.
 
-Deletion runs with foreign_keys OFF (one logical wipe, ordering never
+drill_day rows are account-less daily tallies (drills.py writes
+LOCAL-day keys, one row per day for every account combined) that
+cannot be decomposed per account: a touched day's row goes only when
+no surviving drill_state maps to that local day anymore. drill_day
+carries no game content, so a retained row leaks nothing.
+
+Deletion runs with foreign_keys OFF (one logical wipe; ordering never
 matters) in a single transaction. The busy-job guard lives in api.py.
 """
 from __future__ import annotations
 
 import sqlite3
-from pathlib import Path
-
-from . import backups
-
-# Every data table. Never listed: account + player (identity — the login
-# survives), app_config + account_config (settings, opt-in via
-# also_settings), schema_version. label_policy is a definition cache
-# (rebuilt on demand by analysis.py), so it goes with the data.
-DATA_TABLES = (
-    "move_label", "game_chat", "game_coach", "moment_coach",
-    "coach_request", "coach_report", "habit_coach", "habit_membership",
-    "habit_cluster", "game_visit", "game_favorite", "game_lichess_accuracy",
-    "platform_rating", "opponent_watch", "drill_state", "drill_day",
-    "purge_run", "job", "label_policy", "position_embedding", "position",
-    "analysis_state", "evaluation", "eval_run", "raw_payload",
-    "game_payload", "opening", "move", "game",
-)
-SETTING_TABLES = ("app_config", "account_config")
+import time
 
 
-def wipe_all(conn: sqlite3.Connection, *, also_settings: bool = False) -> dict:
-    """Delete every data table (and optionally the settings rows). Returns
-    {"tables": {name: rows_deleted}, "settings_reset": bool}."""
+def wipe_account(conn: sqlite3.Connection, username: str, *,
+                 also_settings: bool = False) -> dict:
+    """Delete everything belonging to the session that owns `username`.
+
+    Raises LookupError for an unknown handle. Returns
+    {"games": n, "handles": [username, ...], "settings_reset": bool}.
+    """
+    row = conn.execute(
+        "SELECT self_player_id FROM account WHERE username = ?",
+        (username,)).fetchone()
+    if row is None or row[0] is None:
+        raise LookupError(f"no account linked to {username!r}")
+    pid = row[0]
+    handles = conn.execute(
+        "SELECT source, username FROM account WHERE self_player_id = ?",
+        (pid,)).fetchall()
+
     conn.execute("PRAGMA foreign_keys=OFF")
     try:
-        counts: dict[str, int] = {}
-        for t in DATA_TABLES:
-            counts[t] = max(conn.execute(f"DELETE FROM {t}").rowcount, 0)
+        game_ids = [r[0] for r in conn.execute(
+            "SELECT game_id FROM game_player WHERE player_id = ?", (pid,))]
+
+        if game_ids:
+            q = ",".join("?" * len(game_ids))
+            # Days (LOCAL — the key drills.py writes) the wiped drills
+            # touched; read before drill_state goes.
+            touched = {time.strftime("%Y-%m-%d",
+                                     time.localtime(lu / 1000))
+                       for (lu,) in conn.execute(
+                           "SELECT last_utc FROM drill_state WHERE move_id IN"
+                           f" (SELECT id FROM move WHERE game_id IN ({q}))"
+                           " AND last_utc IS NOT NULL", game_ids)}
+
+            # move_label first: keyed by move id, goes before the moves.
+            conn.execute(
+                f"DELETE FROM move_label WHERE move_id IN"
+                f" (SELECT id FROM move WHERE game_id IN ({q}))", game_ids)
+            conn.execute(
+                f"DELETE FROM drill_state WHERE move_id IN"
+                f" (SELECT id FROM move WHERE game_id IN ({q}))", game_ids)
+            for tbl in ("coach_request", "moment_coach", "game_coach",
+                        "game_chat", "game_visit", "game_favorite",
+                        "game_lichess_accuracy", "opening",
+                        "analysis_state", "game_payload", "game_player",
+                        "move", "game"):
+                key = "id" if tbl == "game" else "game_id"
+                conn.execute(f"DELETE FROM {tbl} WHERE {key} IN ({q})",
+                             game_ids)
+
+            # Touched drill_day rows: a day's tally goes only when no
+            # surviving drill_state maps to that local day anymore (the
+            # wiped account was the sole practitioner). A day another
+            # account also practiced keeps its row — it carries real
+            # practice, not phantoms.
+            if touched:
+                live = {time.strftime("%Y-%m-%d",
+                                      time.localtime(lu / 1000))
+                        for (lu,) in conn.execute(
+                            "SELECT last_utc FROM drill_state"
+                            " WHERE last_utc IS NOT NULL")}
+                gone = sorted(d for d in touched if d not in live)
+                if gone:
+                    conn.execute(
+                        "DELETE FROM drill_day WHERE day IN (%s)"
+                        % ",".join("?" * len(gone)), gone)
+
+        # Raw payloads no surviving game references anymore go too; the
+        # ones other accounts still reference stay.
+        conn.execute(
+            "DELETE FROM raw_payload"
+            " WHERE id NOT IN (SELECT payload_id FROM game_payload)")
+
+        # --- per-player rows (identity itself stays) ----------------------
+        conn.execute("DELETE FROM habit_coach WHERE player_id = ?", (pid,))
+        conn.execute("DELETE FROM coach_report WHERE player_id = ?", (pid,))
+
+        # Rating history of EVERY handle of the session (the linked
+        # chess.com + lichess handles share one self_player_id).
+        pairs = ",".join("(?,?)" for _ in handles)
+        conn.execute(
+            f"DELETE FROM platform_rating WHERE (source, username) IN ({pairs})",
+            [v for pair in handles for v in pair])
+
+        # The session's settings row goes only when explicitly asked.
         if also_settings:
-            for t in SETTING_TABLES:
-                conn.execute(f"DELETE FROM {t}")
+            conn.execute(
+                "DELETE FROM account_config WHERE self_player_id = ?", (pid,))
+
         conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
     finally:
         conn.execute("PRAGMA foreign_keys=ON")
-    return {"tables": counts, "settings_reset": bool(also_settings)}
 
-
-def remove_backup_files(db_path: str | Path) -> list[str]:
-    """Delete every snapshot on disk (also_backups). Returns the removed
-    names; files outside the snapshot name pattern are never touched."""
-    folder = backups.backups_dir(db_path)
-    removed: list[str] = []
-    if folder.is_dir():
-        for p in sorted(folder.iterdir()):
-            if backups.NAME_RE.fullmatch(p.name):
-                p.unlink()
-                removed.append(p.name)
-    return removed
+    return {"games": len(game_ids),
+            "handles": [u for _, u in handles],
+            "settings_reset": also_settings}

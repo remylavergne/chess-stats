@@ -188,16 +188,14 @@ registerFr({
   "nothing older than the window to clear": "rien de plus ancien que la fenêtre à nettoyer",
   " and ": " et ",
   "Danger zone": "Zone sensible",
-  "Erases EVERY game, move, engine analysis, coach text, chat, drill, visit, favourite and rating — for every account of this database. Your login stays; settings and snapshots stay unless you tick a box. Blocked while a sync runs. No undo — this is the “delete the database file” button.":
-    "Efface TOUTES les parties, coups, analyses moteur, textes du coach, chats, drills, visites, favoris et classements — pour tous les comptes de cette base. Votre connexion reste ; les réglages et les copies restent sauf cases cochées. Bloqué tant qu'une synchro tourne. Aucun retour en arrière — c'est le bouton « supprimer le fichier de la base ».",
-  "Also erase settings (LLM, language, sync schedules)": "Effacer aussi les réglages (LLM, langue, horaires de synchro)",
-  "Also delete the snapshots on disk": "Supprimer aussi les copies sur disque",
+  "Erases EVERY game, move, engine analysis, coach text, chat, drill, visit, favourite and rating linked to {user} — on every site where this account plays (chess.com, lichess…). Data belonging to another login is untouched. The login stays (↻ re-sync can rebuild it). Blocked while a sync runs. No undo.":
+    "Efface TOUTES les parties, coups, analyses moteur, textes du coach, chats, drills, visites, favoris et classements liés à {user} — sur chaque site où ce compte joue (chess.com, lichess…). Les données d'un autre identifiant ne sont pas touchées. La connexion reste (↻ une synchro peut la reconstruire). Bloqué tant qu'une synchro tourne. Aucun retour en arrière.",
+  "Also erase this account's settings (LLM, language, sync schedules)": "Effacer aussi les réglages de ce compte (LLM, langue, horaires de synchro)",
   "Type {word} to confirm": "Saisissez {word} pour confirmer",
-  "Delete all data": "Supprimer toutes les données",
+  "Delete {user}'s data": "Supprimer les données de {user}",
   "deleting…": "suppression…",
-  "all data deleted — {n} game{plural}": "toutes les données supprimées — {n} partie{plural}",
-  " Settings erased too.": " Réglages effacés aussi.",
-  "{n} snapshot{plural} deleted.": "{n} copie(s) supprimée(s).",
+  "{n} game{plural} of {user} deleted": "{n} partie{plural} de {user} supprimée{plural}",
+  " Settings erased too.": " Réglages du compte effacés aussi.",
 });
 
 /** one text field + helper line; placeholder shows where the current value
@@ -425,21 +423,20 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
   );
 }
 
-/** Danger zone: the "delete the database file" button, minus the terminal.
- * Wipes every data table (games, analysis, coach texts, chats, drills,
- * visits, favourites, ratings, vectors, job history) for every account.
- * Identity (login) always stays; settings and on-disk snapshots stay
- * unless ticked — deleting the snapshots makes the wipe undoable through
- * a restore, which matches the local-first promise. Type the word to arm
- * the button; the server refuses while a sync job runs (409). No undo. */
-function DangerZoneCard({ onSettingsReset }: { onSettingsReset: () => void }) {
+/** Danger zone: the "delete this account" button, minus the SQL client.
+ * Wipes everything belonging to the DISPLAYED account — every game its
+ * session played, all rows derived from those games, its habit coach,
+ * reports and the rating history of every handle of the session. Other
+ * accounts are untouched; the login stays (↻ re-sync can rebuild);
+ * shared caches stay. Type the username to arm; the server refuses while
+ * a sync job runs (409). No undo. */
+function DangerZoneCard({ user, onSettingsReset }: {
+  user: string; onSettingsReset: () => void;
+}) {
   const t = useT();
-  const { lang } = useLang();
   const locale = useLocale();
-  const word = lang === "fr" ? "SUPPRIMER" : "DELETE";
   const [confirm, setConfirm] = useState("");
   const [alsoSettings, setAlsoSettings] = useState(false);
-  const [alsoBackups, setAlsoBackups] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -447,19 +444,12 @@ function DangerZoneCard({ onSettingsReset }: { onSettingsReset: () => void }) {
   async function wipe() {
     setBusy(true); setErr(null); setDone(null);
     try {
-      const r = await api.wipeData({ also_settings: alsoSettings,
-                                     also_backups: alsoBackups });
-      const n = r.tables["game"] ?? 0;
-      setDone(t("all data deleted — {n} game{plural}", {
-        n: n.toLocaleString(locale), plural: n === 1 ? "" : "s",
-      })
-        + (alsoSettings ? t(" Settings erased too.") : "")
-        + (r.backups_removed.length
-            ? t("{n} snapshot{plural} deleted.", {
-                n: r.backups_removed.length,
-                plural: r.backups_removed.length === 1 ? "" : "s",
-              })
-            : ""));
+      const r = await api.wipeAccountData(user,
+        { also_settings: alsoSettings });
+      const n = r.games;
+      setDone(t("{n} game{plural} of {user} deleted", {
+        n: n.toLocaleString(locale), plural: n === 1 ? "" : "s", user,
+      }) + (alsoSettings ? t(" Settings erased too.") : ""));
       setConfirm("");
       if (alsoSettings) onSettingsReset();
     } catch (e) {
@@ -476,25 +466,20 @@ function DangerZoneCard({ onSettingsReset }: { onSettingsReset: () => void }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <p className="text-xs text-muted-foreground">
-          {t("Erases EVERY game, move, engine analysis, coach text, chat, drill, visit, favourite and rating — for every account of this database. Your login stays; settings and snapshots stay unless you tick a box. Blocked while a sync runs. No undo — this is the “delete the database file” button.")}
+          {t("Erases EVERY game, move, engine analysis, coach text, chat, drill, visit, favourite and rating linked to {user} — on every site where this account plays (chess.com, lichess…). Data belonging to another login is untouched. The login stays (↻ re-sync can rebuild it). Blocked while a sync runs. No undo.", { user })}
         </p>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={alsoSettings}
                  onChange={(e) => setAlsoSettings(e.target.checked)} />
-          {t("Also erase settings (LLM, language, sync schedules)")}
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={alsoBackups}
-                 onChange={(e) => setAlsoBackups(e.target.checked)} />
-          {t("Also delete the snapshots on disk")}
+          {t("Also erase this account's settings (LLM, language, sync schedules)")}
         </label>
         <div className="flex items-center gap-2">
           <Input value={confirm} onChange={(e) => setConfirm(e.target.value)}
-                 placeholder={t("Type {word} to confirm", { word })}
+                 placeholder={t("Type {word} to confirm", { word: user })}
                  className="max-w-52" />
           <Button variant="destructive" onClick={wipe}
-                  disabled={busy || confirm !== word}>
-            {busy ? t("deleting…") : t("Delete all data")}
+                  disabled={busy || confirm !== user}>
+            {busy ? t("deleting…") : t("Delete {user}'s data", { user })}
           </Button>
         </div>
         {err && <span className="text-sm text-destructive">{err}</span>}
@@ -1089,7 +1074,7 @@ export function SettingsPage({ user, onAccounts }:
 
       <DbCard />
 
-      <DangerZoneCard onSettingsReset={reload} />
+      <DangerZoneCard user={user} onSettingsReset={reload} />
 
       <div className="flex items-center gap-2">
         <Button onClick={save} disabled={busy}>{busy ? t("saving…") : t("save")}</Button>

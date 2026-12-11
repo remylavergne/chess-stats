@@ -3,14 +3,15 @@
 Catalog of everything the app does today, with the use case each one serves.
 Dates refer to when it shipped (see CHANGELOG.md).
 
-## Danger zone — delete everything (2026-12-11)
-- **One-button full wipe** — Settings → Danger zone erases every game,
-  analysis, coach text, chat, drill, visit, favourite and rating of all
-  accounts (type SUPPRIMER/DELETE to arm; refused while a sync runs).
-  Your login stays; settings and snapshots stay unless you tick their
-  boxes — and deleting the snapshots makes the wipe irreversible, which
-  matches the local-first promise. *Use: start over, or hand the app to
-  someone else without leaking your data.*
+## Danger zone — delete one account (2026-12-11)
+- **Per-account wipe** — Settings → Danger zone erases everything
+  belonging to the displayed account: every game its session played, all
+  derived rows (moves, labels, drills, coach texts, chats, visits,
+  favourites, accuracy), its habit coach, reports and the rating history
+  of all its handles (type the username to arm; refused while a sync
+  runs). Other accounts are untouched and the login stays (↻ re-sync can
+  rebuild it); the account's settings go only when ticked. *Use: delete
+  one account's history without touching the others.*
 
 ## Auto-coach — bulk-import guard (2026-12-11)
 - **LLM debriefs scoped to the N most recent new games** — every sync

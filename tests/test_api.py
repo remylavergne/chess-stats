@@ -948,42 +948,134 @@ def test_auto_coach_breaker_stops_after_3_failures(tmp_path, monkeypatch):
 
 # ------------------------------------------------------------ danger zone
 
-def test_wipe_all_data(tmp_path):
-    """DELETE /api/settings/data empties every data table; identity and
-    settings survive (no also_settings)."""
-    db = tmp_path / "wipe.db"
-    c = TestClient(create_app(db, adapter_factory=StubAdapter,
-                              standard_params=FAST_STANDARD,
-                              brilliant_params=FAST_BRILLIANT,
-                              auto_coach=False))
+OTHER = "autre-joueur"          # second account: must survive the wipe
+
+
+def _seed_other_account(db, pid=91):
+    """A second session (lichess handle) with one game, one move, one
+    position and one platform_rating row — wiping another account must not
+    touch any of it. FK-safe: the move references a real position."""
+    w = open_db(db)
+    w.execute("INSERT INTO player (id, name, kind, account_id, source,"
+              " source_username) VALUES (?,?,?,?,?,?)",
+              (pid, OTHER, "self", None, "lichess", OTHER))
+    w.execute("INSERT INTO account (id, source, username, added_utc,"
+              " self_player_id) VALUES (?,?,?,?,?)",
+              (pid, "lichess", OTHER, 0, pid))
+    w.execute("INSERT INTO game (id, source, source_game_id, rules,"
+              " time_class, start_utc, result) VALUES (?,?,?,?,?,?,?)",
+              (900, "lichess", "GAME_OTHER", "chess", "blitz", 1733788800000,
+               "white"))
+    w.execute("INSERT INTO game_player (game_id, player_id, color)"
+              " VALUES (?,?,?)", (900, pid, "white"))
+    w.execute("INSERT INTO position (id, fen, hash64, is_start, piece_count)"
+              " VALUES (?,?,?,?,?)",
+              (9001, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"
+               " 0 1", 1, 0, 32))
+    w.execute("INSERT INTO move (id, game_id, ply, san, uci, piece, from_sq,"
+              " to_sq, played_position_id, next_position_id, gave_check,"
+              " is_capture, is_castle) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (90001, 900, 1, "e4", "e2e4", "pawn", "e2", "e4", 9001, 9001,
+               0, 0, 0))
+    w.execute("INSERT INTO platform_rating (source, username, payload,"
+              " fetched_utc) VALUES (?,?,?,?)",
+              ("lichess", OTHER, "{}", 0))
+    w.commit()
+    w.close()
+
+
+def _app(db):
+    return TestClient(create_app(db, adapter_factory=StubAdapter,
+                                 standard_params=FAST_STANDARD,
+                                 brilliant_params=FAST_BRILLIANT,
+                                 auto_coach=False))
+
+
+def test_wipe_account_scoped(tmp_path):
+    """The displayed account's games + derived rows + rating history (ALL
+    handles of its session) go; the OTHER account and its data stay; the
+    wiped login stays too (↻ re-sync can rebuild)."""
+    db = tmp_path / "wipe-acct.db"
+    c = _app(db)
     r = c.post("/refresh", json={"username": USERNAME, "analyze": False})
     job = _wait_job(c, r.json()["job_id"])
     assert job["status"] == "complete", job["error"]
-    n = len(c.get("/games", params={"limit": 500}).json())
-    assert n > 0
-    c.post("/settings", params={"account": USERNAME},
-           json={"settings": {"auto_coach_last_n": 7}})
-    res = c.request("DELETE", "/api/settings/data", json={}).json()
-    assert res["tables"]["game"] == n
-    assert res["settings_reset"] is False
-    assert res["backups_removed"] == []
+    # n = the games the account actually played (game_player link); the
+    # fixture set also holds one game with no player rows at all — it is
+    # nobody's data and the scoped wipe must leave it alone.
     w = open_db(db)
-    for tbl in ("game", "move", "move_label", "game_visit", "job"):
-        assert w.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0] == 0, tbl
-    assert w.execute("SELECT COUNT(*) FROM player").fetchone()[0] >= 1
+    pid = w.execute("SELECT self_player_id FROM account WHERE username = ?",
+                    (USERNAME,)).fetchone()[0]
+    n = w.execute("SELECT COUNT(*) FROM game_player WHERE player_id = ?",
+                  (pid,)).fetchone()[0]
+    total_before = w.execute("SELECT COUNT(*) FROM game").fetchone()[0]
     w.close()
-    st = c.get("/settings", params={"account": USERNAME}).json()
-    assert st["settings"]["auto_coach_last_n"] == 7   # settings survived
+    assert n > 0
+    # rating history on both handles of the session + per-player rows
+    w = open_db(db)
+    w.execute("INSERT INTO account (id, source, username, added_utc,"
+              " self_player_id) VALUES (?,?,?,?,?)",
+              (50, "lichess", "faakhy-lien", 0, pid))
+    w.execute("INSERT INTO platform_rating (source, username, payload,"
+              " fetched_utc) VALUES ('chesscom', ?, '{}', 0)", (USERNAME,))
+    w.execute("INSERT INTO platform_rating (source, username, payload,"
+              " fetched_utc) VALUES ('lichess', 'faakhy-lien', '{}', 0)")
+    w.execute("INSERT INTO habit_coach (player_id, model, body_md,"
+              " stats_payload, lang, fit_utc, updated_utc)"
+              " VALUES (?, 'm', 'b', '{}', 'en', 0, 0)", (pid,))
+    w.execute("INSERT INTO coach_report (id, period_start_utc,"
+              " period_end_utc, model, stats_payload, report_md,"
+              " created_utc, title, lang, player_id)"
+              " VALUES (77, 0, 0, 'm', '{}', 'r', 0, 't', 'en', ?)", (pid,))
+    w.commit()
+    w.close()
+    _seed_other_account(db)
+
+    res = c.request("DELETE", "/api/accounts/data",
+                    json={"username": USERNAME}).json()
+    assert res["games"] == n
+    assert set(res["handles"]) == {USERNAME, "faakhy-lien"}
+    assert res["settings_reset"] is False
+
+    w = open_db(db)
+    # the session's games and every row keyed to them: gone
+    assert w.execute("SELECT COUNT(*) FROM game_player WHERE player_id = ?",
+                     (pid,)).fetchone()[0] == 0
+    # 900 (the other account's game) + the fixture's unlinked orphan
+    # survive: the orphan carries no player rows — it is nobody's data.
+    assert w.execute("SELECT COUNT(*) FROM game").fetchone()[0] == 1 + total_before - n
+    assert w.execute("SELECT COUNT(*) FROM move").fetchone()[0] == 1  # 90001
+    # per-player rows: gone
+    assert w.execute("SELECT COUNT(*) FROM habit_coach WHERE player_id = ?",
+                     (pid,)).fetchone()[0] == 0
+    assert w.execute("SELECT COUNT(*) FROM coach_report WHERE player_id = ?",
+                     (pid,)).fetchone()[0] == 0
+    # rating history of BOTH handles: gone; the other account's: stays
+    for handle in (USERNAME, "faakhy-lien"):
+        assert w.execute("SELECT COUNT(*) FROM platform_rating"
+                         " WHERE username = ?", (handle,)).fetchone()[0] == 0
+    assert w.execute("SELECT COUNT(*) FROM platform_rating"
+                     " WHERE username = ?", (OTHER,)).fetchone()[0] == 1
+    # identity stays for both sessions
+    assert w.execute("SELECT COUNT(*) FROM player WHERE id = ?",
+                     (pid,)).fetchone()[0] == 1
+    assert w.execute("SELECT COUNT(*) FROM account WHERE username = ?",
+                     (USERNAME,)).fetchone()[0] == 1
+    # the other account is intact
+    assert w.execute("SELECT COUNT(*) FROM game WHERE id = 900").fetchone()[0] == 1
+    assert w.execute("SELECT COUNT(*) FROM player WHERE id = 91").fetchone()[0] == 1
+    w.close()
+    # what remains: the games the account never linked (fixture orphan)
+    # + the other account's game
+    assert len(c.get("/games", params={"limit": 500}).json()) == total_before - n + 1
 
 
 def test_wipe_settings_option(tmp_path):
-    """also_settings=True drops the config rows: the account setting is
-    back to its default afterwards."""
+    """also_settings=True drops the session's account_config row only: the
+    wiped account's settings reset to defaults, the other account's stay,
+    app_config (global) is never touched."""
     db = tmp_path / "wipe-settings.db"
-    c = TestClient(create_app(db, adapter_factory=StubAdapter,
-                              standard_params=FAST_STANDARD,
-                              brilliant_params=FAST_BRILLIANT,
-                              auto_coach=False))
+    c = _app(db)
     r = c.post("/refresh", json={"username": USERNAME, "analyze": False})
     job = _wait_job(c, r.json()["job_id"])
     assert job["status"] == "complete", job["error"]
@@ -991,51 +1083,91 @@ def test_wipe_settings_option(tmp_path):
            json={"settings": {"auto_coach_last_n": 5}})
     st0 = c.get("/settings", params={"account": USERNAME}).json()
     assert st0["settings"]["auto_coach_last_n"] == 5
-    res = c.request("DELETE", "/api/settings/data",
-                    json={"also_settings": True}).json()
+    _seed_other_account(db)
+    w = open_db(db)
+    w.execute("INSERT INTO account_config (self_player_id, settings)"
+              " VALUES (91, '{}')")
+    w.commit()
+    w.close()
+    res = c.request("DELETE", "/api/accounts/data",
+                    json={"username": USERNAME,
+                          "also_settings": True}).json()
     assert res["settings_reset"] is True
     st = c.get("/settings", params={"account": USERNAME}).json()
     assert st["settings"]["auto_coach_last_n"] == 20   # default restored
-
-
-def test_wipe_backups_option(tmp_path):
-    """Snapshots on disk survive a plain wipe and go with also_backups;
-    files outside the snapshot-name pattern are never touched."""
-    db = tmp_path / "wipe-backups.db"
-    c = TestClient(create_app(db, adapter_factory=StubAdapter,
-                              standard_params=FAST_STANDARD,
-                              brilliant_params=FAST_BRILLIANT,
-                              auto_coach=False))
-    folder = db.parent / "backups"
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "chessstats-2026-01-01-0000.db").write_bytes(b"x")
-    (folder / "notes.db").write_bytes(b"x")     # not a snapshot name
-    res = c.request("DELETE", "/api/settings/data", json={}).json()
-    assert res["backups_removed"] == []
-    assert (folder / "chessstats-2026-01-01-0000.db").exists()
-    res = c.request("DELETE", "/api/settings/data",
-                    json={"also_backups": True}).json()
-    assert res["backups_removed"] == ["chessstats-2026-01-01-0000.db"]
-    assert not (folder / "chessstats-2026-01-01-0000.db").exists()
-    assert (folder / "notes.db").exists()
+    w = open_db(db)
+    assert w.execute("SELECT COUNT(*) FROM account_config"
+                     " WHERE self_player_id = 91").fetchone()[0] == 1
+    w.close()
 
 
 def test_wipe_blocked_while_job_running(tmp_path):
     """409 while a sync/analysis job runs — the wipe must not fight the
     writer (same guard as the purge and the backup run)."""
     db = tmp_path / "wipe-busy.db"
-    c = TestClient(create_app(db, adapter_factory=StubAdapter,
-                              standard_params=FAST_STANDARD,
-                              brilliant_params=FAST_BRILLIANT,
-                              auto_coach=False))
+    c = _app(db)
     w = open_db(db)
     w.execute("INSERT INTO job (kind, status, created_utc) "
              "VALUES ('report', 'running', 0)")
     w.commit()
     w.close()
-    r = c.request("DELETE", "/api/settings/data", json={})
+    r = c.request("DELETE", "/api/accounts/data", json={"username": USERNAME})
     assert r.status_code == 409
+
+
+def test_wipe_unknown_handle_and_drill_days(tmp_path):
+    """Unknown handle → 404 (never a silent success). drill_day rows are
+    account-less daily tallies: a touched day goes when no surviving
+    drill_state maps to that local day anymore, and stays when another
+    account practiced the same day (its row carries real practice)."""
+    db = tmp_path / "wipe-drill.db"
+    c = _app(db)
+    r = c.request("DELETE", "/api/accounts/data", json={"username": "nobody"})
+    assert r.status_code == 404
+
+    r = c.post("/refresh", json={"username": USERNAME, "analyze": False})
+    job = _wait_job(c, r.json()["job_id"])
+    assert job["status"] == "complete", job["error"]
+    now = int(time.time() * 1000)
+    day_sole = time.strftime("%Y-%m-%d",
+                             time.localtime((now - 172_800_000) / 1000))
+    day_shared = time.strftime("%Y-%m-%d",
+                               time.localtime((now - 86_400_000) / 1000))
+    _seed_other_account(db)
     w = open_db(db)
-    w.execute("DELETE FROM job")
+    pid = w.execute("SELECT self_player_id FROM account WHERE username = ?",
+                    (USERNAME,)).fetchone()[0]
+    move_a, move_b = [r[0] for r in w.execute(
+        "SELECT m.id FROM move m JOIN game g ON g.id = m.game_id"
+        " JOIN game_player gp ON gp.game_id = g.id"
+        " WHERE gp.player_id = ? ORDER BY m.id LIMIT 2", (pid,))]
+    # the wiped account practiced day_sole (its only practitioner) and
+    # day_shared (the other account practiced that day too)
+    for move_id, when in ((move_a, now - 172_800_000),
+                          (move_b, now - 86_400_000)):
+        w.execute("INSERT INTO drill_state (move_id, due_utc, lapses,"
+                  " successes, interval_min, last_utc, last_result,"
+                  " last_solve_ms, priority) VALUES (?, 0, 0, 0, 10, ?,"
+                  " 'good', 1200, 1)", (move_id, when))
+    # the other account's drill on the shared day (real move, FK-safe)
+    w.execute("INSERT INTO drill_state (move_id, due_utc, lapses, successes,"
+              " interval_min, last_utc, last_result, last_solve_ms, priority)"
+              " VALUES (90001, 0, 0, 0, 10, ?, 'best', 900, 1)",
+              (now - 86_400_000,))
+    w.execute("INSERT INTO drill_day (day, drills, hits, solve_ms, solve_n)"
+              " VALUES (?, 1, 1, 1200, 1)", (day_sole,))
+    w.execute("INSERT INTO drill_day (day, drills, hits, solve_ms, solve_n)"
+              " VALUES (?, 2, 2, 2100, 2)", (day_shared,))
     w.commit()
+    w.close()
+
+    res = c.request("DELETE", "/api/accounts/data",
+                    json={"username": USERNAME}).json()
+    assert res["games"] > 0
+    w = open_db(db)
+    days = [r[0] for r in w.execute("SELECT day FROM drill_day")]
+    assert day_sole not in days       # sole practitioner gone -> row goes
+    assert day_shared in days         # shared day -> row stays
+    assert w.execute("SELECT COUNT(*) FROM drill_state WHERE move_id = 90001"
+                     ).fetchone()[0] == 1   # other account's drill intact
     w.close()
