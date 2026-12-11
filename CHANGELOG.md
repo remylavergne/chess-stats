@@ -5,6 +5,15 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Favicon + app logo, clay edition** — the Dec-2 favicon (dark
+  `#262626` tile, pre-clay) is replaced by the brand mark: a violet
+  gradient tile (`#7d81f7`→`#585ce6`, rx 11) with the white rook whose
+  crenellations are rising stat bars, rounded. The same asset now sits
+  next to the in-app brand (header + login card) and on the landing
+  (brand + hero); `apple-touch-icon.png` (180 px, rasterized) added;
+  theme-color metas follow the canvas tokens (light `#e0e0e0` / dark
+  `#1e1a16`) instead of the stale `#262626`. *Use: one identity across
+  tab, home screen and landing.*
 - **README captures re-shot** — all six docs screenshots (dashboard,
   games, game-viewer, patterns, drills, coach) re-captured at 1440×900
   EN after the nav-icon and stat-tile changes; the landing og:image

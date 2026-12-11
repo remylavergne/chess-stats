@@ -151,7 +151,7 @@ export default function App() {
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-950 to-slate-900 text-slate-100">
         <Card className="w-[min(24rem,calc(100vw-2rem))]">
           <CardHeader>
-            <CardTitle>chess-stats</CardTitle>
+            <CardTitle className="flex items-center gap-2.5"><img src="/favicon.svg" alt="" width={26} height={26} />chess-stats</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <p className="text-sm text-muted-foreground">
@@ -213,7 +213,7 @@ export default function App() {
         <>
           <div className="relative">
           <header className="max-w-6xl mx-auto px-4 pt-4 flex items-center gap-2 flex-wrap">
-            <span className="font-semibold mr-2">chess-stats</span>
+            <span className="mr-2 inline-flex items-center gap-2 font-semibold"><img src="/favicon.svg" alt="" width={22} height={22} />chess-stats</span>
             <button type="button" onClick={() => setMenuOpen((v) => !v)}
                     aria-label={t("sections")} aria-expanded={menuOpen} aria-controls="mobile-menu"
                     className="relative sm:hidden flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer">
