@@ -5,6 +5,20 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Dashboard tiles restacked: label gets its own full-width row** —
+  the `max-w-6xl` container caps the seven columns at ≈74 px whatever
+  the window width, so side-by-side labels overflowed (« BLUNDERS+
+  MISTAKES » ≈ 135 px unbreakable, « (CHESS.COM) » ≈ 80 px) or pushed
+  values out of alignment. Each tile now stacks: label on its own
+  ≈118 px row (fixed two-line reservation keeps values aligned), then
+  icon + value, then the sub-line; labels shortened — « errors / game »
+  (FR « erreurs / partie », wording the games page already uses) and
+  « chess.com rating » / « lichess rating » (FR « Elo chess.com » /
+  « Elo lichess »), help-panel terms in sync; labels wrap through an
+  inner span (`min-w-0 break-words` — `break-words` alone on the flex
+  container is inert: the anonymous flex item never shrinks below
+  min-content). *Use: one tile row, values aligned, at every window
+  width.*
 - **Fix: dashboard 404s when the login is a profile name** — every
   `/dashboard/*` route resolved the account through `stats._self_player`,
   a handle-only lookup, so a session signed in under its profile name (the
