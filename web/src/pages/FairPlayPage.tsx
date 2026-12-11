@@ -1,0 +1,249 @@
+import { useEffect, useState } from "react";
+import { api, type FairPlayFlagged, type RepeatOffender } from "@/lib/api";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FairPlayDot, SIGNAL_NAME } from "@/components/viewer/FairPlayDot";
+import { SiteIcon } from "@/components/SiteIcon";
+import { registerFr, useLocale, useT } from "@/lib/i18n";
+import { Shield, ShieldCheck, Eye, AlertTriangle, ShieldAlert, HelpCircle, type LucideIcon } from "lucide-react";
+
+// Page-local FR entries. Signal NAMES are registered by FairPlayDot (shared
+// source); this page adds the plain-language glossary + section copy. The ask
+// was explanations a non-expert can follow — no jargon, honest about limits.
+registerFr({
+  "fair-play": "fair-play",
+  "Fair-play — why an opponent gets flagged":
+    "Fair-play — pourquoi un adversaire est signalé",
+  "These are heuristics, not proof: every signal is computed from the engine analysis of your own games, and a player is only flagged when several combine. The goal is to point at opponents worth a second look — never to accuse. One odd signal on its own means nothing.":
+    "Ce sont des heuristiques, pas des preuves : chaque signal est calculé à partir de l’analyse moteur de tes propres parties, et un joueur n’est signalé que lorsque plusieurs se combinent. Le but est de pointer les adversaires à regarder de plus près — jamais d’accuser. Un signal isolé ne veut rien dire.",
+  "game(s) analyzed": "partie(s) analysée(s)",
+  "no flags": "sans alerte",
+  "worth a second look": "à regarder",
+  "suspicious": "suspect",
+  "highly suspicious": "très suspect",
+  "not enough data": "données insuffisantes",
+  "Understanding the signals": "Comprendre les signaux",
+  "Flagged games — {n} game(s)": "Parties signalées — {n} partie(s)",
+  "Repeat suspects — flagged in 2 or more games":
+    "Suspects récidivistes — signalés dans 2 parties ou plus",
+  "flagged in {flagged} of {games}": "signalé dans {flagged} sur {games}",
+  "no flagged games — the fair-play pass is clean for now":
+    "aucune partie signalée — le fair-play est propre pour l’instant",
+  "{count} suspicious or worse opponent(s)":
+    "{count} adversaire(s) suspect(s) ou pire",
+  // glossary — plain-language descriptions (English keys → FR)
+  "How precisely you play in complex middlegame positions, compared with players of a similar rating. Sitting far above your rating band can mean help.":
+    "La précision de jeu en milieu de partie sur des positions complexes, comparée aux joueurs d’un rating similaire. Être très au-dessus de sa bande de rating peut signifier une aide.",
+  "The share of moves that are the engine’s absolute best. Humans rarely sustain this level move after move.":
+    "La part de coups qui sont le meilleur coup absolu du moteur. Les humains y parviennent rarement coup après coup.",
+  "Time spent per move is unnaturally regular — like a machine. Humans vary their thinking.":
+    "Le temps passé par coup est anormalement régulier — comme une machine. Les humains varient leur réflexion.",
+  "A run of engine-best moves played in very short time — hard for a human to produce.":
+    "Une série de coups parfaits joués en très peu de temps — difficile pour un humain.",
+  "Thinking time does not grow with how hard the position is. A human slows down in complex positions; a bot’s delay ignores difficulty.":
+    "Le temps de réflexion n’augmente pas avec la difficulté de la position. Un humain ralentit sur les positions complexes ; le délai d’un bot ignore la difficulté.",
+  "Imperfect moves that still sit inside the engine’s top candidate lines (MultiPV). Human errors usually leave the engine’s lines.":
+    "Des coups imparfaits qui restent dans les meilleures lignes du moteur (MultiPV). Les erreurs humaines sortent généralement des lignes moteur.",
+  "Playing far above what the rating should produce — a 400 moving like a 2000. The rating and the quality of play don’t match.":
+    "Jouer bien au-dessus de ce que le rating devrait produire — un 400 qui joue comme un 2000. Le rating et la qualité du jeu ne correspondent pas.",
+});
+
+// glossary order matches the signal keys the scorer emits.
+const GLOSSARY: { key: string; desc: string }[] = [
+  { key: "midgame_accuracy",
+    desc: "How precisely you play in complex middlegame positions, compared with players of a similar rating. Sitting far above your rating band can mean help." },
+  { key: "perfect_rate",
+    desc: "The share of moves that are the engine’s absolute best. Humans rarely sustain this level move after move." },
+  { key: "flat_clock",
+    desc: "Time spent per move is unnaturally regular — like a machine. Humans vary their thinking." },
+  { key: "fast_perfect_burst",
+    desc: "A run of engine-best moves played in very short time — hard for a human to produce." },
+  { key: "timing_vs_difficulty",
+    desc: "Thinking time does not grow with how hard the position is. A human slows down in complex positions; a bot’s delay ignores difficulty." },
+  { key: "engine_line_deviation",
+    desc: "Imperfect moves that still sit inside the engine’s top candidate lines (MultiPV). Human errors usually leave the engine’s lines." },
+  { key: "rating_plausibility",
+    desc: "Playing far above what the rating should produce — a 400 moving like a 2000. The rating and the quality of play don’t match." },
+];
+
+function signalName(t: (k: string) => string, key: string): string {
+  return key in SIGNAL_NAME ? t(SIGNAL_NAME[key]) : key;
+}
+
+function LevelTile({ label, value, Icon, color }: {
+  label: string; value: string; Icon: LucideIcon; color: string;
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 shadow-clay">
+      <span className="flex min-h-[2.5em] items-center text-xs font-semibold uppercase leading-tight tracking-wide text-muted-foreground">
+        <span className="min-w-0 break-words">{label}</span>
+      </span>
+      <div className="flex items-center gap-3">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full"
+              style={{ background: `color-mix(in oklab, ${color} 15%, transparent)`, color }}>
+          <Icon className="size-4" strokeWidth={2.25} />
+        </span>
+        <span className="min-w-0 text-2xl font-bold leading-none tracking-tight tabular-nums">{value}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Dedicated fair-play tab: a plain-language glossary of the suspicion
+ * signals, the games flagged watch-or-worse (with the signals that fired),
+ * and the repeat suspects. Everything here is derived from the same engine
+ * analysis the per-game dot uses — this page just makes it legible. */
+export function FairPlayPage({ user, onOpen }:
+  { user: string; onOpen: (id: number) => void }) {
+  const t = useT();
+  const locale = useLocale();
+  const [flagged, setFlagged] = useState<FairPlayFlagged | null>(null);
+  const [offenders, setOffenders] = useState<RepeatOffender[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    api.fairplayFlagged(user)
+      .then(setFlagged)
+      .catch((e) => setErr(String(e instanceof Error ? e.message : e)));
+    api.repeatOffenders(user)
+      .then((r) => setOffenders(r.offenders))
+      .catch(() => {});
+  }, [user]);
+
+  const counts = flagged?.counts;
+  const total = counts
+    ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
+
+  return (
+    <div className="max-w-3xl mx-auto px-4 py-6 flex flex-col gap-4">
+      <div>
+        <h1 className="text-lg font-semibold">
+          {t("Fair-play — why an opponent gets flagged")}
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          {t("These are heuristics, not proof: every signal is computed from the engine analysis of your own games, and a player is only flagged when several combine. The goal is to point at opponents worth a second look — never to accuse. One odd signal on its own means nothing.")}
+        </p>
+      </div>
+
+      {err && <p className="text-sm text-destructive">{err}</p>}
+
+      {counts && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <LevelTile label={t("game(s) analyzed")} value={total.toLocaleString(locale)}
+                     Icon={Shield} color="var(--primary)" />
+          <LevelTile label={t("no flags")} value={counts.clear.toLocaleString(locale)}
+                     Icon={ShieldCheck} color="var(--success)" />
+          <LevelTile label={t("worth a second look")} value={counts.watch.toLocaleString(locale)}
+                     Icon={Eye} color="var(--warning)" />
+          <LevelTile label={t("suspicious")} value={counts.suspicious.toLocaleString(locale)}
+                     Icon={AlertTriangle} color="var(--error)" />
+          <LevelTile label={t("highly suspicious")} value={counts.highly_suspicious.toLocaleString(locale)}
+                     Icon={ShieldAlert} color="var(--error)" />
+          <LevelTile label={t("not enough data")} value={counts.unknown.toLocaleString(locale)}
+                     Icon={HelpCircle} color="var(--muted-foreground)" />
+        </div>
+      )}
+
+      <details className="rounded-lg border border-foreground/10 bg-muted/40 px-3 py-2">
+        <summary className="cursor-pointer text-sm font-medium">
+          {t("Understanding the signals")}
+        </summary>
+        <ul className="mt-2 flex flex-col gap-2">
+          {GLOSSARY.map((g) => (
+            <li key={g.key} className="text-sm">
+              <span className="font-medium">{signalName(t, g.key)}</span>
+              {" — "}
+              <span className="text-muted-foreground">{t(g.desc)}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+
+      {flagged && flagged.flagged.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          {t("no flagged games — the fair-play pass is clean for now")}
+        </p>
+      )}
+
+      {flagged && flagged.flagged.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">
+              {t("Flagged games — {n} game(s)", { n: flagged.flagged.length })}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            {flagged.flagged.map((g) => (
+              <div key={g.game_id}
+                   className="flex items-center gap-2 text-sm flex-wrap">
+                <button className="underline underline-offset-2 text-left"
+                        onClick={() => onOpen(g.game_id)}>
+                  {g.date
+                    ? new Date(g.date).toLocaleDateString(locale)
+                    : `#${g.game_id}`}
+                </button>
+                <SiteIcon site={g.source} />
+                <span className="font-mono text-xs">{g.opponent ?? "—"}</span>
+                {g.rating != null && (
+                  <span className="text-xs text-muted-foreground">
+                    {g.rating}
+                  </span>
+                )}
+                <FairPlayDot fp={g.dual.strict} fpLoose={g.dual.loose} />
+                <span className="flex gap-1 flex-wrap">
+                  {g.dual.strict.signals
+                    .filter((s) => s.verdict !== "normal")
+                    .map((s) => (
+                      <span key={s.key}
+                            className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
+                        {signalName(t, s.key)} · {t(s.verdict)}
+                      </span>
+                    ))}
+                </span>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {offenders.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">
+              {t("Repeat suspects — flagged in 2 or more games")}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-1.5">
+            {offenders.map((o) => (
+              <details key={`${o.source}:${o.username}`}>
+                <summary className="flex items-center gap-2 text-sm cursor-pointer">
+                  <SiteIcon site={o.source} />
+                  <span className="font-mono text-xs">{o.username}</span>
+                  {o.rating != null && (
+                    <span className="text-xs text-muted-foreground">
+                      {o.rating}
+                    </span>
+                  )}
+                  <FairPlayDot level={o.worst_level} />
+                  <span className="text-xs text-muted-foreground">
+                    {t("flagged in {flagged} of {games}",
+                       { flagged: o.flagged, games: o.games })}
+                  </span>
+                </summary>
+                <div className="mt-1 flex gap-2 flex-wrap pl-5">
+                  {o.game_ids.map((gid) => (
+                    <button key={gid}
+                            className="text-xs underline underline-offset-2 text-muted-foreground"
+                            onClick={() => onOpen(gid)}>
+                      #{gid}
+                    </button>
+                  ))}
+                </div>
+              </details>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

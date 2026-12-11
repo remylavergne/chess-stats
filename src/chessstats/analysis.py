@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 import chess
 
+from . import fairplay
 from .core.contracts import (
     AlternativeEval,
     Evaluation,
@@ -454,6 +455,9 @@ class Analyzer:
             self.mark_skipped_variants(variant_ids, std.eval_run_id)
         if unsearchable_ids:
             self.mark_skipped_variants(unsearchable_ids, std.eval_run_id)
+        # This campaign wrote labels/evaluations: every cached fair-play
+        # level is stale now (the global reference moved with the new games).
+        fairplay.invalidate_level_cache()
         return {"standard": std, "brilliant_candidates": len(cands),
                 "brilliant": br, "labels_written": labels,
                 "games_skipped": len(variant_ids) + len(unsearchable_ids)}
