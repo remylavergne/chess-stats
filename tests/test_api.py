@@ -1236,6 +1236,36 @@ def test_rename_session(tmp_path):
     assert r2.status_code == 200 and r2.json()["display_name"] == "old name"
 
 
+def test_dashboard_resolves_profile_name(tmp_path):
+    """Regression (real bug): every /dashboard/* route resolved the account
+    through stats._self_player — a handle-only lookup — so a session signed
+    in under its profile name (the norm since profiles) got 404 « no self
+    player » across the whole dashboard. Resolution now delegates to
+    db.session_for: handle OR profile name; unknown names still 404."""
+    db = tmp_path / "dashname.db"
+    c = _app(db)
+    w = open_db(db)
+    w.execute("INSERT INTO account (id, source, username, added_utc)"
+              " VALUES (42, 'chesscom', ?, 0)", (USERNAME,))
+    w.execute("INSERT INTO player (id, name, kind, account_id)"
+              " VALUES (420, ?, 'self', 42)", (USERNAME,))
+    w.execute("UPDATE account SET self_player_id=420 WHERE id=42")
+    w.execute("INSERT INTO label_policy (name, definition, definition_hash,"
+              " created_utc) VALUES ('chesscom_like_v2', '{}', 'x', 0)")
+    w.commit()
+    w.close()
+    pid = c.post("/api/profiles", json={"name": "Dashname"}).json()["self_player_id"]
+    assert pid
+    # the profile name resolves on the dashboard (zero games → empty 200)
+    r = c.get("/api/dashboard/rating", params={"account": "Dashname"})
+    assert r.status_code == 200, r.text
+    # the linked handle still resolves; unknown names still 404
+    assert c.get("/api/dashboard/rating",
+                 params={"account": USERNAME}).status_code == 200
+    assert c.get("/api/dashboard/rating",
+                 params={"account": "no-such-thing"}).status_code == 404
+
+
 def test_wipe_by_profile_name(tmp_path):
     """Wipe resolves a profile name even with zero linked handles (the
     rating-history delete must not fire on an empty handle list), and a

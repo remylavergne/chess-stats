@@ -14,6 +14,8 @@ import datetime
 import sqlite3
 import time
 
+from chessstats.db import session_for
+
 ACC_SQL = "100.0 * (1.0 - AVG(MIN(1.5, 10.0 * MAX(0.0, ml.wc_loss))))"
 
 LABELS = ["brilliant", "best", "excellent", "good",
@@ -27,16 +29,13 @@ _PHASE_CASE = ("CASE WHEN pos.piece_count >= 28 THEN 'opening' "
 
 
 def _self_player(conn: sqlite3.Connection, account: str) -> int:
-    # a username resolves to its session's canonical self player, whichever
-    # of the session's handles was used (self_player_id link, or the legacy
-    # account_id ownership for unlinked rows)
-    row = conn.execute(
-        """SELECT p.id FROM player p
-           JOIN account a ON (a.self_player_id = p.id OR a.id = p.account_id)
-           WHERE a.username=? AND p.kind='self' LIMIT 1""", (account,)).fetchone()
-    if not row:
+    # a handle OR a profile name resolves to its session's canonical self
+    # player — same rules as the rest of the API (db.session_for): handle
+    # lookup first, then the player-name fallback for handleless profiles
+    sess = session_for(conn, account)
+    if sess is None:
         raise KeyError(f"no self player for account {account!r}")
-    return row["id"]
+    return sess["self_player_id"]
 
 
 def _policy(conn: sqlite3.Connection, policy: str) -> int:

@@ -5,6 +5,12 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Fix: dashboard 404s when the login is a profile name** — every
+  `/dashboard/*` route resolved the account through `stats._self_player`,
+  a handle-only lookup, so a session signed in under its profile name (the
+  norm since profiles) got « no self player » 404s across the whole
+  dashboard. Resolution now delegates to `db.session_for` (handle OR
+  profile name) like every other data route; regression test added.
 - **Settings: "unsaved changes" indicator** — an amber dot + label next to
   the save button appears whenever the form differs from the last server
   state (loaded or saved). The immediate language switch doesn't trip it;
