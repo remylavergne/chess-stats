@@ -4,6 +4,17 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-11
+- **Dashboard stat tiles re-aligned, title-first** — the seven headline
+  tiles (games, both ratings, both accuracies, errors per game, best-move
+  %) move from "value beside the icon, tiny label underneath" to
+  icon-left + one text column: uppercase micro-label on top, bold
+  tabular-nums value, sub-line last — a single left edge for all three,
+  icon centered on the column. Labels reserve two lines of height, so
+  every tile's value and sub sit at the same Y even when a label wraps
+  ("rating (chess.com)"). *Use: read the headline numbers in order —
+  title, value, detail — with the row aligned.*
+
 ## 2026-12-10
 - **Landing page on GitHub Pages** — `landing/index.html`: one static
   clay-themed page presenting the app (hero + 6 feature cards + 4 fresh

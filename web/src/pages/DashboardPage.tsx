@@ -331,23 +331,27 @@ function Term({ label, tip, value }: { label: string; tip: string; value: ReactN
   );
 }
 
-// journey "by the numbers" tile language: icon in a chart-tinted circle,
-// bold value beside it, uppercase micro-label + optional sub below
+// journey "by the numbers" tile language: icon in a chart-tinted circle
+// beside a title-first text column (uppercase micro-label, bold tabular
+// value, optional sub); the label reserves two lines so every tile's
+// value and sub sit at the same height
 function StatTile({ label, value, sub, Icon, chartVar }: {
   label: string; value: string; sub?: string; Icon: LucideIcon; chartVar: string;
 }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 shadow-clay">
-      <div className="flex items-center gap-2">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full"
-              style={{ background: `color-mix(in oklab, var(${chartVar}) 15%, transparent)`,
-                       color: `var(${chartVar})` }}>
-          <Icon className="size-4" strokeWidth={2.25} />
+    <div className="flex items-start gap-3 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 shadow-clay">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full"
+            style={{ background: `color-mix(in oklab, var(${chartVar}) 15%, transparent)`,
+                     color: `var(${chartVar})` }}>
+        <Icon className="size-4" strokeWidth={2.25} />
+      </span>
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="flex min-h-[2.5em] items-center text-xs font-semibold uppercase leading-tight tracking-wide text-muted-foreground">
+          {label}
         </span>
-        <span className="text-2xl font-bold tracking-tight">{value}</span>
+        <span className="text-2xl font-bold leading-none tracking-tight tabular-nums">{value}</span>
+        {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
       </div>
-      <span className="text-xs uppercase tracking-wide text-muted-foreground">{label}</span>
-      {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
     </div>
   );
 }
