@@ -5,6 +5,11 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Settings: "unsaved changes" indicator** — an amber dot + label next to
+  the save button appears whenever the form differs from the last server
+  state (loaded or saved). The immediate language switch doesn't trip it;
+  the button stays clickable when clean (re-save normalizes). *Use: never
+  walk away from an edit without knowing it is pending.*
 - **Settings → Explanations: one switch for the "how to read this" panels** —
   the collapsible notes under cards and charts (~19 of them across the app)
   can now be hidden everywhere at once. The checkbox in Settings is checked
