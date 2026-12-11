@@ -24,24 +24,21 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from .db import session_for
 
 
 def wipe_account(conn: sqlite3.Connection, username: str, *,
                  also_settings: bool = False) -> dict:
     """Delete everything belonging to the session that owns `username`.
 
-    Raises LookupError for an unknown handle. Returns
+    Raises LookupError for an unknown handle or profile name. Returns
     {"games": n, "handles": [username, ...], "settings_reset": bool}.
     """
-    row = conn.execute(
-        "SELECT self_player_id FROM account WHERE username = ?",
-        (username,)).fetchone()
-    if row is None or row[0] is None:
+    sess = session_for(conn, username)
+    if sess is None:
         raise LookupError(f"no account linked to {username!r}")
-    pid = row[0]
-    handles = conn.execute(
-        "SELECT source, username FROM account WHERE self_player_id = ?",
-        (pid,)).fetchall()
+    pid = sess["self_player_id"]
+    handles = [(src, u) for src, u in sess["names"].items() if u]
 
     conn.execute("PRAGMA foreign_keys=OFF")
     try:
@@ -103,11 +100,13 @@ def wipe_account(conn: sqlite3.Connection, username: str, *,
         conn.execute("DELETE FROM coach_report WHERE player_id = ?", (pid,))
 
         # Rating history of EVERY handle of the session (the linked
-        # chess.com + lichess handles share one self_player_id).
-        pairs = ",".join("(?,?)" for _ in handles)
-        conn.execute(
-            f"DELETE FROM platform_rating WHERE (source, username) IN ({pairs})",
-            [v for pair in handles for v in pair])
+        # chess.com + lichess handles share one self_player_id). A
+        # profile with no handle linked yet has none.
+        if handles:
+            pairs = ",".join("(?,?)" for _ in handles)
+            conn.execute(
+                f"DELETE FROM platform_rating WHERE (source, username) IN ({pairs})",
+                [v for pair in handles for v in pair])
 
         # The session's settings row goes only when explicitly asked.
         if also_settings:

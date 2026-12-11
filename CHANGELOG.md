@@ -5,6 +5,21 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Profiles come first — create a profile, link handles later** — The
+  login screen no longer requires a site handle: a profile name +
+  `POST /api/profiles` creates the identity, and a wizard offers to link
+  chess.com / lichess handles right away (skippable — link later in
+  Settings → This account). The profile name is the identity everywhere:
+  login picker and header switcher show it, `/accounts` exposes
+  `display_name` (`username: null` until a handle is linked), and
+  `PATCH /api/sessions/{id}` renames it. Names validate
+  case-insensitively (unique among profiles, never a linked handle —
+  handles keep their namespace); `session_for` resolves profile names too,
+  so the danger-zone wipe works on a handle-less profile as well (its
+  rating-history delete is guarded on an empty handle list). Settings
+  gains a "Profile name" field, the danger zone asks for the profile
+  name, and a banner with a Settings shortcut warns when the signed-in
+  profile has no handle yet.
 - **Danger zone — delete ONE account's data** — Settings → Danger zone:
   type the displayed username to arm the button (refused with a 409 while
   a sync runs) and `DELETE /api/accounts/data` erases everything belonging

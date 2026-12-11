@@ -31,12 +31,22 @@ registerFr({
   "libraries on this server": "bibliothèques sur ce serveur",
   game: "partie",
   games: "parties",
-  "add another username…": "ajouter un autre utilisateur…",
-  "chess.com or lichess username": "utilisateur chess.com ou lichess",
-  add: "ajouter",
-  start: "démarrer",
-  "each session keeps its own games, favorites, drills and reports — picking one never changes another's data. Either handle of a session opens the same library.":
-    "chaque session garde ses propres parties, favoris, entraînements et rapports — en choisir une ne modifie jamais les données d'une autre. Les deux pseudos d'une session ouvrent la même bibliothèque.",
+  "create a profile…": "créer un profil…",
+  "your profile name": "le nom de votre profil",
+  create: "créer",
+  "creating…": "création…",
+  "no handle linked yet": "aucun identifiant lié",
+  "profile “{name}” created — add your usernames": "profil « {name} » créé — ajoutez vos identifiants",
+  "chess.com username": "utilisateur chess.com",
+  "lichess username": "utilisateur lichess",
+  "link a {site} username…": "lier un utilisateur {site}…",
+  "open the app": "ouvrir l'application",
+  "handles can be linked later in Settings.": "les identifiants peuvent être liés plus tard dans les réglages.",
+  "No username linked yet — add a chess.com or lichess handle to import your games.":
+    "Aucun identifiant lié pour l'instant — ajoutez un identifiant chess.com ou lichess pour importer vos parties.",
+  "open settings": "ouvrir les réglages",
+  "each profile keeps its own games, favorites, drills and reports — picking one never changes another's data. Linked handles open the same library.":
+    "chaque profil garde ses propres parties, favoris, entraînements et rapports — en choisir un ne modifie jamais les données d'un autre. Les identifiants liés ouvrent la même bibliothèque.",
   "signed in — data is per account": "connecté — les données sont par compte",
   "link a lichess username…": "lier un utilisateur lichess…",
   "lichess username for this session": "utilisateur lichess de cette session",
@@ -63,6 +73,87 @@ function SiteTag({ source, name, games }:
   );
 }
 
+/** Post-creation step on the login screen: link site handles now or later.
+ * Each link goes through POST /sessions, which validates against the site's
+ * public API before touching the DB. Skipping is fine — handles can be
+ * linked later in Settings → This account. */
+function ProfileWizard({ name, onDone }: { name: string; onDone: () => void }) {
+  const t = useT();
+  const [editing, setEditing] = useState<"chesscom" | "lichess" | null>(null);
+  const [handle, setHandle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [linked, setLinked] = useState<{
+    chesscom: string | null; lichess: string | null;
+  }>({ chesscom: null, lichess: null });
+
+  async function link(source: "chesscom" | "lichess") {
+    if (!handle.trim() || busy) return;
+    setBusy(true); setErr(null);
+    try {
+      await api.linkSession(name, handle.trim(), source);
+      setLinked((l) => ({ ...l, [source]: handle.trim() }));
+      setEditing(null); setHandle("");
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e)
+        .replace(/^4\d\d |^5\d\d /, ""));
+    } finally { setBusy(false); }
+  }
+
+  const row = (source: "chesscom" | "lichess") => (
+    <div className="flex items-center gap-2 text-sm">
+      <SiteIcon site={source} />
+      <span className="text-xs text-muted-foreground w-20 shrink-0">
+        {SITE_LABEL[source]}
+      </span>
+      {linked[source] ? (
+        <span className="flex items-center gap-1.5">
+          <span className="font-medium">{linked[source]}</span>
+          <span className="text-xs text-success">✓</span>
+        </span>
+      ) : editing === source ? (
+        <>
+          <Input value={handle} onChange={(e) => setHandle(e.target.value)}
+                 placeholder={t(source === "chesscom"
+                   ? "chess.com username"
+                   : "lichess username")}
+                 className="h-7 w-44" autoFocus />
+          <Button variant="outline" size="sm" className="h-6 text-xs"
+                  disabled={busy || !handle.trim()} onClick={() => link(source)}>
+            {busy ? t("checking…") : t("link")}
+          </Button>
+          <Button variant="ghost" size="sm" className="h-6 text-xs" disabled={busy}
+                  onClick={() => { setEditing(null); setHandle(""); setErr(null); }}>
+            {t("cancel")}
+          </Button>
+        </>
+      ) : (
+        <Button variant="ghost" size="sm" className="h-6 text-xs" disabled={busy}
+                onClick={() => { setEditing(source); setHandle(""); setErr(null); }}>
+          {t("link a {site} username…", { site: SITE_LABEL[source] })}
+        </Button>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-foreground/10 bg-muted/40 p-3">
+      <p className="text-sm font-medium">
+        {t("profile “{name}” created — add your usernames", { name })}
+      </p>
+      {row("chesscom")}
+      {row("lichess")}
+      {err && <span className="text-xs text-destructive">{err}</span>}
+      <div className="flex items-center gap-2">
+        <Button size="sm" onClick={onDone}>{t("open the app")}</Button>
+        <span className="text-xs text-muted-foreground">
+          {t("handles can be linked later in Settings.")}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const t = useT();
   const { setAccount } = useLang();
@@ -79,6 +170,10 @@ export default function App() {
   const [linkName, setLinkName] = useState("");
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkErr, setLinkErr] = useState<string | null>(null);
+  // profile creation (login screen): name → POST /profiles → wizard
+  const [creating, setCreating] = useState(false);
+  const [createErr, setCreateErr] = useState<string | null>(null);
+  const [wizard, setWizard] = useState<string | null>(null); // new profile name
   // burger menu (mobile): replaces the old fixed bottom tab bar under sm
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -157,18 +252,26 @@ export default function App() {
             <p className="text-sm text-muted-foreground">
               {t("your chess.com and lichess games, analyzed move by move on your own machine.")}
             </p>
-            {accounts.length > 0 && (
+            {accounts.length > 0 && !wizard && (
               <div className="flex flex-col gap-1.5">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">
                   {t("libraries on this server")}
                 </p>
                 {accounts.map((a) => (
-                  <Button key={a.username} variant="outline" className="justify-start"
-                          onClick={() => { localStorage.setItem(LS_KEY, a.username); setUser(a.username); }}>
-                    <span className="flex flex-wrap items-center gap-2">
-                      <SiteTag source="chesscom" name={a.username} games={a.chesscom_games} />
-                      {a.lichess_username && a.lichess_username !== a.username && (
-                        <SiteTag source="lichess" name={a.lichess_username} games={a.lichess_games} />
+                  <Button key={a.self_player_id} variant="outline" className="justify-start"
+                          onClick={() => { localStorage.setItem(LS_KEY, a.display_name);
+                                           setUser(a.display_name); }}>
+                    <span className="flex flex-col items-start gap-1">
+                      <span className="font-medium">{a.display_name}</span>
+                      {(a.chesscom_username || a.lichess_username) ? (
+                        <span className="flex flex-wrap items-center gap-2">
+                          {a.chesscom_username && (
+                            <SiteTag source="chesscom" name={a.chesscom_username} games={a.chesscom_games} />)}
+                          {a.lichess_username && (
+                            <SiteTag source="lichess" name={a.lichess_username} games={a.lichess_games} />)}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">{t("no handle linked yet")}</span>
                       )}
                     </span>
                     <span className="ml-auto text-xs text-muted-foreground">
@@ -178,21 +281,36 @@ export default function App() {
                 ))}
               </div>
             )}
-            <form className="flex gap-2" onSubmit={(e) => {
-              e.preventDefault();
-              if (name.trim()) {
-                localStorage.setItem(LS_KEY, name.trim());
-                setUser(name.trim());
-              }
-            }}>
-              <Input value={name} onChange={(e) => setName(e.target.value)}
-                     placeholder={accounts.length ? t("add another username…")
-                                                  : t("chess.com or lichess username")}
-                     autoFocus={accounts.length === 0} />
-              <Button type="submit">{accounts.length ? t("add") : t("start")}</Button>
-            </form>
+            {wizard ? (
+              <ProfileWizard name={wizard} onDone={() => { localStorage.setItem(LS_KEY, wizard); setUser(wizard); }} />
+            ) : (
+              <form className="flex gap-2" onSubmit={async (e) => {
+                e.preventDefault();
+                const n = name.trim();
+                if (!n || creating) return;
+                setCreating(true); setCreateErr(null);
+                try {
+                  const r = await api.createProfile(n);
+                  setName("");
+                  setWizard(r.display_name);
+                } catch (err) {
+                  setCreateErr(String(err instanceof Error ? err.message : err)
+                    .replace(/^4\d\d |^5\d\d /, ""));
+                } finally { setCreating(false); }
+              }}>
+                <Input value={name} onChange={(e) => setName(e.target.value)}
+                       placeholder={t("your profile name")}
+                       autoFocus={accounts.length === 0} disabled={creating} />
+                <Button type="submit" disabled={creating || !name.trim()}>
+                  {creating ? t("creating…") : t("create")}
+                </Button>
+              </form>
+            )}
+            {createErr && !wizard && (
+              <span className="text-xs text-destructive">{createErr}</span>
+            )}
             <p className="text-xs text-muted-foreground">
-              {t("each session keeps its own games, favorites, drills and reports — picking one never changes another's data. Either handle of a session opens the same library.")}
+              {t("each profile keeps its own games, favorites, drills and reports — picking one never changes another's data. Linked handles open the same library.")}
             </p>
           </CardContent>
         </Card>
@@ -206,6 +324,10 @@ export default function App() {
     setGameId(id);
     api.visit(id, user).catch(() => {});
   };
+
+  // current profile (the login identity may be a handle or the profile name)
+  const me = accounts.find((a) => a.display_name === user);
+  const noHandles = me != null && !me.chesscom_username && !me.lichess_username;
 
   return (
     <div className="min-h-screen">
@@ -238,26 +360,29 @@ export default function App() {
               <SelectContent align="end">
                 <SelectGroup>
                   <SelectLabel>{t("signed in — data is per account")}</SelectLabel>
-                  {(accounts.some((a) => a.username === user)
+                  {(accounts.some((a) => a.display_name === user)
                     ? accounts
-                    : [{ self_player_id: 0, username: user, chesscom_username: null,
-                         lichess_username: null,
+                    : [{ self_player_id: 0, username: user, display_name: user,
+                         chesscom_username: null, lichess_username: null,
                          games: 0, chesscom_games: 0, lichess_games: 0,
                          last_utc: null }, ...accounts])
-                    .map((a) => (
-                      <SelectItem key={a.username} value={a.username} textValue={a.username}>
+                    .map((a) => {
+                      const label = a.display_name;
+                      return (
+                      <SelectItem key={a.self_player_id} value={label} textValue={label}>
                         <span className="flex items-center gap-3">
-                          <SiteTag source="chesscom" name={a.username} games={a.chesscom_games} />
-                          {a.lichess_username && a.lichess_username !== a.username && (
-                            <SiteTag source="lichess" name={a.lichess_username} games={a.lichess_games} />
-                          )}
+                          <span className="font-medium">{label}</span>
+                          {a.chesscom_username && (
+                            <SiteTag source="chesscom" name={a.chesscom_username} games={a.chesscom_games} />)}
+                          {a.lichess_username && (
+                            <SiteTag source="lichess" name={a.lichess_username} games={a.lichess_games} />)}
                         </span>
                       </SelectItem>
-                    ))}
+                    );})}
                 </SelectGroup>
                 <SelectSeparator />
-                <SelectItem value="__add__">{t("add another username…")}</SelectItem>
-                {!accounts.some((a) => a.username === user && a.lichess_username) && (
+                <SelectItem value="__add__">{t("create a profile…")}</SelectItem>
+                {!accounts.some((a) => a.display_name === user && a.lichess_username) && (
                   <SelectItem value="__link__">{t("link a lichess username…")}</SelectItem>
                 )}
               </SelectContent>
@@ -320,6 +445,18 @@ export default function App() {
               )}
             </div>
           )}
+          {noHandles && (
+            <div className="max-w-6xl mx-auto px-4 pt-2">
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-foreground/10 bg-muted/40 px-3 py-2 text-sm">
+                <span className="flex-1 text-muted-foreground">
+                  {t("No username linked yet — add a chess.com or lichess handle to import your games.")}
+                </span>
+                <Button size="sm" variant="outline" onClick={() => setTab("settings")}>
+                  {t("open settings")}
+                </Button>
+              </div>
+            </div>
+          )}
           {tab === "games" ? (
             <GamesPage user={user} onOpen={openGame} />
           ) : tab === "dashboard" ? (
@@ -337,7 +474,9 @@ export default function App() {
           ) : tab === "journey" ? (
             <JourneyPage user={user} />
           ) : (
-            <SettingsPage user={user} onAccounts={setAccounts} />
+            <SettingsPage user={user} onAccounts={setAccounts}
+                          onRenamed={(n) => { setUser(n); localStorage.setItem(LS_KEY, n); }}
+                          profileName={me?.display_name ?? user} />
           )}
         </>
       ) : (
