@@ -11,6 +11,18 @@ Dates refer to when it shipped (see CHANGELOG.md).
   as tokens but the app has no theme toggle yet — light is the live theme.
   *Use: a friendlier, more colourful app.*
 
+## Landing page — GitHub Pages (2026-12-10)
+- **Public one-page showcase** — `landing/index.html`, deployed by
+  `.github/workflows/pages.yml` to `https://remylavergne.github.io/chess-stats/`
+  on every push touching `landing/**`: exact clay theme (tokens verbatim
+  from the app), bundled Plus Jakarta Sans / Roboto Mono (no external
+  requests — the "nothing is uploaded" promise holds), auto-dark via
+  `prefers-color-scheme`. Hero + 6 feature cards + 4 fresh screenshots
+  framed as browser windows (traffic-light dots + URL pill; captures live
+  in `landing/assets/`) + local-first band; zero JS, zero build step.
+  One-time repo setup: Settings → Pages → Source "GitHub Actions".
+  *Use: show the project without running it.*
+
 ## Language — français / English (2026-12-04)
 - **One FR/EN switch, UI + coach** — Settings picks the interface language
   per account; every label, table, badge and "how to read this" panel
