@@ -187,6 +187,17 @@ registerFr({
   " (compact deferred: {err})": " (compaction reportée : {err})",
   "nothing older than the window to clear": "rien de plus ancien que la fenêtre à nettoyer",
   " and ": " et ",
+  "Danger zone": "Zone sensible",
+  "Erases EVERY game, move, engine analysis, coach text, chat, drill, visit, favourite and rating — for every account of this database. Your login stays; settings and snapshots stay unless you tick a box. Blocked while a sync runs. No undo — this is the “delete the database file” button.":
+    "Efface TOUTES les parties, coups, analyses moteur, textes du coach, chats, drills, visites, favoris et classements — pour tous les comptes de cette base. Votre connexion reste ; les réglages et les copies restent sauf cases cochées. Bloqué tant qu'une synchro tourne. Aucun retour en arrière — c'est le bouton « supprimer le fichier de la base ».",
+  "Also erase settings (LLM, language, sync schedules)": "Effacer aussi les réglages (LLM, langue, horaires de synchro)",
+  "Also delete the snapshots on disk": "Supprimer aussi les copies sur disque",
+  "Type {word} to confirm": "Saisissez {word} pour confirmer",
+  "Delete all data": "Supprimer toutes les données",
+  "deleting…": "suppression…",
+  "all data deleted — {n} game{plural}": "toutes les données supprimées — {n} partie{plural}",
+  " Settings erased too.": " Réglages effacés aussi.",
+  "{n} snapshot{plural} deleted.": "{n} copie(s) supprimée(s).",
 });
 
 /** one text field + helper line; placeholder shows where the current value
@@ -409,6 +420,85 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
         </div>
         {msg && !err && <p className="text-sm text-success">{msg}</p>}
         {err && <p className="text-sm text-destructive">{err}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Danger zone: the "delete the database file" button, minus the terminal.
+ * Wipes every data table (games, analysis, coach texts, chats, drills,
+ * visits, favourites, ratings, vectors, job history) for every account.
+ * Identity (login) always stays; settings and on-disk snapshots stay
+ * unless ticked — deleting the snapshots makes the wipe undoable through
+ * a restore, which matches the local-first promise. Type the word to arm
+ * the button; the server refuses while a sync job runs (409). No undo. */
+function DangerZoneCard({ onSettingsReset }: { onSettingsReset: () => void }) {
+  const t = useT();
+  const { lang } = useLang();
+  const locale = useLocale();
+  const word = lang === "fr" ? "SUPPRIMER" : "DELETE";
+  const [confirm, setConfirm] = useState("");
+  const [alsoSettings, setAlsoSettings] = useState(false);
+  const [alsoBackups, setAlsoBackups] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  async function wipe() {
+    setBusy(true); setErr(null); setDone(null);
+    try {
+      const r = await api.wipeData({ also_settings: alsoSettings,
+                                     also_backups: alsoBackups });
+      const n = r.tables["game"] ?? 0;
+      setDone(t("all data deleted — {n} game{plural}", {
+        n: n.toLocaleString(locale), plural: n === 1 ? "" : "s",
+      })
+        + (alsoSettings ? t(" Settings erased too.") : "")
+        + (r.backups_removed.length
+            ? t("{n} snapshot{plural} deleted.", {
+                n: r.backups_removed.length,
+                plural: r.backups_removed.length === 1 ? "" : "s",
+              })
+            : ""));
+      setConfirm("");
+      if (alsoSettings) onSettingsReset();
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="border-destructive/30">
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base text-destructive">{t("Danger zone")}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <p className="text-xs text-muted-foreground">
+          {t("Erases EVERY game, move, engine analysis, coach text, chat, drill, visit, favourite and rating — for every account of this database. Your login stays; settings and snapshots stay unless you tick a box. Blocked while a sync runs. No undo — this is the “delete the database file” button.")}
+        </p>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={alsoSettings}
+                 onChange={(e) => setAlsoSettings(e.target.checked)} />
+          {t("Also erase settings (LLM, language, sync schedules)")}
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={alsoBackups}
+                 onChange={(e) => setAlsoBackups(e.target.checked)} />
+          {t("Also delete the snapshots on disk")}
+        </label>
+        <div className="flex items-center gap-2">
+          <Input value={confirm} onChange={(e) => setConfirm(e.target.value)}
+                 placeholder={t("Type {word} to confirm", { word })}
+                 className="max-w-52" />
+          <Button variant="destructive" onClick={wipe}
+                  disabled={busy || confirm !== word}>
+            {busy ? t("deleting…") : t("Delete all data")}
+          </Button>
+        </div>
+        {err && <span className="text-sm text-destructive">{err}</span>}
+        {done && <span className="text-sm text-success">{done}</span>}
       </CardContent>
     </Card>
   );
@@ -798,6 +888,14 @@ export function SettingsPage({ user, onAccounts }:
     }).catch((e) => setErr(String(e instanceof Error ? e.message : e)));
   }, [user]);
 
+  // the danger-zone wipe can reset the settings rows — re-pull so the
+  // fields show what the server now holds (defaults when they were erased)
+  const reload = () => {
+    api.settings(user).then((r) => {
+      setS(r.settings); setEnv(r.env); setDefaults(r.defaults);
+    }).catch((e) => setErr(String(e instanceof Error ? e.message : e)));
+  };
+
   const set = <K extends keyof LlmSettings>(k: K, v: LlmSettings[K]) =>
     setS((prev) => (prev ? { ...prev, [k]: v } : prev));
 
@@ -990,6 +1088,8 @@ export function SettingsPage({ user, onAccounts }:
                    onKeep={(v) => set("backup_keep", v)} />
 
       <DbCard />
+
+      <DangerZoneCard onSettingsReset={reload} />
 
       <div className="flex items-center gap-2">
         <Button onClick={save} disabled={busy}>{busy ? t("saving…") : t("save")}</Button>

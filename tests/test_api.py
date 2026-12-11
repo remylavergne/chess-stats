@@ -944,3 +944,98 @@ def test_auto_coach_breaker_stops_after_3_failures(tmp_path, monkeypatch):
     conn.close()
     assert sum(1 for s in rows.values() if s == "failed") == 3, rows
     assert len(rows) == 3, rows  # nothing outside the three was touched
+
+
+# ------------------------------------------------------------ danger zone
+
+def test_wipe_all_data(tmp_path):
+    """DELETE /api/settings/data empties every data table; identity and
+    settings survive (no also_settings)."""
+    db = tmp_path / "wipe.db"
+    c = TestClient(create_app(db, adapter_factory=StubAdapter,
+                              standard_params=FAST_STANDARD,
+                              brilliant_params=FAST_BRILLIANT,
+                              auto_coach=False))
+    r = c.post("/refresh", json={"username": USERNAME, "analyze": False})
+    job = _wait_job(c, r.json()["job_id"])
+    assert job["status"] == "complete", job["error"]
+    n = len(c.get("/games", params={"limit": 500}).json())
+    assert n > 0
+    c.post("/settings", params={"account": USERNAME},
+           json={"settings": {"auto_coach_last_n": 7}})
+    res = c.request("DELETE", "/api/settings/data", json={}).json()
+    assert res["tables"]["game"] == n
+    assert res["settings_reset"] is False
+    assert res["backups_removed"] == []
+    w = open_db(db)
+    for tbl in ("game", "move", "move_label", "game_visit", "job"):
+        assert w.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0] == 0, tbl
+    assert w.execute("SELECT COUNT(*) FROM player").fetchone()[0] >= 1
+    w.close()
+    st = c.get("/settings", params={"account": USERNAME}).json()
+    assert st["settings"]["auto_coach_last_n"] == 7   # settings survived
+
+
+def test_wipe_settings_option(tmp_path):
+    """also_settings=True drops the config rows: the account setting is
+    back to its default afterwards."""
+    db = tmp_path / "wipe-settings.db"
+    c = TestClient(create_app(db, adapter_factory=StubAdapter,
+                              standard_params=FAST_STANDARD,
+                              brilliant_params=FAST_BRILLIANT,
+                              auto_coach=False))
+    r = c.post("/refresh", json={"username": USERNAME, "analyze": False})
+    job = _wait_job(c, r.json()["job_id"])
+    assert job["status"] == "complete", job["error"]
+    c.post("/settings", params={"account": USERNAME},
+           json={"settings": {"auto_coach_last_n": 5}})
+    st0 = c.get("/settings", params={"account": USERNAME}).json()
+    assert st0["settings"]["auto_coach_last_n"] == 5
+    res = c.request("DELETE", "/api/settings/data",
+                    json={"also_settings": True}).json()
+    assert res["settings_reset"] is True
+    st = c.get("/settings", params={"account": USERNAME}).json()
+    assert st["settings"]["auto_coach_last_n"] == 20   # default restored
+
+
+def test_wipe_backups_option(tmp_path):
+    """Snapshots on disk survive a plain wipe and go with also_backups;
+    files outside the snapshot-name pattern are never touched."""
+    db = tmp_path / "wipe-backups.db"
+    c = TestClient(create_app(db, adapter_factory=StubAdapter,
+                              standard_params=FAST_STANDARD,
+                              brilliant_params=FAST_BRILLIANT,
+                              auto_coach=False))
+    folder = db.parent / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "chessstats-2026-01-01-0000.db").write_bytes(b"x")
+    (folder / "notes.db").write_bytes(b"x")     # not a snapshot name
+    res = c.request("DELETE", "/api/settings/data", json={}).json()
+    assert res["backups_removed"] == []
+    assert (folder / "chessstats-2026-01-01-0000.db").exists()
+    res = c.request("DELETE", "/api/settings/data",
+                    json={"also_backups": True}).json()
+    assert res["backups_removed"] == ["chessstats-2026-01-01-0000.db"]
+    assert not (folder / "chessstats-2026-01-01-0000.db").exists()
+    assert (folder / "notes.db").exists()
+
+
+def test_wipe_blocked_while_job_running(tmp_path):
+    """409 while a sync/analysis job runs — the wipe must not fight the
+    writer (same guard as the purge and the backup run)."""
+    db = tmp_path / "wipe-busy.db"
+    c = TestClient(create_app(db, adapter_factory=StubAdapter,
+                              standard_params=FAST_STANDARD,
+                              brilliant_params=FAST_BRILLIANT,
+                              auto_coach=False))
+    w = open_db(db)
+    w.execute("INSERT INTO job (kind, status, created_utc) "
+             "VALUES ('report', 'running', 0)")
+    w.commit()
+    w.close()
+    r = c.request("DELETE", "/api/settings/data", json={})
+    assert r.status_code == 409
+    w = open_db(db)
+    w.execute("DELETE FROM job")
+    w.commit()
+    w.close()
