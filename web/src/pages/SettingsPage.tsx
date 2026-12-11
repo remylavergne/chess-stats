@@ -205,6 +205,7 @@ registerFr({
   "Show \"how to read this\" panels": "Afficher les panneaux « comment lire ceci »",
   "The collapsible notes under cards and charts — how each number is produced. Uncheck to hide them everywhere.":
     "Les notes repliables sous les cartes et les graphiques — comment chaque nombre est produit. Décochez pour les masquer partout.",
+  "unsaved changes": "modifications non enregistrées",
 });
 
 /** one text field + helper line; placeholder shows where the current value
@@ -910,6 +911,8 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
   const [s, setS] = useState<LlmSettings | null>(null);
   const [env, setEnv] = useState<Partial<LlmSettings>>({});
   const [defaults, setDefaults] = useState<LlmSettings | null>(null);
+  // the last server-known settings — the dirty form compares against it
+  const [baseline, setBaseline] = useState<LlmSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -920,7 +923,7 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
   // over the server-wide row) — the page edits the account it shows
   useEffect(() => {
     api.settings(user).then((r) => {
-      setS(r.settings); setEnv(r.env); setDefaults(r.defaults);
+      setS(r.settings); setEnv(r.env); setDefaults(r.defaults); setBaseline(r.settings);
     }).catch((e) => setErr(String(e instanceof Error ? e.message : e)));
   }, [user]);
 
@@ -928,12 +931,17 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
   // fields show what the server now holds (defaults when they were erased)
   const reload = () => {
     api.settings(user).then((r) => {
-      setS(r.settings); setEnv(r.env); setDefaults(r.defaults);
+      setS(r.settings); setEnv(r.env); setDefaults(r.defaults); setBaseline(r.settings);
     }).catch((e) => setErr(String(e instanceof Error ? e.message : e)));
   };
 
   const set = <K extends keyof LlmSettings>(k: K, v: LlmSettings[K]) =>
     setS((prev) => (prev ? { ...prev, [k]: v } : prev));
+
+  // dirty = the form differs from the last server state (loaded or saved).
+  // Key order is stable: `s` spreads from the same API payload.
+  const dirty = s !== null && baseline !== null
+    && JSON.stringify(s) !== JSON.stringify(baseline);
 
   // language is its own save: the interface flips the moment the choice
   // lands on the server (useLang context), no need to press Save
@@ -942,6 +950,7 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
     try {
       const r = await api.saveSettings({ language: next }, user);
       setS((prev) => (prev ? { ...prev, language: r.settings.language } : prev));
+      setBaseline((prev) => (prev ? { ...prev, language: r.settings.language } : prev));
       setLang(r.settings.language);
     } catch (e) {
       setErr(String(e instanceof Error ? e.message : e));
@@ -953,7 +962,7 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
     setBusy(true); setErr(null); setMsg(null);
     try {
       const r = await api.saveSettings(s, user);
-      setS(r.settings);
+      setS(r.settings); setBaseline(r.settings);
       setMsg(t("saved"));
     } catch (e) {
       setErr(String(e instanceof Error ? e.message : e));
@@ -1146,6 +1155,12 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
 
       <div className="flex items-center gap-2">
         <Button onClick={save} disabled={busy}>{busy ? t("saving…") : t("save")}</Button>
+        {dirty && (
+          <span className="flex items-center gap-1.5 text-xs text-warning">
+            <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
+            {t("unsaved changes")}
+          </span>
+        )}
         <Button variant="outline" onClick={runTest} disabled={testing}>
           {testing ? t("testing…") : t("Test connection")}
         </Button>
