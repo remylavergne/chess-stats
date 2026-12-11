@@ -603,11 +603,11 @@ export const api = {
   backupDelete: (name: string) =>
     j<{ deleted: string }>(`/api/settings/backups/${encodeURIComponent(name)}`,
       { method: "DELETE" }),
-  wipeData: (opts: { also_settings?: boolean; also_backups?: boolean }) =>
-    j<{ tables: Record<string, number>; settings_reset: boolean;
-        backups_removed: string[] }>("/api/settings/data", {
+  wipeAccountData: (username: string, opts?: { also_settings?: boolean }) =>
+    j<{ games: number; handles: string[]; settings_reset: boolean }>(
+      "/api/accounts/data", {
       method: "DELETE", headers: { "content-type": "application/json" },
-      body: JSON.stringify(opts),
+      body: JSON.stringify({ username, ...opts }),
     }),
   dbLocation: () => j<DbLocation>("/api/settings/db"),
   setDbLocation: (path: string, mode: "move" | "new") =>

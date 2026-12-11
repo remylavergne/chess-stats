@@ -85,10 +85,11 @@ class OpponentSweepBody(BaseModel):
     max_new: int = 600
 
 
-class DataWipeBody(BaseModel):
-    # danger zone: what ELSE goes besides the data tables
+class AccountWipeBody(BaseModel):
+    # danger zone: whose data goes, and whether the session's settings row
+    # goes with it
+    username: str
     also_settings: bool = False
-    also_backups: bool = False
 
 
 class SessionLinkBody(BaseModel):
@@ -1637,29 +1638,30 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             raise HTTPException(404, "no such backup") from e
         return {"deleted": name}
 
-    @app.delete("/settings/data")
-    def data_wipe(body: DataWipeBody,
-                  conn: sqlite3.Connection = Depends(get_conn)) -> dict:
-        """Danger zone — delete ALL user data (Settings → Danger zone).
-        Games, moves, analysis, coach texts, chats, drills, visits,
-        favourites, ratings, vectors and job history go, for every
-        account; identity (login) stays; settings stay unless
-        also_settings; snapshots on disk stay unless also_backups.
-        Blocked while a sync/analysis job runs — the wipe must not fight
-        the writer (same guard as the purge and the backup run)."""
+    @app.delete("/accounts/data")
+    def account_data_wipe(body: AccountWipeBody,
+                          conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Danger zone — delete ONE account's data (Settings → Danger zone).
+        Every game the displayed session played, all rows derived from those
+        games, its habit coach, reports and the rating history of every
+        handle of the session. Other accounts stay untouched; the login
+        stays (↻ re-sync can rebuild); the session's settings row stays
+        unless also_settings. Blocked while a sync/analysis job runs — the
+        wipe must not fight the writer."""
         running = _backup_busy(conn)
         if running:
             raise HTTPException(
                 409, f"a sync/analysis job (#{running['id']}) is running — "
                      "the wipe must wait for it")
-        res = wipe.wipe_all(conn, also_settings=body.also_settings)
+        try:
+            res = wipe.wipe_account(conn, body.username,
+                                    also_settings=body.also_settings)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
         try:
             conn.execute("VACUUM")   # hand the freed pages back
         except sqlite3.OperationalError:
             pass                     # busy DB: already deleted, compact later
-        res["backups_removed"] = (
-            wipe.remove_backup_files(current_db()) if body.also_backups
-            else [])
         return res
 
     @app.get("/jobs/{job_id}")
