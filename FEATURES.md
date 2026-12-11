@@ -20,7 +20,8 @@ Dates refer to when it shipped (see CHANGELOG.md).
   `prefers-color-scheme`. Hero + 6 feature cards + 4 fresh screenshots
   framed as browser windows (traffic-light dots + URL pill; captures live
   in `landing/assets/`) + local-first band; zero JS, zero build step.
-  One-time repo setup: Settings → Pages → Source "GitHub Actions".
+  The Pages site is created by the workflow itself (configure-pages
+  `enablement: true`) — no manual Settings toggle needed.
   *Use: show the project without running it.*
 
 ## Language — français / English (2026-12-04)

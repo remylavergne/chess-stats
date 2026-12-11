@@ -110,8 +110,9 @@
 - Shipped 2026-12-10: **landing page** (was "user todo, not started") —
   `landing/index.html` + `.github/workflows/pages.yml` (official Pages
   Actions, uploads `landing/` as-is on pushes touching `landing/**`),
-  target `https://remylavergne.github.io/chess-stats/` (needs the one-time
-  Settings → Pages → Source "GitHub Actions" flip). Exact clay theme,
+  target `https://remylavergne.github.io/chess-stats/` — live since
+  2026-12-11; configure-pages `enablement: true` creates the Pages site
+  on the first run, no manual toggle). Exact clay theme,
   bundled fonts, auto-dark, zero JS. Spec followed: clean, not busy,
   screenshots reused from `docs/screenshots/`. `portfolio/index.html` is
   a separate pre-clay dev showcase — untouched.
