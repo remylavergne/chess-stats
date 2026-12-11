@@ -10,6 +10,7 @@ import { OpponentsPage } from "@/pages/OpponentsPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { DeepAnalysisPage } from "@/pages/DeepAnalysisPage";
 import { JourneyPage } from "@/pages/JourneyPage";
+import { FairPlayPage } from "@/pages/FairPlayPage";
 import { Segmented } from "@/components/Segmented";
 import { SyncProvider } from "@/components/SyncIndicator";
 import { SiteIcon, SITE_LABEL } from "@/components/SiteIcon";
@@ -22,7 +23,7 @@ import {
 } from "@/components/ui/select";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { registerFr, useLang, useT } from "@/lib/i18n";
-import { Menu, X, Library, LayoutDashboard, Footprints, Microscope, Repeat, Dumbbell, MessageSquareText, Users, Settings, type LucideIcon } from "lucide-react";
+import { Menu, X, Library, LayoutDashboard, Footprints, Microscope, Repeat, Dumbbell, MessageSquareText, Users, Settings, ShieldAlert, type LucideIcon } from "lucide-react";
 
 const LS_KEY = "chessstats.user";
 
@@ -164,9 +165,10 @@ export default function App() {
   const [name, setName] = useState("");
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [gameId, setGameId] = useState<number | null>(null);
-  const [tab, setTab] = useState<"games" | "dashboard" | "journey" | "analysis" | "patterns" | "drills" | "coach" | "opponents" | "settings">("games");
+  const [tab, setTab] = useState<"games" | "dashboard" | "journey" | "analysis" | "patterns" | "drills" | "coach" | "opponents" | "fairplay" | "settings">("games");
   const [dueDrills, setDueDrills] = useState(0);
   const [watchBad, setWatchBad] = useState(0);
+  const [fairBad, setFairBad] = useState(0);
   // "link a lichess username…" inline form (POST /sessions)
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkName, setLinkName] = useState("");
@@ -207,6 +209,16 @@ export default function App() {
     api.opponentsWatch().then((s) => setWatchBad(s.closed + s.gone)).catch(() => {});
   }, [tab]);
 
+  // nav badge: opponents flagged suspicious-or-worse in this account's games.
+  // Light: one summary call (counts only, no flagged list).
+  useEffect(() => {
+    if (!user) return;
+    api.fairplayFlagged(user, true)
+      .then((r) => setFairBad((r.counts.suspicious ?? 0)
+        + (r.counts.highly_suspicious ?? 0)))
+      .catch(() => {});
+  }, [user, tab]);
+
   // burger menu: Escape closes it
   useEffect(() => {
     if (!menuOpen) return;
@@ -219,7 +231,7 @@ export default function App() {
   const sectionIcons: Record<typeof tab, LucideIcon> = {
     games: Library, dashboard: LayoutDashboard, journey: Footprints,
     analysis: Microscope, patterns: Repeat, drills: Dumbbell,
-    coach: MessageSquareText, opponents: Users, settings: Settings,
+    coach: MessageSquareText, opponents: Users, fairplay: ShieldAlert, settings: Settings,
   };
   const iconEl = (v: typeof tab, cls: string) => {
     const Icon = sectionIcons[v];
@@ -236,6 +248,8 @@ export default function App() {
     { v: "coach", label: t("coach"), icon: iconEl("coach", "size-3.5") },
     { v: "opponents", label: t("opponents"), icon: iconEl("opponents", "size-3.5"), badge: watchBad,
       badgeTitle: t("{count} closed / gone opponent account(s)", { count: watchBad }) },
+    { v: "fairplay", label: t("fair-play"), icon: iconEl("fairplay", "size-3.5"), badge: fairBad,
+      badgeTitle: t("{count} suspicious or worse opponent(s)", { count: fairBad }) },
     { v: "settings", label: t("settings"), icon: iconEl("settings", "size-3.5") },
   ];
   const pickTab = (v: string) => {
@@ -492,6 +506,8 @@ export default function App() {
             <CoachPage user={user} />
           ) : tab === "opponents" ? (
             <OpponentsPage onOpen={openGame} />
+          ) : tab === "fairplay" ? (
+            <FairPlayPage user={user} onOpen={openGame} />
           ) : tab === "journey" ? (
             <JourneyPage user={user} />
           ) : (

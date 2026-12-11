@@ -849,6 +849,49 @@ def test_fairplay_repeat_offenders_unknown_account(client):
     assert r.status_code == 404
 
 
+def test_fairplay_flagged_contract(client):
+    """The Fair-play page endpoint: level distribution + the flagged list
+    (exactly the watch-or-worse games, worst first, dual payload each)."""
+    c, _ = client
+    body = c.get("/fairplay/flagged", params={"account": USERNAME}).json()
+    assert set(body) == {"counts", "flagged", "reference_slots"}
+    assert set(body["counts"]) == {"clear", "watch", "suspicious",
+                                   "highly_suspicious", "unknown"}
+    assert all(isinstance(v, int) for v in body["counts"].values())
+    assert isinstance(body["reference_slots"], int)
+    assert isinstance(body["flagged"], list)
+    # the flagged list is exactly the watch-or-worse games
+    flagged_n = (body["counts"]["watch"] + body["counts"]["suspicious"]
+                 + body["counts"]["highly_suspicious"])
+    assert len(body["flagged"]) == flagged_n
+    for g in body["flagged"]:
+        assert set(g) == {"game_id", "source", "date", "opponent", "rating",
+                          "level", "level_loose", "dual"}
+        assert g["level"] in ("watch", "suspicious", "highly_suspicious")
+        assert set(g["dual"]) == {"strict", "loose"}
+    # worst level first
+    sev = {"highly_suspicious": 3, "suspicious": 2, "watch": 1}
+    lvls = [sev[g["level"]] for g in body["flagged"]]
+    assert lvls == sorted(lvls, reverse=True)
+
+
+def test_fairplay_flagged_summary(client):
+    """summary=1 computes only the distribution (nav badge) — no flagged
+    list, same counts keys."""
+    c, _ = client
+    body = c.get("/fairplay/flagged",
+                 params={"account": USERNAME, "summary": "1"}).json()
+    assert body["flagged"] == []
+    assert set(body["counts"]) == {"clear", "watch", "suspicious",
+                                   "highly_suspicious", "unknown"}
+
+
+def test_fairplay_flagged_unknown_account(client):
+    c, _ = client
+    r = c.get("/fairplay/flagged", params={"account": "no-such-user"})
+    assert r.status_code == 404
+
+
 def test_auto_coach_scope_last_n(tmp_path, monkeypatch):
     """Bulk-import guard: a refresh engine-analyzes every new game but only
     pays the LLM for the N most recent new games (auto_coach_last_n). Older

@@ -40,7 +40,7 @@ const TITLE: Record<FairPlayLevel, string> = {
   unknown: "Fair play: not enough data to judge",
 };
 
-const SIGNAL_NAME: Record<string, string> = {
+export const SIGNAL_NAME: Record<string, string> = {
   midgame_accuracy: "Midgame accuracy vs pool",
   perfect_rate: "Engine-perfect moves",
   flat_clock: "Clock flatness",

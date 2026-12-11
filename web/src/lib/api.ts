@@ -71,6 +71,22 @@ export interface RepeatOffender {
   game_ids: number[];
 }
 
+export interface FairPlayFlaggedGame {
+  game_id: number; source: string; date: number | null;
+  opponent: string | null; rating: number | null;
+  level: FairPlayLevel; level_loose: FairPlayLevel;
+  dual: { strict: FairPlay; loose: FairPlay };
+}
+export interface FairPlayFlaggedCounts {
+  clear: number; watch: number; suspicious: number;
+  highly_suspicious: number; unknown: number;
+}
+export interface FairPlayFlagged {
+  counts: FairPlayFlaggedCounts;
+  flagged: FairPlayFlaggedGame[];
+  reference_slots: number;
+}
+
 export type MomentKind = "blunder" | "brilliant" | "missed_win" | "mistake";
 export interface MomentMark { ply: number; kind: MomentKind; merged?: number[]; }
 export interface MomentEntry {
@@ -489,6 +505,10 @@ export const api = {
     j<{ offenders: RepeatOffender[]; min_games: number }>(
       `/api/fairplay/repeat-offenders?${new URLSearchParams(
         { account, min_games: String(minGames) })}`),
+  fairplayFlagged: (account: string, summary = false) =>
+    j<FairPlayFlagged>(
+      `/api/fairplay/flagged?${new URLSearchParams(
+        { account, summary: summary ? "1" : "0" })}`),
   favorite: (id: number, account: string) =>
     j<{ ok: boolean }>(`/api/games/${id}/favorite?account=${encodeURIComponent(account)}`,
       { method: "POST" }),

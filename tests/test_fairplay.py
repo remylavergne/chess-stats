@@ -433,3 +433,54 @@ def test_level_uses_profile_thresholds():
     assert _level(4, _PROFILES["strict"]) == "suspicious"         # >=3, <5
     assert _level(4, _PROFILES["loose"]) == "highly_suspicious"   # 4 >= 4
     assert _level(3) == "suspicious"
+
+
+def _patch_scoring(monkeypatch):
+    """Swap _ref_stats/_worst for fakes and hand back (module, call counter).
+    Exercises the levels_dual cache plumbing with no DB: the counter counts
+    reference passes, so a cache hit is a pass that never happens."""
+    from chessstats import fairplay
+    calls = {"ref": 0}
+
+    def fake_ref(conn, policy):
+        calls["ref"] += 1
+        return {}, {}
+
+    def fake_worst(stats, game_id, self_color, ref, profile=None):
+        return ("suspicious", "black", 3)
+
+    monkeypatch.setattr(fairplay, "_ref_stats", fake_ref)
+    monkeypatch.setattr(fairplay, "_worst", fake_worst)
+    return fairplay, calls
+
+
+def test_levels_dual_caches_verdicts_and_skips_reference_pass(monkeypatch):
+    fairplay, calls = _patch_scoring(monkeypatch)
+    fairplay.invalidate_level_cache()
+    colors = {1: "white", 2: "black"}
+    r1 = fairplay.levels_dual(None, [1, 2], colors, "cache_policy")
+    assert r1 == {1: {"strict": "suspicious", "loose": "suspicious"},
+                  2: {"strict": "suspicious", "loose": "suspicious"}}
+    assert calls["ref"] == 1                       # cold: one reference pass
+    r2 = fairplay.levels_dual(None, [1, 2], colors, "cache_policy")
+    assert r2 == r1                                # same verdicts...
+    assert calls["ref"] == 1                       # ...no second pass
+    # a game not yet cached forces a fresh pass for the misses only
+    r3 = fairplay.levels_dual(None, [1, 2, 3], {**colors, 3: "white"},
+                              "cache_policy")
+    assert calls["ref"] == 2
+    assert r3[3] == {"strict": "suspicious", "loose": "suspicious"}
+    fairplay.invalidate_level_cache()
+
+
+def test_invalidate_level_cache_forces_recompute(monkeypatch):
+    fairplay, calls = _patch_scoring(monkeypatch)
+    fairplay.invalidate_level_cache()
+    fairplay.levels_dual(None, [7], {7: "white"}, "cache_policy")
+    assert calls["ref"] == 1                       # cold
+    fairplay.levels_dual(None, [7], {7: "white"}, "cache_policy")
+    assert calls["ref"] == 1                       # warm: served from cache
+    fairplay.invalidate_level_cache()
+    fairplay.levels_dual(None, [7], {7: "white"}, "cache_policy")
+    assert calls["ref"] == 2                       # cleared -> recompute
+    fairplay.invalidate_level_cache()

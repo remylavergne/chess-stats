@@ -5,6 +5,25 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-11
+- **Games-list fair-play verdicts are cached** — the strict + loose
+  opponent-suspicion levels behind the games-list badge (`fairplay.levels_dual`)
+  now memoize each game's verdict pair per policy, so a fully-warm page skips
+  the global reference pass (`_ref_stats`, the costly percentile pool) entirely:
+  repeated `/games` loads fell from ~0.62 s to ~0.008 s on the 637-game library
+  (~77×). The cache is invalidated whenever a refresh re-analyzes games
+  (`full_pipeline`), because new labels shift the reference percentiles for
+  every game. *Use: the games list reloads instantly after its first load; the
+  fair-play badge stays honest after each sync.*
+- **Dedicated fair-play page** — a new nav tab (shield icon; badge =
+  suspicious-or-worse opponent count) that explains fair-play in plain
+  language: a collapsible glossary of the seven suspicion signals (no
+  jargon, honest "heuristics not proof" framing), the analyzed-game level
+  distribution, the flagged games (date, opponent, rating, the signals that
+  fired as chips — click to open the game), and repeat suspects
+  (expandable to their games). Backed by one batch endpoint
+  `/fairplay/flagged` — a single reference pass; `summary=1` feeds the nav
+  badge without building the list. *Use: see at a glance why an opponent is
+  flagged, in words a non-expert follows.*
 - **Fair-play: rating plausibility + a loose secondary pass** — two
   additions to the bot-shape scorer. (1) `rating_plausibility`: an opponent
   rated under 600 whose accuracy or engine-perfect rate tops the 99th

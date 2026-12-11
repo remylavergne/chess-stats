@@ -755,6 +755,17 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         return {"offenders": fairplay.repeat_offenders(conn, pid, min_games=mg),
                 "min_games": mg}
 
+    @app.get("/fairplay/flagged")
+    def fairplay_flagged(account: str, summary: bool = False,
+                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Fair-play page overview: level distribution + full payload for every
+        watch-or-worse game (signals included). `summary=1` returns only the
+        distribution — the nav badge uses it."""
+        pid = _self_player_id(conn, account)
+        if pid is None:
+            raise HTTPException(404, f"no self player for account {account!r}")
+        return fairplay.flagged_games(conn, pid, summary=summary)
+
     @app.post("/games/{game_id}/favorite")
     def add_favorite(game_id: int, account: str,
                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:

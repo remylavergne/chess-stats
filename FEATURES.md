@@ -198,6 +198,16 @@ Dates refer to when it shipped (see CHANGELOG.md).
   the list to their games. Grouped on the site handle; platform bots and
   anonymous opponents are excluded. *Use: catch the player who keeps
   triggering, not just the single game.*
+- **Fair-play page** (2026-12-11) — a dedicated tab (shield icon, badge =
+  suspicious-or-worse opponent count) that makes the suspicion system
+  legible to a non-expert: an always-visible honest intro ("heuristics,
+  not proof — a player is only flagged when several signals combine"), a
+  collapsible glossary explaining each of the seven signals in plain
+  words, the analyzed-game level distribution, the flagged games (date,
+  opponent, rating, the signals that fired as chips — click to open the
+  game) and the repeat suspects, expandable to their games. One batch
+  endpoint `/fairplay/flagged` computes it all in a single reference pass.
+  *Use: understand in plain words why an opponent was flagged.*
 - **Opponent account watch** (2026-12-07) — the accounts of everyone you
   have played are checked on their site (polite: one request per handle)
   and recorded: open, closed (banned or hand-closed — chess.com labels

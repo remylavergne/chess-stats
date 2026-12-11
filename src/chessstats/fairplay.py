@@ -49,6 +49,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import statistics
+import threading
 
 MIN_MOVES = 16           # qualifying midgame moves needed for a verdict
 MIN_PERFECT_MOVES = 24   # perfect-rate needs a bigger sample to mean anything
@@ -471,19 +472,55 @@ def levels(conn: sqlite3.Connection, game_ids: list[int],
     return out
 
 
+# Per-game suspicion-level cache. levels_dual's cost is dominated by
+# _ref_stats (the whole-DB reference pass); the per-game _worst scoring is
+# cheap. /games re-asks for the same analyzed games, so a fully-warm call
+# serves every verdict from here and skips _ref_stats entirely. ANY new
+# analysis moves the global reference, so invalidate_level_cache() clears
+# the WHOLE cache when the analyzer writes labels (analysis.full_pipeline)
+# -- coarse on purpose: new games shift the percentile gates for every
+# existing game too.
+_LEVEL_CACHE: dict[tuple[int, str, str | None], dict] = {}
+_LEVEL_LOCK = threading.Lock()
+
+
+def invalidate_level_cache() -> None:
+    """Drop every cached level; call after labels/analysis change."""
+    with _LEVEL_LOCK:
+        _LEVEL_CACHE.clear()
+
+
 def levels_dual(conn: sqlite3.Connection, game_ids: list[int],
                 self_colors: dict[int, str | None] | None = None,
                 policy: str = "chesscom_like_v2") -> dict[int, dict]:
-    """{gid: {"strict": level, "loose": level}} in ONE reference pass — the
+    """{gid: {"strict": level, "loose": level}} in ONE reference pass -- the
     list view ships both verdicts (the loose pass is the discreet secondary
-    indicator)."""
+    indicator). Serves cached verdicts when possible; only the games not yet
+    cached pay the _ref_stats reference pass."""
+    sc_of = self_colors or {}
+    with _LEVEL_LOCK:
+        out: dict[int, dict] = {}
+        missing: list[int] = []
+        for gid in game_ids:
+            hit = _LEVEL_CACHE.get((gid, policy, sc_of.get(gid)))
+            if hit is not None:
+                out[gid] = dict(hit)
+            else:
+                missing.append(gid)
+        if not missing:
+            return out
     stats, ref = _ref_stats(conn, policy)
-    out = {}
-    for gid in game_ids:
-        sc = (self_colors or {}).get(gid)
+    computed: dict[int, dict] = {}
+    for gid in missing:
+        sc = sc_of.get(gid)
         s_lvl, _, _ = _worst(stats, gid, sc, ref, _PROFILES["strict"])
         l_lvl, _, _ = _worst(stats, gid, sc, ref, _PROFILES["loose"])
-        out[gid] = {"strict": s_lvl or "unknown", "loose": l_lvl or "unknown"}
+        computed[gid] = {"strict": s_lvl or "unknown",
+                         "loose": l_lvl or "unknown"}
+    with _LEVEL_LOCK:
+        for gid, pair in computed.items():
+            _LEVEL_CACHE[(gid, policy, sc_of.get(gid))] = pair
+            out[gid] = dict(pair)
     return out
 
 
@@ -585,7 +622,8 @@ def _opponent_observations(conn: sqlite3.Connection, self_player_id: int) -> lis
     return conn.execute(
         """SELECT g.id AS game_id, g.source AS source,
                   gp_self.color AS my_color,
-                  p_opp.source_username AS username, gp_opp.rating AS rating
+                  p_opp.source_username AS username, gp_opp.rating AS rating,
+                  g.start_utc AS start_utc
            FROM game g
            JOIN game_player gp_self ON gp_self.game_id = g.id
                 AND gp_self.player_id = ?
@@ -656,3 +694,41 @@ def repeat_offenders(conn: sqlite3.Connection, self_player_id: int,
           "username": r["username"], "rating": r["rating"],
           "level": lv.get(r["game_id"], "unknown")} for r in obs],
         min_games)
+
+
+def flagged_games(conn: sqlite3.Connection, self_player_id: int,
+                  policy: str = "chesscom_like_v2",
+                  summary: bool = False) -> dict:
+    """Fair-play page overview in ONE reference pass: the level distribution
+    across this account's analyzed games, plus the full strict/loose payload
+    (signals included) for every watch-or-worse game. `summary` computes only
+    the distribution — the nav badge uses it to skip building the list."""
+    obs = _opponent_observations(conn, self_player_id)
+    counts = {"clear": 0, "watch": 0, "suspicious": 0,
+              "highly_suspicious": 0, "unknown": 0}
+    if not obs:
+        return {"counts": counts, "flagged": [], "reference_slots": 0}
+    stats, ref = _ref_stats(conn, policy)
+    flagged = []
+    for r in obs:
+        gid, sc = r["game_id"], r["my_color"]
+        lvl, _, _ = _worst(stats, gid, sc, ref, _PROFILES["strict"])
+        lvl = lvl or "unknown"
+        counts[lvl] = counts.get(lvl, 0) + 1
+        if summary or lvl not in _SEVERITY:
+            continue
+        colors = [c for c in ("white", "black") if c != sc]
+        strict = _decorate(_suspicion_side(stats, ref, gid, colors,
+                                           _PROFILES["strict"]),
+                           ref, gid, policy)
+        loose = _decorate(_suspicion_side(stats, ref, gid, colors,
+                                          _PROFILES["loose"]),
+                          ref, gid, policy)
+        flagged.append({"game_id": gid, "source": r["source"],
+                        "date": r["start_utc"], "opponent": r["username"],
+                        "rating": r["rating"], "level": strict["level"],
+                        "level_loose": loose["level"],
+                        "dual": {"strict": strict, "loose": loose}})
+    flagged.sort(key=lambda f: (-_SEVERITY[f["level"]], -(f["date"] or 0)))
+    return {"counts": counts, "flagged": flagged,
+            "reference_slots": ref["n_slots"]}
