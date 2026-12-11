@@ -494,6 +494,10 @@ scope the analysis.
   every "how to read this" panel in the app (the collapsible notes under
   cards and charts); shown by default, remembered per device. *Use: a
   quieter UI once you know how the numbers are produced.*
+- **"Unsaved changes" indicator** (2026-12-11) — an amber dot next to the
+  Save button appears whenever the settings form differs from the last
+  server-known state; the immediate language switch never trips it.
+  *Use: never leave the page with a pending edit without seeing it.*
 
 ## Background pipeline (no UI, feeds everything)
 - **Sync + import** — chess.com archive fetch, PGN import, dedup; `/refresh`
