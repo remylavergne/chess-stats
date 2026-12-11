@@ -490,6 +490,10 @@ scope the analysis.
   interval hours per account: while the server runs, each session's new
   games get imported, analyzed, and labeled in the background on its own
   schedule. *Use: wake up to a fresh library; NEW badges show additions.*
+- **Explanations** (2026-12-11) — one checkbox in Settings hides or shows
+  every "how to read this" panel in the app (the collapsible notes under
+  cards and charts); shown by default, remembered per device. *Use: a
+  quieter UI once you know how the numbers are produced.*
 
 ## Background pipeline (no UI, feeds everything)
 - **Sync + import** — chess.com archive fetch, PGN import, dedup; `/refresh`
