@@ -2088,12 +2088,14 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         threading.Thread(target=_autosync_loop, name="chessstats-autosync",
                          daemon=True).start()
 
-    # warm the fair-play caches in the background so the first /games list view
-    # AND the first /fairplay/flagged call are instant instead of paying the
-    # whole-DB reference pass. prewarm_levels fills the per-game verdict cache
-    # AND the memoized reference pass; best-effort -- a failure just leaves the
-    # cache cold (recomputed on use).
-    def _prewarm_fairplay() -> None:
+    # warm the fair-play AND rating-trend caches in the background so the first
+    # /games list view, /fairplay/flagged call, and dashboard rating chart are
+    # instant instead of paying the whole-DB reference pass or bootstrap CI.
+    # prewarm_levels fills the per-game verdict cache AND the memoized
+    # reference pass; rating_trend prewarm fills both memo keys the dashboard
+    # uses. Best-effort -- a failure just leaves the cache cold (recomputed on
+    # use).
+    def _prewarm_caches() -> None:
         try:
             c = open_db(current_db(), check_same_thread=False)
             try:
@@ -2101,12 +2103,25 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 # guarantee the reference pass is memoized even when no game
                 # level was cached (an empty verdict set would skip it).
                 fairplay._ref_stats(c, "chesscom_like_v2")
+                # prewarm rating_trend for the dashboard's queries using the
+                # actual display name(s) from the database (the frontend sends
+                # player.name, not account.username). Dashboard sends
+                # exclude=["daily"] per RATING_EXCLUDE.
+                display_names = [r["name"] for r in c.execute(
+                    "SELECT DISTINCT p.name FROM player p "
+                    "JOIN account a ON a.self_player_id = p.id "
+                    "WHERE p.name IS NOT NULL")]
+                for name in display_names:
+                    stats.rating_trend(c, name, months=3,
+                                       time_class="rapid", exclude=["daily"])
+                    stats.rating_trend(c, name, months=0,
+                                       time_class="rapid", exclude=["daily"])
             finally:
                 c.close()
         except Exception:
             pass
-    threading.Thread(target=_prewarm_fairplay,
-                     name="chessstats-fairplay-prewarm", daemon=True).start()
+    threading.Thread(target=_prewarm_caches,
+                     name="chessstats-cache-prewarm", daemon=True).start()
 
     app.router.on_shutdown.append(_stop.set)
 

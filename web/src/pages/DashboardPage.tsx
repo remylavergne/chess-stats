@@ -630,8 +630,17 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
           </div>
         </CardHeader>
         <CardContent className="h-56 sm:h-64">
-          {!rating || rating.points.length === 0
-            ? <p className="text-sm text-muted-foreground">{t("no games in window")}</p> : (
+          {!rating ? (
+            <div className="flex h-full items-center justify-center">
+              <div className="animate-pulse space-y-2 w-full">
+                <div className="h-4 bg-muted rounded w-3/4"></div>
+                <div className="h-32 bg-muted rounded"></div>
+                <div className="h-4 bg-muted rounded w-1/2"></div>
+              </div>
+            </div>
+          ) : rating.points.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("no games in window")}</p>
+          ) : (
             <ResponsiveContainer width="100%" height="100%">
               {(() => {
                 const e = rating.estimates[tc === "all" ? "all" : tc] ?? rating.estimates.all;
