@@ -4,6 +4,55 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-12
+- **Fair-play page + rating chart memoized — cold 7 s → 2 s → ~0** — two
+  dashboard endpoints re-ran their whole-library work on EVERY request.
+  `/fairplay/flagged` called `_ref_stats` (loads all analyzed moves + games,
+  re-scores ~40k slots) per call — ~7 s once the library grew; the per-game
+  verdict cache never helped it. `/dashboard/rating` re-ran `_bootstrap_ci`
+  per call — ~2 s. The reference pass is now memoized per policy in
+  `fairplay._REF_CACHE` and the rating result per query in `stats._TREND_CACHE`;
+  both are dropped when labels move (`full_pipeline`) or an account is wiped
+  (`wipe_account`). Startup pre-warming now fills the reference cache too, so
+  the first fair-play page load is served from cache. *Use: the fair-play page
+  and rating chart answer instantly after the first hit, however big the
+  library.*
+- **Games-list fair-play verdicts pre-warmed at startup and after every
+  sync** — the per-game verdict cache (2026-12-11) only warmed on the first
+  `/games` request, so the very first list load paid the whole-library
+  reference pass in the request path (~0.6 s). `fairplay.prewarm_levels` now
+  runs that pass in the background instead: a startup thread warms the whole
+  verdict cache right after the DB opens, and `full_pipeline` re-warms it
+  after each refresh re-analyzes games (which invalidates the cache). It
+  resolves each account's real self color per analyzed game (the cache is
+  keyed on it, so a `self_color=None` prewarm would never hit) and scores
+  every analyzed game, so the first games-list view is served from cache like
+  every reload after it. *Use: open the games list after launch or a sync and
+  the cold pass is already paid, in the background.*
+- **Fix: schema migration order — additive columns land on the creating
+  pass** — `open_db` backfilled additive columns (`_ensure_columns`) before it
+  created tables missing from the frozen `design/schema.sql` (`_ensure_tables`),
+  so an on-the-fly table (e.g. `drill_state`, `opponent_watch`) received its
+  additive columns on the *next* open instead of the pass that created it — and
+  a concurrent opener could race that backfill into `duplicate column name`
+  (the new pre-warm thread, opening at startup beside the request threads,
+  made the window easy to hit). The two calls are swapped: tables are created
+  first, then columns backfilled on the same pass. *Use: first-open schema
+  migrations are race-free.*
+- **Games list is server-paginated — every filter runs in SQL** — the list
+  used to fetch up to 2 000 games in one shot and filter/paginate in the
+  browser, so a library past the cap silently hid games and every filter only
+  ever saw the loaded window. `/games` now takes the filters as query
+  parameters (site, result, fair-play flag, analysis, debrief, seen, favourite,
+  search, time class) and answers one `LIMIT/OFFSET` page at a time; the
+  fair-play flag is matched against the pre-warmed verdict cache, and a new
+  `/games/count` endpoint reports the filtered total so the pager and the
+  unseen/favourite chips stay exact. The page fetches only its 12 rows, so the
+  browser never loads the whole library; a search term does scan it server-side,
+  so the search box is debounced 300 ms — one scan per typing pause, not one per
+  keystroke. *Use: filter and page through a 10 000-game library without
+  loading it into the browser.*
+
 ## 2026-12-11
 - **Games-list fair-play verdicts are cached** — the strict + loose
   opponent-suspicion levels behind the games-list badge (`fairplay.levels_dual`)

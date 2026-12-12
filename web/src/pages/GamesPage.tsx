@@ -191,7 +191,7 @@ function GameCard({ g, onOpen, onFav }: {
   const accent = res ? RESULT_COLOR[res] : "var(--border)";
   const analyzed = g.accuracy != null;
   return (
-    <div className="group relative">
+    <div className="group relative min-w-0">
       <button onClick={() => onOpen(g.id)}
         className="text-left w-full rounded-2xl border bg-card p-3.5 flex flex-col gap-2.5
                    cursor-pointer transition-[transform,box-shadow,border-color] duration-150
@@ -221,7 +221,7 @@ function GameCard({ g, onOpen, onFav }: {
             <span className={`h-3.5 w-3.5 shrink-0 rounded-full border shadow-sm ${
               g.my_color === "white" ? "bg-white border-slate-400" : "bg-slate-900 border-slate-700"}`}
               title={t("you played {color}", { color: t(g.my_color ?? "?") })} />
-            <span className="truncate text-[15px] font-semibold leading-tight">
+            <span className="min-w-0 truncate text-[15px] font-semibold leading-tight">
               {oppName ?? t("opponent")}
             </span>
             {oppRating != null && (
@@ -254,7 +254,7 @@ function GameCard({ g, onOpen, onFav }: {
               {g.opening_eco}
             </span>
           )}
-          <span className="truncate text-muted-foreground">{g.opening_name ?? t("unknown opening")}</span>
+          <span className="min-w-0 truncate text-muted-foreground">{g.opening_name ?? t("unknown opening")}</span>
         </div>
 
         {/* secondary metrics as soft chips */}
@@ -284,7 +284,7 @@ function GameCard({ g, onOpen, onFav }: {
         {/* footer meta */}
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground border-t pt-2">
           <span className="tabular-nums">{t("{n} plies", { n: g.plies ?? 0 })}</span>
-          {g.termination && <span className="truncate">{terminationText(t, g.termination)}</span>}
+          {g.termination && <span className="min-w-0 truncate">{terminationText(t, g.termination)}</span>}
           <span className="ml-auto flex shrink-0 items-center gap-1">
             {!!g.debriefed && (
               <span title={t("AI debrief ready")}
@@ -307,10 +307,6 @@ function GameCard({ g, onOpen, onFav }: {
     </div>
   );
 }
-
-const FLAGGED: Record<string, true> = {
-  watch: true, suspicious: true, highly_suspicious: true,
-};
 
 type Chip = "all" | string;
 const FLAG_CHIPS: { v: Chip; label: string }[] = [
@@ -371,6 +367,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   const opts = (list: SegOpt[]): SegOpt[] => list.map((o) => ({ ...o, label: t(o.label) }));
   const [rows, setRows] = useState<GameRow[]>([]);
   const [stats, setStats] = useState<GamesStats | null>(null);
+  const [counts, setCounts] = useState({ count: 0, filtered: 0, unseen: 0, faved: 0 });
   // every filter survives a refresh (localStorage-mirrored)
   const [tc, setTc] = usePersistentState("chessstats.games.tc", "all");
   const [result, setResult] = usePersistentState("chessstats.games.result", "all");
@@ -381,20 +378,42 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   const [fav, setFav] = usePersistentState("chessstats.games.fav", "all");
   const [site, setSite] = usePersistentState("chessstats.games.site", "all");
   const [q, setQ] = usePersistentState("chessstats.games.q", "");
+  // debounced copy of the search term — the input stays instant, but fetches
+  // use this so typing doesn't fire a library scan per keystroke
+  const [qD, setQD] = useState(q);
   const [marking, setMarking] = useState(false);
   const [offset, setOffset] = useState(0);
   const [offenders, setOffenders] = useState<RepeatOffender[]>([]);
+  const reqId = useRef(0);
   const { active, lastCompleted, doneJobId, notifyStarted, reportError } = useSync();
 
   const load = useCallback(() => {
-    const p: Record<string, string | number> = { limit: 2000, offset: 0, account: user };
-    if (tc !== "all") p.time_class = tc;
-    api.games(p).then(setRows).catch(() => {});
+    const f: Record<string, string | number> = { account: user };
+    if (tc !== "all") f.time_class = tc;
+    if (site !== "all") f.site = site;
+    if (result !== "all") f.result = result;
+    if (flag !== "all") f.flag = flag;
+    if (analysis !== "all") f.analysis = analysis;
+    if (debrief !== "all") f.debrief = debrief;
+    if (seen !== "all") f.seen = seen;
+    if (fav !== "all") f.fav = fav;
+    if (qD) f.q = qD;
+    const myId = ++reqId.current;
+    api.games({ ...f, limit: PAGE, offset })
+      .then((r) => { if (myId === reqId.current) setRows(r); }).catch(() => {});
+    api.gamesCount(f)
+      .then((c) => { if (myId === reqId.current) setCounts(c); }).catch(() => {});
     api.gamesStats(user, tc === "all" ? undefined : tc).then(setStats).catch(() => {});
-  }, [user, tc]);
+  }, [user, tc, site, result, flag, analysis, debrief, seen, fav, qD, offset]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setOffset(0); }, [result, flag, analysis, debrief, seen, fav, site, q]);
+  useEffect(() => { setOffset(0); }, [result, flag, analysis, debrief, seen, fav, site, qD]);
+  // debounce: qD lags q by 300 ms so a burst of keystrokes triggers one fetch,
+  // not one per character
+  useEffect(() => {
+    const id = setTimeout(() => setQD(q), 300);
+    return () => clearTimeout(id);
+  }, [q]);
   useEffect(() => {
     api.repeatOffenders(user).then((r) => setOffenders(r.offenders)).catch(() => {});
   }, [user]);
@@ -417,31 +436,10 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
     }
   }
 
-  const filtered = rows.filter((g) => {
-    if (site !== "all" && g.source !== site) return false;
-    if (result !== "all" && myResult(g) !== result) return false;
-    if (flag === "flagged" && !(g.fair_play_level && FLAGGED[g.fair_play_level])) return false;
-    if (flag === "clear" && g.fair_play_level !== "clear") return false;
-    if (flag === "closed" && g.opponent_watch_status !== "closed") return false;
-    if (flag === "gone" && g.opponent_watch_status !== "gone") return false;
-    if (analysis === "analyzed" && !g.analyzed) return false;
-    if (analysis === "pending" && g.analyzed) return false;
-    if (debrief === "has" && !g.debriefed) return false;
-    if (debrief === "none" && (g.debriefed || !g.analyzed)) return false;
-    if (seen === "new" && g.last_opened_utc != null) return false;
-    if (seen === "seen" && g.last_opened_utc == null) return false;
-    if (fav === "fav" && !g.favorited) return false;
-    if (q) {
-      const hay = `${g.white ?? ""} ${g.black ?? ""} ${g.opening_name ?? ""} ${g.opening_eco ?? ""}`.toLowerCase();
-      if (!hay.includes(q.toLowerCase())) return false;
-    }
-    return true;
-  });
-  const shown = filtered.slice(offset, offset + PAGE);
+  const shown = rows;
   const anyFilter = result !== "all" || flag !== "all" || analysis !== "all"
     || debrief !== "all" || seen !== "all" || fav !== "all" || site !== "all" || q !== "";
-  const unseen = rows.filter((g) => g.last_opened_utc == null).length;
-  const faved = rows.filter((g) => g.favorited).length;
+  const { unseen, faved } = counts;
 
   async function refresh() {
     try {
@@ -496,7 +494,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
               </Button>
             )}
             <span className="ml-auto text-xs text-muted-foreground">
-              {anyFilter || tc !== "all" ? t("{a} of {b} games", { a: filtered.length, b: rows.length }) : ""}
+              {anyFilter || tc !== "all" ? t("{a} of {b} games", { a: counts.filtered, b: counts.count }) : ""}
             </span>
             <Button size="sm" variant="outline" className="h-7 text-xs px-2.5" title={t("fetch new games from chess.com and lichess")}
                     onClick={refresh} disabled={active}>
@@ -642,10 +640,10 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
                 onClick={() => setOffset((o) => Math.max(0, o - PAGE))}>{t("← prev")}</Button>
         <span className="text-sm text-muted-foreground py-1">
           {shown.length ? `${offset + 1}–${offset + shown.length}` : "0"}
-          {` ${t("of {n}", { n: filtered.length })}`}
-          {filtered.length !== rows.length ? ` ${t("({n} total)", { n: rows.length })}` : ""}
+          {` ${t("of {n}", { n: counts.filtered })}`}
+          {counts.filtered !== counts.count ? ` ${t("({n} total)", { n: counts.count })}` : ""}
         </span>
-        <Button variant="outline" size="sm" disabled={offset + PAGE >= filtered.length}
+        <Button variant="outline" size="sm" disabled={offset + PAGE >= counts.filtered}
                 onClick={() => setOffset((o) => o + PAGE)}>{t("next →")}</Button>
       </div>
     </div>

@@ -35,8 +35,8 @@ def open_db(path: str | Path, *, create: bool = True,
         conn.executescript(SCHEMA_PATH.read_text())
     elif current != 1:
         raise RuntimeError(f"unsupported schema_version {current}")
-    _ensure_columns(conn)
     _ensure_tables(conn)
+    _ensure_columns(conn)
     _ensure_coach_pk(conn)
     _ensure_job_kinds(conn)
     return conn

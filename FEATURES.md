@@ -206,7 +206,10 @@ Dates refer to when it shipped (see CHANGELOG.md).
   words, the analyzed-game level distribution, the flagged games (date,
   opponent, rating, the signals that fired as chips — click to open the
   game) and the repeat suspects, expandable to their games. One batch
-  endpoint `/fairplay/flagged` computes it all in a single reference pass.
+  endpoint `/fairplay/flagged` computes it all in a single reference pass —
+  memoized per policy, so it answers instantly after the first hit and stays
+  instant as the library grows (the pass re-runs only when new games are
+  analyzed or an account is wiped).
   *Use: understand in plain words why an opponent was flagged.*
 - **Opponent account watch** (2026-12-07) — the accounts of everyone you
   have played are checked on their site (polite: one request per handle)

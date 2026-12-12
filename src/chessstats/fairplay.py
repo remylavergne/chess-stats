@@ -405,7 +405,7 @@ def _level(pts: int, profile: dict | None = None) -> str:
             "watch" if pts >= watch else "clear")
 
 
-def _ref_stats(conn: sqlite3.Connection, policy: str):
+def _compute_ref_stats(conn: sqlite3.Connection, policy: str):
     """All per-slot stats + the reference class, one DB pass. Each slot stat
     also carries the player's rating and a known-bot flag (for rating banding
     and for skipping platform bots' robotic clock). The reference also carries
@@ -435,6 +435,28 @@ def _ref_stats(conn: sqlite3.Connection, policy: str):
         if low_perf else None)
     ref["low_pool_n"] = len(low)
     return stats, ref
+
+
+# Whole-DB reference-pass cache: every reference-pass consumer (levels,
+# suspicion, flagged_games) calls _ref_stats, and each pass loads all analyzed
+# moves + games and re-scores ~40k slots — ~7s on the full library, and it ran
+# on EVERY /fair-play request (flagged_games does not use the per-game
+# _LEVEL_CACHE). Memoize the (policy -> stats, ref) result; the analyzer
+# invalidates via invalidate_level_cache() when labels change or an account is
+# wiped. Callers treat the result read-only (the scoring helpers only read
+# stats/ref), so sharing one instance per policy is safe.
+_REF_CACHE: dict[str, tuple[dict, dict]] = {}
+
+
+def _ref_stats(conn: sqlite3.Connection, policy: str):
+    """(stats, ref) for the policy, memoized. Read-only for callers."""
+    with _LEVEL_LOCK:
+        hit = _REF_CACHE.get(policy)
+    if hit is None:
+        hit = _compute_ref_stats(conn, policy)
+        with _LEVEL_LOCK:
+            _REF_CACHE[policy] = hit
+    return hit
 
 
 def _worst(stats: dict, game_id: int, self_color: str | None, ref: dict,
@@ -485,9 +507,11 @@ _LEVEL_LOCK = threading.Lock()
 
 
 def invalidate_level_cache() -> None:
-    """Drop every cached level; call after labels/analysis change."""
+    """Drop every cached level and the reference pass; call after
+    labels/analysis change (or an account wipe)."""
     with _LEVEL_LOCK:
         _LEVEL_CACHE.clear()
+        _REF_CACHE.clear()
 
 
 def levels_dual(conn: sqlite3.Connection, game_ids: list[int],
@@ -522,6 +546,32 @@ def levels_dual(conn: sqlite3.Connection, game_ids: list[int],
             _LEVEL_CACHE[(gid, policy, sc_of.get(gid))] = pair
             out[gid] = dict(pair)
     return out
+
+
+def prewarm_levels(conn: sqlite3.Connection,
+                   policy: str = "chesscom_like_v2") -> None:
+    """Warm the level cache for the games /games?account=<self> will ask for,
+    so the first list view is served entirely from cache instead of paying the
+    whole-DB reference pass. The verdict cache is keyed by (game, policy,
+    self_color) and _worst scores only the non-self side, so the prewarm must
+    resolve each account's real self color per game -- a self_color=None
+    prewarm would never hit. Best-effort: callers run it in the background
+    (startup thread / after analysis), never in a request path."""
+    self_ids = [r["sp"] for r in conn.execute(
+        "SELECT DISTINCT self_player_id AS sp FROM account "
+        "WHERE self_player_id IS NOT NULL")]
+    if not self_ids:
+        return
+    sm = ",".join("?" * len(self_ids))
+    sc_of: dict[int, str] = {}
+    for r in conn.execute(
+            f"SELECT gp.game_id AS gid, gp.color FROM game_player gp "
+            f"JOIN analysis_state s ON s.game_id=gp.game_id "
+            f"  AND s.status='complete' "
+            f"WHERE gp.player_id IN ({sm})", self_ids):
+        sc_of.setdefault(r["gid"], r["color"])
+    if sc_of:
+        levels_dual(conn, list(sc_of.keys()), sc_of, policy)
 
 
 def _suspicion_side(stats: dict, ref: dict, game_id: int, colors: list,
