@@ -5,6 +5,15 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-12
+- **Rating chart instant on dashboard open — startup pre-warm + skeleton
+  loader** — the dashboard's two `rating_trend` queries (3-month Elo card and
+  all-time main chart) paid ~0.6 s cold on every page load, and the card
+  showed "no games in window" while waiting (misleading). The startup cache
+  pre-warm thread now also fills both `_TREND_CACHE` keys, so the first
+  dashboard open is instant. While the query is in flight, the card shows an
+  animated skeleton (pulse bars) instead of the empty-state message. *Use:
+  open the dashboard and the rating chart is ready immediately; if it's ever
+  cold, you see a loader instead of a false "no games" message.*
 - **Fair-play page + rating chart memoized — cold 7 s → 2 s → ~0** — two
   dashboard endpoints re-ran their whole-library work on EVERY request.
   `/fairplay/flagged` called `_ref_stats` (loads all analyzed moves + games,
