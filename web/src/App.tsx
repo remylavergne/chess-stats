@@ -1,16 +1,19 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { api, type Account } from "@/lib/api";
 import { GamesPage } from "@/pages/GamesPage";
-import { GamePage } from "@/pages/GamePage";
-import { DashboardPage } from "@/pages/DashboardPage";
-import { HabitsPage } from "@/pages/HabitsPage";
-import { DrillsPage } from "@/pages/DrillsPage";
-import { CoachPage } from "@/pages/CoachPage";
-import { OpponentsPage } from "@/pages/OpponentsPage";
-import { SettingsPage } from "@/pages/SettingsPage";
-import { DeepAnalysisPage } from "@/pages/DeepAnalysisPage";
-import { JourneyPage } from "@/pages/JourneyPage";
-import { FairPlayPage } from "@/pages/FairPlayPage";
+// Route-level code splitting: every page except the default tab loads on
+// demand, keeping the initial chunk small — chessground/chess.js ride
+// Drills/Game/Journey, recharts rides Dashboard/DeepAnalysis.
+const GamePage = lazy(() => import("@/pages/GamePage").then((m) => ({ default: m.GamePage })));
+const DashboardPage = lazy(() => import("@/pages/DashboardPage").then((m) => ({ default: m.DashboardPage })));
+const DeepAnalysisPage = lazy(() => import("@/pages/DeepAnalysisPage").then((m) => ({ default: m.DeepAnalysisPage })));
+const HabitsPage = lazy(() => import("@/pages/HabitsPage").then((m) => ({ default: m.HabitsPage })));
+const DrillsPage = lazy(() => import("@/pages/DrillsPage").then((m) => ({ default: m.DrillsPage })));
+const CoachPage = lazy(() => import("@/pages/CoachPage").then((m) => ({ default: m.CoachPage })));
+const OpponentsPage = lazy(() => import("@/pages/OpponentsPage").then((m) => ({ default: m.OpponentsPage })));
+const FairPlayPage = lazy(() => import("@/pages/FairPlayPage").then((m) => ({ default: m.FairPlayPage })));
+const JourneyPage = lazy(() => import("@/pages/JourneyPage").then((m) => ({ default: m.JourneyPage })));
+const SettingsPage = lazy(() => import("@/pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 import { Segmented } from "@/components/Segmented";
 import { SyncProvider } from "@/components/SyncIndicator";
 import { SiteIcon, SITE_LABEL } from "@/components/SiteIcon";
@@ -153,6 +156,18 @@ function ProfileWizard({ name, onDone }: { name: string; onDone: () => void }) {
           {t("handles can be linked later in Settings.")}
         </span>
       </div>
+    </div>
+  );
+}
+
+/** Suspense fallback for lazy pages: fixed-height placeholders so a tab
+ * switch never shifts the layout (CLS) while the chunk downloads. */
+function PageFallback() {
+  return (
+    <div className="max-w-6xl mx-auto px-4 pt-4 min-h-[60vh]" aria-busy="true">
+      <div className="h-8 w-48 animate-pulse rounded-md bg-muted/60" />
+      <div className="mt-4 h-40 animate-pulse rounded-xl bg-muted/40" />
+      <div className="mt-4 h-64 animate-pulse rounded-xl bg-muted/40" />
     </div>
   );
 }
@@ -492,32 +507,36 @@ export default function App() {
               </div>
             </div>
           )}
-          {tab === "games" ? (
-            <GamesPage user={user} onOpen={openGame} />
-          ) : tab === "dashboard" ? (
-            <DashboardPage user={user} onOpen={openGame} />
-          ) : tab === "analysis" ? (
-            <DeepAnalysisPage user={user} onOpen={openGame} />
-          ) : tab === "patterns" ? (
-            <HabitsPage user={user} onOpen={openGame} />
-          ) : tab === "drills" ? (
-            <DrillsPage user={user} />
-          ) : tab === "coach" ? (
-            <CoachPage user={user} />
-          ) : tab === "opponents" ? (
-            <OpponentsPage onOpen={openGame} />
-          ) : tab === "fairplay" ? (
-            <FairPlayPage user={user} onOpen={openGame} />
-          ) : tab === "journey" ? (
-            <JourneyPage user={user} />
-          ) : (
-            <SettingsPage user={user} onAccounts={setAccounts}
-                          onRenamed={(n) => { setUser(n); localStorage.setItem(LS_KEY, n); }}
-                          profileName={me?.display_name ?? user} />
-          )}
+          <Suspense fallback={<PageFallback />}>
+            {tab === "games" ? (
+              <GamesPage user={user} onOpen={openGame} />
+            ) : tab === "dashboard" ? (
+              <DashboardPage user={user} onOpen={openGame} />
+            ) : tab === "analysis" ? (
+              <DeepAnalysisPage user={user} onOpen={openGame} />
+            ) : tab === "patterns" ? (
+              <HabitsPage user={user} onOpen={openGame} />
+            ) : tab === "drills" ? (
+              <DrillsPage user={user} />
+            ) : tab === "coach" ? (
+              <CoachPage user={user} />
+            ) : tab === "opponents" ? (
+              <OpponentsPage onOpen={openGame} />
+            ) : tab === "fairplay" ? (
+              <FairPlayPage user={user} onOpen={openGame} />
+            ) : tab === "journey" ? (
+              <JourneyPage user={user} />
+            ) : (
+              <SettingsPage user={user} onAccounts={setAccounts}
+                            onRenamed={(n) => { setUser(n); localStorage.setItem(LS_KEY, n); }}
+                            profileName={me?.display_name ?? user} />
+            )}
+          </Suspense>
         </>
       ) : (
-        <GamePage gameId={gameId} user={user} onBack={() => setGameId(null)} />
+        <Suspense fallback={<PageFallback />}>
+          <GamePage gameId={gameId} user={user} onBack={() => setGameId(null)} />
+        </Suspense>
       )}
     </div>
     </SyncProvider>
