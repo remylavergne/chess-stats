@@ -5,6 +5,13 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-12
+- **Code splitting: initial JS download 431 KB → 140 KB gzip** — every tab
+  except Games is now a React.lazy chunk: chessground/chess.js and recharts
+  only download when you open the board, the dashboard or the deep
+  analysis. Tab switches show a fixed-height skeleton (no layout shift).
+  New `npm run check:size` guard fails the build if the entry chunk grows
+  past 160 KB gzip, wired into a new web CI workflow (typecheck + build +
+  budget on every web/** push and PR).
 - **Deep Analysis: time_class filter no longer 500s** — selecting bullet,
   blitz or rapid crashed the report: the SQL fragment for the filter was
   built with a broken tuple unpacking (`tc_sql, tc_params = " AND
