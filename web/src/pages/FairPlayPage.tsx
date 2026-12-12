@@ -73,11 +73,11 @@ function LevelTile({ label, value, Icon, color }: {
   label: string; value: string; Icon: LucideIcon; color: string;
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 shadow-clay">
+    <div className="flex h-full flex-col gap-2 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 shadow-clay">
       <span className="flex min-h-[2.5em] items-center text-xs font-semibold uppercase leading-tight tracking-wide text-muted-foreground">
         <span className="min-w-0 break-words">{label}</span>
       </span>
-      <div className="flex items-center gap-3">
+      <div className="mt-auto flex items-center gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full"
               style={{ background: `color-mix(in oklab, ${color} 15%, transparent)`, color }}>
           <Icon className="size-4" strokeWidth={2.25} />
