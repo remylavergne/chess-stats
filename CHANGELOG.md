@@ -5,6 +5,11 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-12
+- **Fair-play stat tiles: numbers aligned across the row** — labels that
+  wrapped to two lines (e.g. "données insuffisantes") pushed their number
+  row lower than single-line tiles, so the six counts sat at different
+  heights. Tiles now fill the grid row (`h-full`) and the value row anchors
+  to the bottom (`mt-auto`), so all six numbers share one baseline.
 - **Rating chart instant on dashboard open — startup pre-warm + skeleton
   loader** — the dashboard's two `rating_trend` queries (3-month Elo card and
   all-time main chart) paid ~0.6 s cold on every page load, and the card
