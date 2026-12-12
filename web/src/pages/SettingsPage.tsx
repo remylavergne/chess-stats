@@ -598,7 +598,7 @@ function BackupsCard({ enabled, interval, keep, onEnabled, onInterval,
                   className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-mono text-xs">{f.name}</span>
                 <span className="text-xs text-muted-foreground">
-                  {new Date(f.utc).toLocaleString(locale)} ·{" "}
+                  {formatDateTime(f.utc, locale)} ·{" "}
                   {(f.bytes / 1048576).toFixed(0)} MB{" "}
                   {f.games != null && t("{n} game(s)", { n: f.games.toLocaleString(locale) })}
                 </span>
@@ -703,7 +703,7 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
           </Button>
           {st?.last_sweep_utc && (
             <span className="text-xs text-muted-foreground">
-              {t("last check {when}", { when: new Date(st.last_sweep_utc).toLocaleString(locale) })}
+              {t("last check {when}", { when: formatDateTime(st.last_sweep_utc, locale) })}
             </span>
           )}
         </div>
