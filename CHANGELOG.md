@@ -5,6 +5,24 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-12
+- **Journey hero « Time on the board » becomes a gradient headline card** —
+  the page's main stat was a bare number on a plain card; it's now a
+  primary→accent gradient hero with a clock badge, an animated count-up on
+  the hours (ease-out cubic, ~700 ms; the final value shows instantly under
+  prefers-reduced-motion), pill chips for « ≈ N days » and « N games », and a
+  soft blurred glow. *Use: the journey page opens on a headline, not a
+  figure.*
+- **Fix: the web CI typecheck step was a no-op** — it ran `npx tsc
+  --noEmit`, but the app tsconfig is solution-style (`files: []` + project
+  references), which plain `tsc` does not follow outside build mode: it
+  checked zero files and always exited 0, so a type error would have sailed
+  through CI. The step now runs `tsc -b`, which actually typechecks the
+  referenced projects (the same check `npm run build` performs).
+- **Fix: deep-analysis report no longer stale after a sync** — the memoized
+  report was dropped only when analysis moved labels or an account was
+  wiped, so a refresh that imported new games left the Analysis page
+  reporting the old game count and ratings. `_run_refresh` now invalidates
+  the cache whenever the ingest added games.
 - **Code splitting: initial JS download 431 KB → 140 KB gzip** — every tab
   except Games is now a React.lazy chunk: chessground/chess.js and recharts
   only download when you open the board, the dashboard or the deep

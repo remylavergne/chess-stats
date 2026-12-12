@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Journey } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Swords, Plus, ChessRook, ChessQueen, type LucideIcon } from "lucide-react";
+import { Swords, Plus, ChessRook, ChessQueen, Clock, type LucideIcon } from "lucide-react";
 import { registerFr, useT } from "@/lib/i18n";
 
 // page-local FR entries (shared glossary keys reused verbatim)
@@ -80,6 +80,71 @@ function FlavorTile({ chartVar, Icon, count, total, label }: {
   );
 }
 
+/** Count from 0 up to `target` (ease-out cubic, ~700 ms) for the hero
+ * number. prefers-reduced-motion: the final value shows immediately. */
+function useCountUp(target: number, durationMs = 700) {
+  const [value, setValue] = useState(() =>
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? target : 0);
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setValue(target);
+      return;
+    }
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (now: number) => {
+      const p = Math.min((now - t0) / durationMs, 1);
+      setValue(target * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, durationMs]);
+  return value;
+}
+
+/** The page's main card: total time on the board, gradient hero in the
+ * clay theme's primary→accent tokens. */
+function HeroTime({ hours, days, games, excluded }: {
+  hours: number; days: number; games: number; excluded: number;
+}) {
+  const t = useT();
+  const animated = useCountUp(hours);
+  return (
+    <div className="relative overflow-hidden rounded-xl bg-linear-to-br from-primary to-accent p-6 text-primary-foreground shadow-clay">
+      <div aria-hidden
+           className="pointer-events-none absolute left-1/2 top-1/2 h-44 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/10 blur-3xl" />
+      <div className="relative flex flex-col items-center gap-1.5 text-center">
+        <span className="flex size-8 items-center justify-center rounded-full bg-white/20">
+          <Clock className="size-4" aria-hidden />
+        </span>
+        <span className="text-xs uppercase tracking-wide text-white/70">
+          {t("time on the board")}
+        </span>
+        <span className="flex items-baseline font-bold tabular-nums">
+          <span className="text-6xl">{animated.toFixed(1)}</span>
+          <span className="ml-1 text-2xl text-white/75">h</span>
+        </span>
+        <span className="mt-1 flex flex-wrap items-center justify-center gap-2 text-xs">
+          <span className="rounded-full bg-white/15 px-2.5 py-0.5">
+            {t("≈ {d} days", { d: days.toFixed(1) })}
+          </span>
+          <span className="rounded-full bg-white/15 px-2.5 py-0.5">
+            {t("{n} games", { n: games })}
+          </span>
+        </span>
+        {excluded > 0 && (
+          <span className="text-[11px] text-white/60">
+            {t("{n} games spanning days are excluded", { n: excluded })}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function JourneyPage({ user }: { user: string }) {
   const t = useT();
   const [j, setJ] = useState<Journey | null>(null);
@@ -125,23 +190,9 @@ export function JourneyPage({ user }: { user: string }) {
         </p>
       </div>
 
-      {/* hero: total time on the board */}
-      <Card>
-        <CardContent className="pt-6 pb-6 flex flex-col items-center gap-1 text-center">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {t("time on the board")}
-          </span>
-          <span className="text-5xl font-bold">{hours.toFixed(1)} h</span>
-          <span className="text-xs text-muted-foreground">
-            {t("≈ {d} days", { d: days.toFixed(1) })} · {t("{n} games", { n: j.time.games_timed })}
-          </span>
-          {j.time.excluded_long > 0 && (
-            <span className="text-[11px] text-muted-foreground/70">
-              {t("{n} games spanning days are excluded", { n: j.time.excluded_long })}
-            </span>
-          )}
-        </CardContent>
-      </Card>
+      {/* hero: total time on the board — the page's main card */}
+      <HeroTime hours={hours} days={days} games={j.time.games_timed}
+                excluded={j.time.excluded_long} />
 
       {/* fun stats grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

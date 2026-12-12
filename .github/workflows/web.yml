@@ -30,6 +30,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - run: npx tsc --noEmit
+      # `tsc -b` (build mode) follows the solution-style project references;
+      # plain `tsc --noEmit` would typecheck zero files and pass vacuously.
+      - run: npx tsc -b
       - run: npm run build
       - run: npm run check:size
