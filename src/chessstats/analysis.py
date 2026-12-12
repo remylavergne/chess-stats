@@ -22,6 +22,7 @@ from dataclasses import dataclass
 import chess
 
 from . import fairplay
+from . import stats
 from .core.contracts import (
     AlternativeEval,
     Evaluation,
@@ -455,9 +456,17 @@ class Analyzer:
             self.mark_skipped_variants(variant_ids, std.eval_run_id)
         if unsearchable_ids:
             self.mark_skipped_variants(unsearchable_ids, std.eval_run_id)
-        # This campaign wrote labels/evaluations: every cached fair-play
-        # level is stale now (the global reference moved with the new games).
+        # This campaign wrote labels/evaluations: every cached fair-play level
+        # AND rating-trend result are stale now (the global reference moved).
         fairplay.invalidate_level_cache()
+        stats.invalidate_trend_cache()
+        # re-warm the list-view cache in this job's thread so the next /games
+        # call is instant; best-effort -- a failure just leaves it cold and
+        # verdicts are recomputed on demand.
+        try:
+            fairplay.prewarm_levels(self.conn, policy.policy_name)
+        except Exception:
+            pass
         return {"standard": std, "brilliant_candidates": len(cands),
                 "brilliant": br, "labels_written": labels,
                 "games_skipped": len(variant_ids) + len(unsearchable_ids)}

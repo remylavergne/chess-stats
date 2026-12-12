@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime
 import sqlite3
+import threading
 import time
 
 from chessstats.db import session_for
@@ -501,7 +502,38 @@ def _acc_fit(pairs: list[tuple[float, float]]) -> dict:
             "r2": round(r2, 3), "field_avg_accuracy": round(mx, 1)}
 
 
+# rating_trend cost is dominated by _bootstrap_ci (~2s on the full library,
+# re-run per request). Memoize the whole result per (account, window, class,
+# exclude); analysis invalidates when labels move, an account wipe clears it.
+_TREND_CACHE: dict[tuple, dict] = {}
+_TREND_LOCK = threading.Lock()
+
+
+def invalidate_trend_cache() -> None:
+    """Drop cached rating-trend results; call after labels/analysis change or
+    an account wipe."""
+    with _TREND_LOCK:
+        _TREND_CACHE.clear()
+
+
 def rating_trend(conn: sqlite3.Connection, account: str, months: int = 0,
+                 policy: str = "chesscom_like_v2",
+                 time_class: str | None = None, k: int = 20,
+                 exclude: list[str] | None = None) -> dict:
+    """Memoized wrapper over _rating_trend_compute (read-only result)."""
+    key = (account, int(months), policy, time_class, int(k),
+           tuple(exclude or []))
+    with _TREND_LOCK:
+        hit = _TREND_CACHE.get(key)
+    if hit is None:
+        hit = _rating_trend_compute(conn, account, months, policy,
+                                    time_class, k, exclude)
+        with _TREND_LOCK:
+            _TREND_CACHE[key] = hit
+    return hit
+
+
+def _rating_trend_compute(conn: sqlite3.Connection, account: str, months: int = 0,
                  policy: str = "chesscom_like_v2",
                  time_class: str | None = None, k: int = 20,
                  exclude: list[str] | None = None) -> dict:

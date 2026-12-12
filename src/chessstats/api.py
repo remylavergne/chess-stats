@@ -454,48 +454,41 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         limit: int = Query(50, le=2000),
         offset: int = 0,
         policy: str = "chesscom_like_v2",
+        site: str = "all",
+        result: str = "all",
+        flag: str = "all",
+        analysis: str = "all",
+        debrief: str = "all",
+        seen: str = "all",
+        fav: str = "all",
+        q: Optional[str] = None,
         conn: sqlite3.Connection = Depends(get_conn),
     ) -> list[dict]:
-        where, params = [], []
-        if account:
-            # session-scoped: one canonical self id covers every handle's
-            # games (game_player self rows all point at it)
-            sess = session_for(conn, account)
-            if sess:
-                where.append("(gpw.player_id=? OR gpb.player_id=?)")
-                params += [sess["self_player_id"]] * 2
-            else:
-                # unknown handle: opponent-browsing by exact name still works
-                where.append("(wu.username=? OR bu.username=?)")
-                params += [account, account]
-        if time_class:
-            where.append("g.time_class=?"); params.append(time_class)
+        where, params, me = _game_list_where(conn, account, time_class, site,
+                                             result, analysis, debrief, seen,
+                                             fav, q)
         clause = ("WHERE " + " AND ".join(where)) if where else ""
-        params += [limit, offset]
-        rows = conn.execute(
-            f"""SELECT g.id, g.source, g.source_game_id, g.rules, g.time_class,
-                       g.time_control, g.start_utc, g.end_utc, g.result,
-                       g.moves_ply AS plies, g.rated, g.termination,
-                       gpw.rating AS white_rating, gpb.rating AS black_rating,
-                       COALESCE((SELECT a.username FROM account a
-                                 WHERE a.self_player_id=pw.id AND a.source=g.source),
-                                wu.username, pw.source_username) AS white,
-                       COALESCE((SELECT a.username FROM account a
-                                 WHERE a.self_player_id=pb.id AND a.source=g.source),
-                                bu.username, pb.source_username) AS black,
-                       op.eco AS opening_eco, op.name AS opening_name,
-                       EXISTS(SELECT 1 FROM analysis_state s
-                              WHERE s.game_id=g.id AND s.status='complete') AS analyzed
-                FROM game g
-                LEFT JOIN game_player gpw ON gpw.game_id=g.id AND gpw.color='white'
-                LEFT JOIN game_player gpb ON gpb.game_id=g.id AND gpb.color='black'
-                LEFT JOIN player pw ON pw.id=gpw.player_id
-                LEFT JOIN player pb ON pb.id=gpb.player_id
-                LEFT JOIN account wu ON wu.id=pw.account_id
-                LEFT JOIN account bu ON bu.id=pb.account_id
-                LEFT JOIN opening op ON op.game_id=g.id
-                {clause}
-                ORDER BY g.start_utc DESC, g.id DESC LIMIT ? OFFSET ?""", params).fetchall()
+        if flag in ("flagged", "clear"):
+            # the fair-play verdict is an engine judgment computed in Python:
+            # resolve the matching ids first, then page over them (the list is
+            # already in start_utc DESC order)
+            page_ids = _game_flagged_clear_ids(conn, account, time_class, site,
+                                               result, analysis, debrief, seen,
+                                               fav, q, policy, flag)
+            page_ids = page_ids[offset:offset + limit]
+            if not page_ids:
+                return []
+            pm = ",".join("?" * len(page_ids))
+            rows = conn.execute(
+                f"SELECT {_GN_COLS} {_GN_LIST_FROM}"
+                f" WHERE g.id IN ({pm})"
+                f" ORDER BY g.start_utc DESC, g.id DESC",
+                page_ids).fetchall()
+        else:
+            rows = conn.execute(
+                f"SELECT {_GN_COLS} {_GN_LIST_FROM} {clause}"
+                f" ORDER BY g.start_utc DESC, g.id DESC"
+                f" LIMIT ? OFFSET ?", [*params, limit, offset]).fetchall()
         games = [dict(r) for r in rows]
         if not games:
             return games
@@ -505,8 +498,6 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         # my side + coach cache state per game (page-scoped, cheap)
         extra: dict[int, dict] = {i: {} for i in ids}
         if account:
-            sess = session_for(conn, account)
-            me = sess["self_player_id"] if sess else None
             for i in ids:
                 extra[i]["last_opened_utc"] = None
                 extra[i]["favorited"] = 0
@@ -607,27 +598,56 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     def count_games(
         account: Optional[str] = None,
         time_class: Optional[str] = None,
+        site: str = "all",
+        result: str = "all",
+        flag: str = "all",
+        analysis: str = "all",
+        debrief: str = "all",
+        seen: str = "all",
+        fav: str = "all",
+        q: Optional[str] = None,
+        policy: str = "chesscom_like_v2",
         conn: sqlite3.Connection = Depends(get_conn),
     ) -> dict:
-        where, params = [], []
-        if account:
-            sess = session_for(conn, account)
-            if sess:
-                where.append("""EXISTS(SELECT 1 FROM game_player gp
-                                       WHERE gp.game_id=g.id AND gp.player_id=?)""")
-                params.append(sess["self_player_id"])
-            else:
-                where.append("""EXISTS(SELECT 1 FROM game_player gp
-                                       JOIN player p ON p.id=gp.player_id
-                                       JOIN account a ON a.id=p.account_id
-                                       WHERE gp.game_id=g.id AND a.username=?)""")
-                params.append(account)
-        if time_class:
-            where.append("g.time_class=?"); params.append(time_class)
-        clause = ("WHERE " + " AND ".join(where)) if where else ""
-        n = conn.execute(
-            f"SELECT COUNT(*) AS n FROM game g {clause}", params).fetchone()
-        return {"count": n["n"]}
+        """Totals for the games-page chips. `count` keeps its original meaning
+        (account + time-class scope) so existing callers stay green;
+        `filtered` drives pagination, `unseen`/`faved` are the two badges."""
+        where, params, me = _game_list_where(conn, account, time_class, site,
+                                             result, analysis, debrief, seen,
+                                             fav, q)
+        if flag in ("flagged", "clear"):
+            filtered = len(_game_flagged_clear_ids(conn, account, time_class,
+                                                   site, result, analysis,
+                                                   debrief, seen, fav, q,
+                                                   policy, flag))
+        else:
+            clause = ("WHERE " + " AND ".join(where)) if where else ""
+            filtered = conn.execute(
+                f"SELECT COUNT(*) AS n {_GN_LIST_FROM} {clause}",
+                params).fetchone()["n"]
+        # scoped baseline (account + time class only): the "({n} total)" figure
+        # and, for the badges, the unseen / faved counts
+        bw, bp, _bme = _game_list_where(conn, account, time_class, "all", "all",
+                                        "all", "all", "all", "all", None)
+        bclause = ("WHERE " + " AND ".join(bw)) if bw else ""
+        base = conn.execute(
+            f"SELECT COUNT(*) AS n {_GN_LIST_FROM} {bclause}",
+            bp).fetchone()["n"]
+        unseen = faved = 0
+        if me is not None:
+            conj = "AND" if bclause else "WHERE"
+            unseen = conn.execute(
+                f"""SELECT COUNT(*) AS n {_GN_LIST_FROM} {bclause}
+                    {conj} NOT EXISTS(SELECT 1 FROM game_visit v
+                                       WHERE v.player_id=? AND v.game_id=g.id)""",
+                [*bp, me]).fetchone()["n"]
+            faved = conn.execute(
+                f"""SELECT COUNT(*) AS n {_GN_LIST_FROM} {bclause}
+                    {conj} EXISTS(SELECT 1 FROM game_favorite f
+                                   WHERE f.player_id=? AND f.game_id=g.id)""",
+                [*bp, me]).fetchone()["n"]
+        return {"count": base, "filtered": filtered,
+                "unseen": unseen, "faved": faved}
 
     @app.get("/games/stats")
     def games_stats(
@@ -2067,6 +2087,27 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     if start_auto_sync:
         threading.Thread(target=_autosync_loop, name="chessstats-autosync",
                          daemon=True).start()
+
+    # warm the fair-play caches in the background so the first /games list view
+    # AND the first /fairplay/flagged call are instant instead of paying the
+    # whole-DB reference pass. prewarm_levels fills the per-game verdict cache
+    # AND the memoized reference pass; best-effort -- a failure just leaves the
+    # cache cold (recomputed on use).
+    def _prewarm_fairplay() -> None:
+        try:
+            c = open_db(current_db(), check_same_thread=False)
+            try:
+                fairplay.prewarm_levels(c)
+                # guarantee the reference pass is memoized even when no game
+                # level was cached (an empty verdict set would skip it).
+                fairplay._ref_stats(c, "chesscom_like_v2")
+            finally:
+                c.close()
+        except Exception:
+            pass
+    threading.Thread(target=_prewarm_fairplay,
+                     name="chessstats-fairplay-prewarm", daemon=True).start()
+
     app.router.on_shutdown.append(_stop.set)
 
     dist = Path(__file__).resolve().parents[2] / "web" / "dist"
@@ -2101,6 +2142,176 @@ def _game_players(conn: sqlite3.Connection, game_id: int) -> dict:
            WHERE gp.game_id=?""", (game_id,)).fetchall()
     return {r["color"]: {"name": r["name"], "rating": r["rating"],
                          "watch_status": r["watch_status"]} for r in rows}
+
+
+# ---------------------------------------------------------------- games list
+# The games list pages server-side: every chip on the games page narrows the
+# SQL (or, for the fair-play verdict, a bounded candidate pass), so a
+# 10 000-game library costs one page of rows per request instead of all of
+# them. Shared by /games (the page) and /games/count (the totals) so both
+# answer the same filters.
+
+# white/black display names — the SAME expression the /games SELECT uses, so
+# the search box matches exactly what the cards render
+_GN_WHITE = ("COALESCE((SELECT a.username FROM account a"
+             " WHERE a.self_player_id=pw.id AND a.source=g.source),"
+             " wu.username, pw.source_username)")
+_GN_BLACK = ("COALESCE((SELECT a.username FROM account a"
+             " WHERE a.self_player_id=pb.id AND a.source=g.source),"
+             " bu.username, pb.source_username)")
+
+# the games-list row columns + their joins (game g, the white/black
+# game_player rows gpw/gpb, their players/accounts, the opening)
+_GN_COLS = (f"g.id, g.source, g.source_game_id, g.rules, g.time_class,"
+            f" g.time_control, g.start_utc, g.end_utc, g.result,"
+            f" g.moves_ply AS plies, g.rated, g.termination,"
+            f" gpw.rating AS white_rating, gpb.rating AS black_rating,"
+            f" {_GN_WHITE} AS white, {_GN_BLACK} AS black,"
+            f" op.eco AS opening_eco, op.name AS opening_name,"
+            f" EXISTS(SELECT 1 FROM analysis_state s"
+            f"        WHERE s.game_id=g.id AND s.status='complete')"
+            f" AS analyzed")
+_GN_LIST_FROM = ("FROM game g"
+                 " LEFT JOIN game_player gpw ON gpw.game_id=g.id"
+                 "      AND gpw.color='white'"
+                 " LEFT JOIN game_player gpb ON gpb.game_id=g.id"
+                 "      AND gpb.color='black'"
+                 " LEFT JOIN player pw ON pw.id=gpw.player_id"
+                 " LEFT JOIN player pb ON pb.id=gpb.player_id"
+                 " LEFT JOIN account wu ON wu.id=pw.account_id"
+                 " LEFT JOIN account bu ON bu.id=pb.account_id"
+                 " LEFT JOIN opening op ON op.game_id=g.id")
+
+
+def _game_scope(conn: sqlite3.Connection, account: Optional[str],
+                time_class: Optional[str]):
+    """The account + time-class scope every games query starts from.
+    Returns (where, params, me): me is the session's canonical self player
+    id (None when browsing an unknown handle by exact name)."""
+    where: list = []
+    params: list = []
+    me = None
+    if account:
+        sess = session_for(conn, account)
+        if sess:
+            me = sess["self_player_id"]
+            where.append("(gpw.player_id=? OR gpb.player_id=?)")
+            params += [me, me]
+        else:
+            where.append("(wu.username=? OR bu.username=?)")
+            params += [account, account]
+    if time_class and time_class != "all":
+        where.append("g.time_class=?")
+        params.append(time_class)
+    return where, params, me
+
+
+def _game_list_where(conn: sqlite3.Connection, account: Optional[str],
+                     time_class: Optional[str], site: str, result: str,
+                     analysis: str, debrief: str, seen: str, fav: str,
+                     q: Optional[str]):
+    """WHERE fragments for the games-page chips on top of _game_scope.
+    fair-play flagged/clear is NOT handled here — its level is a Python-side
+    engine verdict (see _game_flagged_clear_ids). Param order matches
+    placeholder order."""
+    where, params, me = _game_scope(conn, account, time_class)
+    if site and site != "all":
+        where.append("g.source=?")
+        params.append(site)
+    if result and result != "all" and me is not None:
+        # gpw/gpb are the white/black game_player rows and "me" is one of them
+        # (the account filter guarantees it), so my POV = side played + result
+        if result == "draw":
+            where.append("g.result='draw'")
+        elif result == "win":
+            where.append("((g.result='white' AND gpw.player_id=?)"
+                         " OR (g.result='black' AND gpb.player_id=?))")
+            params += [me, me]
+        elif result == "loss":
+            where.append("((g.result='black' AND gpw.player_id=?)"
+                         " OR (g.result='white' AND gpb.player_id=?))")
+            params += [me, me]
+    if analysis == "analyzed":
+        where.append("EXISTS(SELECT 1 FROM analysis_state s"
+                     " WHERE s.game_id=g.id AND s.status='complete')")
+    elif analysis == "pending":
+        where.append("NOT EXISTS(SELECT 1 FROM analysis_state s"
+                     " WHERE s.game_id=g.id AND s.status='complete')")
+    if debrief in ("has", "none"):
+        sess = session_for(conn, account) if account else None
+        lang = llm_config.current_language(
+            conn, sess["self_player_id"] if sess else None)
+        if debrief == "has":
+            where.append("EXISTS(SELECT 1 FROM game_coach gc"
+                         " WHERE gc.game_id=g.id AND gc.lang=?)")
+            params.append(lang)
+        else:  # none = analyzed but not yet debriefed
+            where.append("(EXISTS(SELECT 1 FROM analysis_state s"
+                         " WHERE s.game_id=g.id AND s.status='complete')"
+                         " AND NOT EXISTS(SELECT 1 FROM game_coach gc"
+                         " WHERE gc.game_id=g.id AND gc.lang=?))")
+            params.append(lang)
+    if seen == "new" and me is not None:
+        where.append("NOT EXISTS(SELECT 1 FROM game_visit v"
+                     " WHERE v.player_id=? AND v.game_id=g.id)")
+        params.append(me)
+    elif seen == "seen" and me is not None:
+        where.append("EXISTS(SELECT 1 FROM game_visit v"
+                     " WHERE v.player_id=? AND v.game_id=g.id)")
+        params.append(me)
+    if fav == "fav" and me is not None:
+        where.append("EXISTS(SELECT 1 FROM game_favorite f"
+                     " WHERE f.player_id=? AND f.game_id=g.id)")
+        params.append(me)
+    if q:
+        where.append("(lower(" + _GN_WHITE + " || ' ' || " + _GN_BLACK
+                     + " || ' ' || COALESCE(op.name,'')"
+                     " || ' ' || COALESCE(op.eco,''))) LIKE ?")
+        params.append(f"%{q.lower()}%")
+    return where, params, me
+
+
+def _game_flagged_clear_ids(conn: sqlite3.Connection, account: Optional[str],
+                            time_class: Optional[str], site: str, result: str,
+                            analysis: str, debrief: str, seen: str, fav: str,
+                            q: Optional[str], policy: str, want: str) -> list:
+    """Ids of the games matching the non-flag chips AND the fair-play verdict
+    `want` ("flagged" = watch-or-worse, "clear" = clean). The level is an
+    engine-outlier verdict computed in Python, so this pulls the candidate
+    games, scores them through the (prewarmed) fair-play cache, and keeps the
+    ones whose strict level matches. Returned in list order (start_utc DESC).
+    """
+    where, params, me = _game_list_where(conn, account, time_class, site,
+                                         result, analysis, debrief, seen,
+                                         fav, q)
+    clause = ("WHERE " + " AND ".join(where)) if where else ""
+    rows = conn.execute(
+        f"SELECT g.id AS id,"
+        f" EXISTS(SELECT 1 FROM analysis_state s"
+        f"        WHERE s.game_id=g.id AND s.status='complete') AS analyzed,"
+        f" gpw.player_id AS wpid, gpb.player_id AS bpid"
+        f" {_GN_LIST_FROM} {clause}"
+        f" ORDER BY g.start_utc DESC, g.id DESC", params).fetchall()
+    analyzed = [r["id"] for r in rows if r["analyzed"]]
+    if not analyzed:
+        return []
+    colors = {r["id"]: ("white" if r["wpid"] == me else
+                        "black" if r["bpid"] == me else None)
+              for r in rows if r["analyzed"]}
+    lv = fairplay.levels_dual(conn, analyzed, colors, policy)
+    flagged = {"watch", "suspicious", "highly_suspicious"}
+    out = []
+    for r in rows:
+        if not r["analyzed"]:
+            continue
+        level = lv.get(r["id"], {}).get("strict")
+        if want == "flagged":
+            keep = level in flagged
+        else:
+            keep = level == "clear"
+        if keep:
+            out.append(r["id"])
+    return out
 
 
 def main() -> None:  # python -m chessstats.api [--db PATH] [--port N]

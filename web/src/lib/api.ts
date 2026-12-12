@@ -490,6 +490,10 @@ export const api = {
   games: (p: Record<string, string | number>) =>
     j<GameRow[]>(`/api/games?${new URLSearchParams(
       Object.entries(p).map(([k, v]) => [k, String(v)]))}`),
+  gamesCount: (p: Record<string, string | number>) =>
+    j<{ count: number; filtered: number; unseen: number; faved: number }>(
+      `/api/games/count?${new URLSearchParams(
+        Object.entries(p).map(([k, v]) => [k, String(v)]))}`),
   gamesStats: (account: string, timeClass?: string) =>
     j<GamesStats>(`/api/games/stats?${new URLSearchParams({
       account, ...(timeClass ? { time_class: timeClass } : {}) })}`),

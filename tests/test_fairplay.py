@@ -484,3 +484,30 @@ def test_invalidate_level_cache_forces_recompute(monkeypatch):
     fairplay.levels_dual(None, [7], {7: "white"}, "cache_policy")
     assert calls["ref"] == 2                       # cleared -> recompute
     fairplay.invalidate_level_cache()
+
+
+def test_prewarm_warms_self_color_keys(monkeypatch):
+    """prewarm_levels must warm the cache under each account's REAL self color
+    (the exact key /games?account= asks for); a self_color=None prewarm would
+    silently never hit. Minimal in-memory DB + the patched no-DB scoring."""
+    import sqlite3
+    fairplay, calls = _patch_scoring(monkeypatch)
+    fairplay.invalidate_level_cache()
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE account (self_player_id INTEGER)")
+    conn.execute("CREATE TABLE game_player "
+                 "(game_id INTEGER, player_id INTEGER, color TEXT)")
+    conn.execute("CREATE TABLE analysis_state (game_id INTEGER, status TEXT)")
+    conn.execute("INSERT INTO account VALUES (1)")
+    conn.execute("INSERT INTO game_player VALUES (10, 1, 'white')")
+    conn.execute("INSERT INTO analysis_state VALUES (10, 'complete')")
+    fairplay.prewarm_levels(conn, "test_policy")
+    assert calls["ref"] == 1                        # prewarm: one pass
+    r = fairplay.levels_dual(conn, [10], {10: "white"}, "test_policy")
+    assert calls["ref"] == 1                        # /games-style: cache hit
+    assert r[10] == {"strict": "suspicious", "loose": "suspicious"}
+    r2 = fairplay.levels_dual(conn, [10], {10: "black"}, "test_policy")
+    assert calls["ref"] == 2                        # other color = new key
+    fairplay.invalidate_level_cache()
+    conn.close()

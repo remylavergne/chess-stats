@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from . import fairplay
+from . import stats
 from .db import session_for
 
 
@@ -114,6 +116,10 @@ def wipe_account(conn: sqlite3.Connection, username: str, *,
                 "DELETE FROM account_config WHERE self_player_id = ?", (pid,))
 
         conn.commit()
+        # The wiped account's games/labels are gone: the fair-play reference
+        # pass and cached rating-trend results are stale. Drop both.
+        fairplay.invalidate_level_cache()
+        stats.invalidate_trend_cache()
     except BaseException:
         conn.rollback()
         raise
