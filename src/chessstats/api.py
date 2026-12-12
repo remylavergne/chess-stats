@@ -1850,6 +1850,14 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 # book is standard-start only and cheap (~0.7 s / 524 games):
                 # blanket idempotent (re)assign covers new games + new book
                 assign_openings(jconn)
+                # a sync that added games moves the whole-library numbers the
+                # deep analysis report embeds (stats.overview: counts, score,
+                # trends); drop the memo so the Analysis page reflects the new
+                # games instead of a pre-sync snapshot. (When analyze=True the
+                # branch below invalidates again via full_pipeline — harmless;
+                # this covers the sync-only analyze=False path.)
+                if ing is not None and ing.games_new > 0:
+                    deep_analysis.invalidate_deep_cache()
                 new_analyses: list[int] = []
                 if analyze:
                     gids = [r["id"] for r in jconn.execute(
