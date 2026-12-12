@@ -12,6 +12,11 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   New `npm run check:size` guard fails the build if the entry chunk grows
   past 160 KB gzip, wired into a new web CI workflow (typecheck + build +
   budget on every web/** push and PR).
+- **Deep Analysis memoized (~0.3 s → ~0 s on hit)** — the unified report is
+  deterministic and DB-derived; identical (account, policy, months,
+  time_class) calls return the cached report. Invalidated alongside the
+  fair-play and rating-trend caches when analysis moves labels or an
+  account is wiped.
 - **Deep Analysis: time_class filter no longer 500s** — selecting bullet,
   blitz or rapid crashed the report: the SQL fragment for the filter was
   built with a broken tuple unpacking (`tc_sql, tc_params = " AND

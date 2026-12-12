@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 
 from . import stats
 from .stats import _self_player, _policy, ACC_SQL, _PHASE_CASE
@@ -453,6 +454,20 @@ def _error_shape(conn: sqlite3.Connection, account: str, policy: str,
     }
 
 
+# Memoized unified report: the endpoint gets hammered with the same
+# (account, policy, months, time_class) over and over, and the report is
+# deterministic and DB-derived, so a dict cache skips the whole rebuild
+# (~0.3 s → ~0 s on hit). Invalidated alongside the trend/level caches
+# when analysis moves labels or an account is wiped.
+_DEEP_CACHE: dict[tuple, dict] = {}
+_DEEP_LOCK = threading.Lock()
+
+
+def invalidate_deep_cache() -> None:
+    with _DEEP_LOCK:
+        _DEEP_CACHE.clear()
+
+
 def deep_analysis(conn: sqlite3.Connection, account: str,
                   policy: str = "chesscom_like_v2", months: int = 0,
                   time_class: str | None = None) -> dict:
@@ -461,7 +476,12 @@ def deep_analysis(conn: sqlite3.Connection, account: str,
     phase/clock error shape, top openings). Deterministic and citable end to
     end; built entirely on precomputed tables so it stays well inside the
     latency budget. The LLM narrative, if any, is a separate layer (D-5)."""
-    return {
+    key = (account, policy, months, time_class)
+    with _DEEP_LOCK:
+        hit = _DEEP_CACHE.get(key)
+    if hit is not None:
+        return hit
+    out = {
         "account": account, "policy": policy,
         "window": {"months": months, "time_class": time_class},
         "material": material_trajectory(conn, account, policy, months, time_class),
@@ -478,3 +498,6 @@ def deep_analysis(conn: sqlite3.Connection, account: str,
                 conn, account, limit=5, policy=policy),
         },
     }
+    with _DEEP_LOCK:
+        _DEEP_CACHE[key] = out
+    return out
