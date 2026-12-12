@@ -448,43 +448,73 @@ def habits(conn: sqlite3.Connection, account: str, policy: str,
     me, pol = _self_player(conn, account), _policy(conn, policy)
     model = embed_model(conn)
     out = []
-    for cl in conn.execute(
-            "SELECT id, k, label_hint FROM habit_cluster WHERE model=? ORDER BY id", (model,)):
-        cid, k = cl["id"], cl["k"]
-        pos_n = conn.execute(
-            "SELECT COUNT(*) AS n FROM habit_membership WHERE cluster_id=?", (cid,)).fetchone()["n"]
-        moves = conn.execute(
-            f"""SELECT ml.label AS label, COUNT(*) AS n
+    clusters = conn.execute(
+        "SELECT id, k, label_hint FROM habit_cluster WHERE model=? ORDER BY id",
+        (model,)).fetchall()
+    if not clusters:
+        return out
+    cids = [cl["id"] for cl in clusters]
+    # membership counts per cluster (one grouped query instead of N)
+    pos_q = ",".join("?" * len(cids))
+    pos_n = {r["cluster_id"]: r["n"] for r in conn.execute(
+        f"SELECT cluster_id, COUNT(*) AS n FROM habit_membership"
+        f" WHERE cluster_id IN ({pos_q}) GROUP BY cluster_id", cids)}
+    # label counts + top blunder/mistake samples per cluster in two grouped
+    # queries instead of 2N. rn keeps the exact per-cluster semantics of the
+    # old LIMIT 4 (ORDER BY wc_loss DESC): row_number over wc_loss DESC with
+    # the same tie order (join order), cut at 4 in Python.
+
+    counts_rows = conn.execute(
+        f"""SELECT hm.cluster_id AS cid, ml.label AS label, COUNT(*) AS n
+            FROM move m
+            JOIN habit_membership hm ON hm.position_id=m.played_position_id
+                 AND hm.cluster_id IN ({pos_q})
+            JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+            JOIN game g ON g.id=m.game_id
+            JOIN game_player gp ON gp.game_id=g.id AND gp.color =
+                 (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
+            WHERE gp.player_id=? GROUP BY hm.cluster_id, ml.label""",
+        (*cids, pol, me)).fetchall()
+    samples_rows = conn.execute(
+        f"""WITH cand AS (
+                SELECT hm.cluster_id AS cid, pos.fen, m.san, ml.label,
+                       g.id AS game_id, m.ply,
+                       ROW_NUMBER() OVER (PARTITION BY hm.cluster_id
+                           ORDER BY ml.wc_loss DESC) AS rn
                 FROM move m
-                JOIN habit_membership hm ON hm.position_id=m.played_position_id AND hm.cluster_id=?
-                JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
-                JOIN game g ON g.id=m.game_id
-                JOIN game_player gp ON gp.game_id=g.id AND gp.color =
-                     (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
-                WHERE gp.player_id=? GROUP BY ml.label""", (cid, pol, me)).fetchall()
-        counts = {r["label"]: r["n"] for r in moves}
-        tot = sum(counts.values())
-        big = counts.get("blunder", 0) + counts.get("mistake", 0)
-        # sample boards: positions in this cluster where the player blundered
-        samples = conn.execute(
-            f"""SELECT pos.fen, m.san AS san, ml.label AS label, g.id AS game_id, m.ply AS ply
-                FROM move m
-                JOIN habit_membership hm ON hm.position_id=m.played_position_id AND hm.cluster_id=?
+                JOIN habit_membership hm ON hm.position_id=m.played_position_id
+                     AND hm.cluster_id IN ({pos_q})
                 JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
                 JOIN position pos ON pos.id=m.played_position_id
                 JOIN game g ON g.id=m.game_id
                 JOIN game_player gp ON gp.game_id=g.id AND gp.color =
                      (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
                 WHERE gp.player_id=? AND ml.label IN ('blunder','mistake')
-                ORDER BY ml.wc_loss DESC LIMIT 4""", (cid, pol, me)).fetchall()
+            )
+            SELECT cid, fen, san, label, game_id, ply FROM cand
+            WHERE rn <= 4 ORDER BY cid, rn""", (*cids, pol, me)).fetchall()
+    samples_by_cid: dict[int, list[dict]] = {}
+    for r in samples_rows:
+        samples_by_cid.setdefault(r["cid"], []).append(
+            {"fen": r["fen"], "san": r["san"], "label": r["label"],
+             "game_id": r["game_id"], "ply": r["ply"]})
+    counts_by_cid: dict[int, dict[str, int]] = {}
+    for r in counts_rows:
+        counts_by_cid.setdefault(r["cid"], {})[r["label"]] = r["n"]
+    for cl in clusters:
+        cid, k = cl["id"], cl["k"]
+        counts = counts_by_cid.get(cid, {})
+        tot = sum(counts.values())
+        big = counts.get("blunder", 0) + counts.get("mistake", 0)
         if tot == 0 or (big_only and big == 0):
             continue
         out.append({
-            "cluster_id": cid, "k": k, "positions": pos_n, "moves": tot,
-            "big": big, "big_rate": round(100 * big / tot, 1),
+            "cluster_id": cid, "k": k, "positions": pos_n.get(cid, 0),
+            "moves": tot, "big": big,
+            "big_rate": round(100 * big / tot, 1),
             "labels": counts,
             "tagline": cl["label_hint"] or "general positions",
-            "samples": [dict(r) for r in samples],
+            "samples": samples_by_cid.get(cid, []),
         })
     out.sort(key=lambda d: (-d["big_rate"], -d["big"]))
     return out

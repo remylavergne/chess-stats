@@ -337,8 +337,8 @@ def recent_form(conn: sqlite3.Connection, account: str,
     DAY = 86_400_000
     tc_sql, tc_params = ("", [])
     if time_class and time_class != "all":
-        tc_sql, tc_params = " AND g.time_class=?"
-        tc_params = [time_class]
+        tc_sql, tc_params = " AND g.time_class=?", [time_class]
+
     out: list[dict] = []
     for days in windows:
         t_lo = anchor - days * DAY + 1
