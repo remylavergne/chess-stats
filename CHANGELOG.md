@@ -5,6 +5,16 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-12
+- **Deep Analysis: time_class filter no longer 500s** — selecting bullet,
+  blitz or rapid crashed the report: the SQL fragment for the filter was
+  built with a broken tuple unpacking (`tc_sql, tc_params = " AND
+  g.time_class=?"`), raising `ValueError: too many values to unpack` on
+  every non-"all" time class. Now uses the same pattern as the stats
+  endpoints; regression test added.
+- **Habits: N+1 → 3 queries (0.26 s → 0.05 s)** — the habits dashboard ran
+  3 queries per cluster (~42 round trips). Now batched: membership counts,
+  label counts and top samples (row_number window) in three grouped
+  queries. Output verified byte-identical to the old loop.
 - **Fair-play stat tiles: numbers aligned across the row** — labels that
   wrapped to two lines (e.g. "données insuffisantes") pushed their number
   row lower than single-line tiles, so the six counts sat at different

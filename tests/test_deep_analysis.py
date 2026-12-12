@@ -194,3 +194,16 @@ def test_deep_analysis_with_window(conn):
     assert out["window"] == {"months": 1, "time_class": None}
     assert {"material", "eval_curve", "alternatives", "form", "context"} <= set(out)
     assert isinstance(out["material"]["by_phase"], list)
+
+
+def test_deep_analysis_with_time_class(client):
+    """time_class reaches recent_form's SQL fragment (regression: the
+    fragment was built with a broken tuple assignment, 500 on any
+    non-'all' time class)."""
+    c, _db = client
+    r = c.get("/dashboard/deep-analysis",
+              params={"account": USERNAME, "time_class": "rapid"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["window"]["time_class"] == "rapid"
+    assert {"material", "eval_curve", "alternatives", "form", "context"} <= set(body)
