@@ -6,6 +6,7 @@ import { Def, How } from "@/components/How";
 import { Board } from "@/components/Board";
 import { Md } from "@/components/markdown";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
+import { formatDateTime } from "@/lib/date";
 
 const MINI = ["brilliant", "best", "excellent", "good", "inaccuracy", "mistake", "blunder"] as const;
 
@@ -128,7 +129,7 @@ function PatternReportCard({ user, report, onGenerated }: {
         <CardTitle className="flex items-center gap-2 flex-wrap text-base">
           <span>{report.title ?? t("Pattern report")}</span>
           <span className="text-xs font-normal text-muted-foreground">
-            {report.model} · {new Date(report.updated_utc).toLocaleString(locale)}
+            {report.model} · {formatDateTime(report.updated_utc, locale)}
           </span>
           {report.stale && (
             <span className="text-xs font-normal" style={{ color: "var(--warning)" }}>

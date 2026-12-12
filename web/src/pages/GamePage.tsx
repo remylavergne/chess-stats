@@ -20,6 +20,7 @@ import { FairPlayDot } from "@/components/viewer/FairPlayDot";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
 import { gamePgn } from "@/lib/pgn";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
+import { formatDate, formatDateTime } from "@/lib/date";
 
 // page-local FR entries (shared glossary keys reused verbatim)
 registerFr({
@@ -282,7 +283,7 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
         <TimeClassBadge timeClass={a.time_class} timeControl={a.time_control} />
         {a.start_utc && (
           <span className="text-xs text-muted-foreground"
-                title={new Date(a.start_utc).toLocaleString(locale)}>
+                title={formatDateTime(a.start_utc, locale)}>
             {new Date(a.start_utc).toLocaleDateString(locale,
               { year: "numeric", month: "short", day: "numeric" })}
           </span>
@@ -346,7 +347,7 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
       <Card>
         <CardHeader className="pb-2 flex-row items-center gap-2">
           <CardTitle className="text-sm">{t("Coach's take")}</CardTitle>
-          {debrief && <span className="text-[11px] text-muted-foreground">{debrief.model} · {new Date(debrief.updated_utc).toLocaleDateString(locale)}</span>}
+          {debrief && <span className="text-[11px] text-muted-foreground">{debrief.model} · {formatDate(debrief.updated_utc)}</span>}
           <div className="ml-auto flex gap-2">
             {debrief && (
               <Button size="sm" variant="outline" onClick={async () => {

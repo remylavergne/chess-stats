@@ -13,6 +13,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { registerFr, useLang, useLocale, useT } from "@/lib/i18n";
+import { formatDateTime } from "@/lib/date";
 import { usePersistentState } from "@/lib/store";
 
 registerFr({
@@ -422,7 +423,7 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
           </Button>
           {st?.last_run_utc && (
             <span className="text-xs text-muted-foreground">
-              {t("last sweep {when}", { when: new Date(st.last_run_utc).toLocaleString(locale) })}
+              {t("last sweep {when}", { when: formatDateTime(st.last_run_utc, locale) })}
             </span>
           )}
         </div>
