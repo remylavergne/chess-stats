@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FairPlayDot, SIGNAL_NAME } from "@/components/viewer/FairPlayDot";
 import { SiteIcon } from "@/components/SiteIcon";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
+import { formatDate } from "@/lib/date";
 import { Shield, ShieldCheck, Eye, AlertTriangle, ShieldAlert, HelpCircle, type LucideIcon } from "lucide-react";
 
 // Page-local FR entries. Signal NAMES are registered by FairPlayDot (shared
@@ -179,7 +180,7 @@ export function FairPlayPage({ user, onOpen }:
                 <button className="underline underline-offset-2 text-left"
                         onClick={() => onOpen(g.game_id)}>
                   {g.date
-                    ? new Date(g.date).toLocaleDateString(locale)
+                    ? formatDate(g.date)
                     : `#${g.game_id}`}
                 </button>
                 <SiteIcon site={g.source} />

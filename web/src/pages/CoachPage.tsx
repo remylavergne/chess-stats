@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Def, How } from "@/components/How";
 import { Md } from "@/components/markdown";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
+import { formatDate, formatDateTime } from "@/lib/date";
 
 const DAY_OPTS = [7, 30, 90];
 
@@ -78,7 +79,7 @@ export function CoachPage({ user }: { user: string }) {
         </Button>
         {rep && !busy && (
           <span className="ml-auto text-xs text-muted-foreground">
-            {rep.model} · {new Date(rep.created_utc).toLocaleString(locale)}
+            {rep.model} · {formatDateTime(rep.created_utc, locale)}
           </span>
         )}
       </div>
@@ -93,8 +94,8 @@ export function CoachPage({ user }: { user: string }) {
             <CardTitle className="text-base">{rep.title ?? t("Coach report")}</CardTitle>
             <p className="text-xs text-muted-foreground">
               {t("period {from} → {to}", {
-                from: new Date(rep.period_start_utc).toLocaleDateString(locale),
-                to: new Date(rep.period_end_utc).toLocaleDateString(locale),
+                from: formatDate(rep.period_start_utc),
+                to: formatDate(rep.period_end_utc),
               })}
             </p>
           </CardHeader>

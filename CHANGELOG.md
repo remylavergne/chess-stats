@@ -5,6 +5,14 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-12
+- **Numeric dates render day-first (DD/MM/YYYY) in every language** — date
+  displays used to follow the interface locale, so the English UI showed
+  5/29/2026 where the French one shows 29/05/2026. New `formatDate` /
+  `formatDateTime` helpers (web/src/lib/date.ts) pin day-first order across
+  the fair-play, opponents, coach, game, dashboard, habits, moment-card and
+  settings pages; month-name formats ("May 29, 2026", chart axes) still
+  follow the UI language. *Use: the same date reads the same way whatever
+  the app language is.*
 - **Journey hero « Time on the board » becomes a gradient headline card** —
   the page's main stat was a bare number on a plain card; it's now a
   primary→accent gradient hero with a clock badge, an animated count-up on

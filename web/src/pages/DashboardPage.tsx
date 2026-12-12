@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/table";
 import { Swords, Trophy, Crown, Target, Gauge, AlertTriangle, Sparkles, type LucideIcon } from "lucide-react";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
+import { formatDate } from "@/lib/date";
 
 // the t() callback, for module-level option builders called from a component
 type Tx = (en: string, vars?: Record<string, string | number>) => string;
@@ -669,7 +670,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
                     </>}
                     <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }}
                              labelStyle={{ color: "var(--foreground)" }}
-                             labelFormatter={(ms) => new Date(Number(ms)).toLocaleDateString(locale)} />
+                             labelFormatter={(ms) => formatDate(Number(ms))} />
                     <Line type="monotone" dataKey="my_rating" name="chess.com" stroke="var(--muted-foreground)" strokeWidth={1.5} dot={false} connectNulls />
                     <Line type="monotone" dataKey="running_elo" name={t("our Elo")} stroke="var(--primary)" strokeWidth={2} dot={false} connectNulls />
                   </LineChart>

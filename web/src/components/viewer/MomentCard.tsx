@@ -10,6 +10,7 @@ import { Md } from "@/components/markdown";
 import { KIND_COLOR, KIND_NAME } from "@/components/viewer/chart";
 import { moveNo } from "@/components/viewer/bits";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
+import { formatDateTime } from "@/lib/date";
 
 // panel-local FR entries (label/kind names come from the LABELS/KIND_NAME
 // data tables; translated at the render sites via these keys)
@@ -173,7 +174,7 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
                   </Button>
                   {move.pattern && <span className="self-center text-xs text-muted-foreground">{t("recurring pattern:")} {move.pattern[1]}</span>}
                   <span className="ml-auto self-center text-[11px] text-muted-foreground">
-                    ⟳ {new Date(entry.updated_utc).toLocaleString(locale)} · {entry.model}
+                    ⟳ {formatDateTime(entry.updated_utc, locale)} · {entry.model}
                   </span>
                 </div>
               </>

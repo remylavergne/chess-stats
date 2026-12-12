@@ -3,6 +3,7 @@ import { api, type OpponentClosedReport, type OpponentWatchStatus } from "@/lib/
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
+import { formatDate, formatDateTime } from "@/lib/date";
 
 // page-local FR entries (watch-state glossary keys live in OpponentWatchBadge)
 registerFr({
@@ -56,7 +57,7 @@ export function OpponentsPage({ onOpen }: { onOpen: (id: number) => void }) {
           <span style={{ color: "var(--warning)" }}>{t("gone")} {st.gone.toLocaleString(locale)}</span>{" · "}
           {t("unknown")} {st.unknown.toLocaleString(locale)}
           {st.last_sweep_utc && (
-            <>{" — "}{t("last check {when}", { when: new Date(st.last_sweep_utc).toLocaleString(locale) })}</>
+            <>{" — "}{t("last check {when}", { when: formatDateTime(st.last_sweep_utc, locale) })}</>
           )}
         </p>
       )}
@@ -86,7 +87,7 @@ export function OpponentsPage({ onOpen }: { onOpen: (id: number) => void }) {
               <OpponentWatchBadge status={a.status} site={a.source} />
               {a.last_status_utc && (
                 <span className="text-xs font-normal text-muted-foreground">
-                  {t("{when}", { when: new Date(a.last_status_utc).toLocaleString(locale) })}
+                  {t("{when}", { when: formatDateTime(a.last_status_utc, locale) })}
                 </span>
               )}
               <span className="text-xs font-normal text-muted-foreground">
@@ -99,7 +100,7 @@ export function OpponentsPage({ onOpen }: { onOpen: (id: number) => void }) {
               <div key={g.game_id} className="flex items-center gap-2 text-sm">
                 <button className="underline underline-offset-2 text-left"
                         onClick={() => onOpen(g.game_id)}>
-                  {g.start_utc ? new Date(g.start_utc).toLocaleDateString(locale) : `#${g.game_id}`}
+                  {g.start_utc ? formatDate(g.start_utc) : `#${g.game_id}`}
                 </button>
                 <span className="text-xs text-muted-foreground">
                   {g.time_class}{g.rated ? "" : " · " + t("casual")} · {t(g.result)}
