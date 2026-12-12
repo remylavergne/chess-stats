@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from . import deep_analysis
 from . import fairplay
 from . import stats
 from .db import session_for
@@ -117,9 +118,11 @@ def wipe_account(conn: sqlite3.Connection, username: str, *,
 
         conn.commit()
         # The wiped account's games/labels are gone: the fair-play reference
-        # pass and cached rating-trend results are stale. Drop both.
+        # pass, cached rating-trend results and deep-analysis reports are
+        # stale. Drop them all.
         fairplay.invalidate_level_cache()
         stats.invalidate_trend_cache()
+        deep_analysis.invalidate_deep_cache()
     except BaseException:
         conn.rollback()
         raise

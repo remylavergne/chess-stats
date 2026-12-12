@@ -178,6 +178,20 @@ def test_deep_analysis_aggregator(conn):
     assert {"by_phase", "by_clock"} <= set(ctx["error_shape"])
 
 
+def test_deep_analysis_memoized(conn):
+    """The report is deterministic and DB-derived: identical arguments hit
+    the memo (same object back, zero recompute), and invalidate_deep_cache()
+    forces a fresh report that matches."""
+    da.invalidate_deep_cache()
+    a = da.deep_analysis(conn, USERNAME)
+    b = da.deep_analysis(conn, USERNAME)
+    assert a is b  # memo hit — identical object, no rebuild
+    da.invalidate_deep_cache()
+    c = da.deep_analysis(conn, USERNAME)
+    assert c is not a
+    assert c == a  # same inputs, same report
+
+
 def test_deep_analysis_endpoint(client):
     c, _db = client
     r = c.get("/dashboard/deep-analysis", params={"account": USERNAME})
