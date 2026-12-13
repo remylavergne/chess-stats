@@ -40,7 +40,7 @@ export function OpponentsPage({ onOpen }: { onOpen: (id: number) => void }) {
   }, []);
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-6 flex flex-col gap-4">
+    <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col gap-4">
       <div>
         <h1 className="text-lg font-semibold">{t("Opponents — account watch")}</h1>
         <p className="text-sm text-muted-foreground">

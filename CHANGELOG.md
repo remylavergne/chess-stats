@@ -4,7 +4,68 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-13
+- **Account menu — wider, selected account readable** — the dropdown widens
+  (196 px → 288 px) and the grey highlight on the active account no longer
+  turns its text mauve — the selected account's name, handles and game counts
+  stay in the foreground colour, readable in both themes. *Use: see and read
+  the signed-in account at a glance in a roomier menu.*
+- **Account menu — the selected account is highlighted, not ticked** — the
+  checkmark beside the active account is replaced by a soft neutral highlight
+  that stays on it (a grey wash in the light theme, a deeper grey in dark), so
+  the account you're signed in as reads at a glance. *Use: see which account
+  is active the moment the menu opens.*
+- **Account switcher — no hover tooltip, aligned game counts** — the account
+  button no longer shows a tooltip on hover (it only duplicated the dropdown
+  that already opens on click). Inside the menu each account stacks its name
+  over one row per linked platform — site icon, handle, game count — so the
+  chess.com and lichess counts line up in a single column. *Use: click to
+  switch accounts; compare each site's game count at a glance.*
+- **Account menu anchors to its trigger** — the account switcher dropdown now
+  opens anchored under its button with popper positioning, matching the theme
+  menu, instead of the default item-aligned placement. *Use: both header
+  dropdowns open the same predictable way.*
+- **Header reorganised into two balanced rows** — brand, navigation and
+  controls used to share one wrapping line, so at common widths the
+  account/theme controls could spill onto a line of their own. The header is
+  now two deliberate rows: brand + account + theme switch up top, the full
+  navigation on a second row beneath. Mobile is unchanged (burger menu).
+  *Use: a header that reads cleanly at every width — controls on top,
+  navigation below.*
+- **Theme switch — light / dark / system** — the header theme control is now a
+  dropdown: light, dark, or system (follows the OS `prefers-color-scheme` and
+  tracks live OS changes). The choice persists per browser (`chessstats.theme`);
+  first launch follows the OS. An inline `<head>` script applies the saved theme
+  before first paint, so a dark choice never flashes the light palette.
+  *Use: set the theme once; it sticks and can follow the OS.*
+- **One width for menu and content** — every page's root container and the
+  header now share `max-w-6xl mx-auto`, so the nav menu lines up with the page
+  content at every viewport (games, dashboard, journey, game view, drills,
+  coach…). *Use: a steady, aligned layout whether browsing or inside a game.*
+
 ## 2026-12-12
+- **Coach report: the window's worst moves are now actionable** — the report
+  only described the window's blunders in prose; each now gets a row under a
+  "Worst moves in this window" card showing the move, its label and
+  win-chance loss, and the engine's alternative. *view game* opens that
+  game; *analyze moment* opens it with the blunder's move preselected on the
+  chart. The list travels in the stored report payload (`top_blunders` on
+  `GET /report/latest` and `/report/history`), so past reports show it too.
+  *Use: from any report, jump straight to the worst move and study it.*
+- **Coach page: past-report history and a progress sparkline** — the coach
+  page only ever showed the latest report. A new `GET /api/report/history`
+  returns every stored report (newest first) with its window metrics (win
+  rate, blunders, accuracy, games) and its training-focus line; the page
+  gains a chip list to open any past report (the latest stays the default
+  view) and a progress strip charts win rate and blunder count across
+  reports as inline sparklines. *Use: scroll your report history and watch
+  win rate and blunders trend period over period.*
+- **Coach report now grades focus follow-through** — the report prompt
+  receives the previous report's training focus and adds a "Focus
+  follow-through" section right after the TL;DR: 1–2 sentences, grounded in
+  the current window's numbers, grading whether the player acted on that
+  focus (omitted when there is no previous focus). *Use: each report tells
+  you whether you did last period's homework.*
 - **Numeric dates render day-first (DD/MM/YYYY) in every language** — date
   displays used to follow the interface locale, so the English UI showed
   5/29/2026 where the French one shows 29/05/2026. New `formatDate` /

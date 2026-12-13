@@ -464,7 +464,7 @@ export function DrillsPage({ user }: { user: string }) {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-6">
+    <div className="max-w-6xl mx-auto px-4 py-6">
       {/* stats sidebar left, drill board right: the board is the point, the
           numbers shrink to the margin. Mobile: board first, stats below. */}
       <div className="grid gap-4 items-start lg:grid-cols-[minmax(12rem,15rem)_minmax(0,1fr)]">

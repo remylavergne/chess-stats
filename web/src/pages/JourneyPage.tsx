@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Journey } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Swords, Plus, ChessRook, ChessQueen, Clock, type LucideIcon } from "lucide-react";
+import { Swords, Plus, ChessRook, ChessQueen, Clock, Trophy, ThumbsDown, Equal, Crown, Flame, TrendingDown, Footprints, Activity, type LucideIcon } from "lucide-react";
 import { registerFr, useT } from "@/lib/i18n";
 
 // page-local FR entries (shared glossary keys reused verbatim)
@@ -30,18 +30,30 @@ registerFr({
   checks: "échecs", castles: "roques", promotions: "promotions",
   "1 every {n} moves": "tous les {n} coups",
   "loading…": "chargement…",
+  "{m} months": "{m} mois",
+  "{d} days": "{d} jours",
+  "{m} months and {d} days": "{m} mois et {d} jours",
 });
 
-function Stat({ label, value, sub }: {
-  label: string; value: string; sub?: string;
+function Stat({ label, value, sub, Icon, chartVar }: {
+  label: string; value: string; sub?: string; Icon?: LucideIcon; chartVar?: string;
 }) {
   return (
     <Card>
-      <CardContent className="pt-4 pb-4 flex flex-col gap-0.5">
+      <CardContent className="pt-4 pb-4 flex flex-col gap-1.5">
         <span className="text-xs uppercase tracking-wide text-muted-foreground">
           {label}
         </span>
-        <span className="text-2xl font-semibold">{value}</span>
+        <div className="flex items-center gap-3">
+          {Icon && chartVar && (
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full"
+                  style={{ background: `color-mix(in oklab, var(${chartVar}) 15%, transparent)`,
+                           color: `var(${chartVar})` }}>
+              <Icon className="size-4" strokeWidth={2.25} />
+            </span>
+          )}
+          <span className="min-w-0 text-2xl font-semibold leading-none tracking-tight tabular-nums">{value}</span>
+        </div>
         {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
       </CardContent>
     </Card>
@@ -145,6 +157,20 @@ function HeroTime({ hours, days, games, excluded }: {
   );
 }
 
+// calendar breakdown of the journey span: full months + leftover days
+function journeyParts(firstUtc: number, lastUtc: number): { months: number; days: number } {
+  const start = new Date(firstUtc);
+  const end = new Date(lastUtc);
+  let months = (end.getUTCFullYear() - start.getUTCFullYear()) * 12
+    + (end.getUTCMonth() - start.getUTCMonth());
+  if (end.getUTCDate() < start.getUTCDate()) months -= 1;
+  if (months < 0) months = 0;
+  const anchor = Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months, start.getUTCDate());
+  const endDate = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate());
+  const days = Math.max(0, Math.round((endDate - anchor) / 86_400_000));
+  return { months, days };
+}
+
 export function JourneyPage({ user }: { user: string }) {
   const t = useT();
   const [j, setJ] = useState<Journey | null>(null);
@@ -160,14 +186,14 @@ export function JourneyPage({ user }: { user: string }) {
 
   if (err) {
     return (
-      <div className="max-w-5xl mx-auto p-4">
+      <div className="max-w-6xl mx-auto p-4">
         <Card><CardContent className="pt-4 text-sm text-muted-foreground">{err}</CardContent></Card>
       </div>
     );
   }
   if (!j) {
     return (
-      <div className="max-w-5xl mx-auto p-4">
+      <div className="max-w-6xl mx-auto p-4">
         <Card><CardContent className="pt-4 text-sm text-muted-foreground">{t("loading…")}</CardContent></Card>
       </div>
     );
@@ -180,9 +206,16 @@ export function JourneyPage({ user }: { user: string }) {
     : new Date(j.journey.first_utc).toLocaleDateString(undefined, monthYear);
   const until = j.journey.last_utc == null ? ""
     : new Date(j.journey.last_utc).toLocaleDateString(undefined, monthYear);
+  const jp = j.journey.first_utc != null && j.journey.last_utc != null
+    ? journeyParts(j.journey.first_utc, j.journey.last_utc) : null;
+  const journeyLabel = jp == null ? "—"
+    : jp.months > 0 && jp.days > 0 ? t("{m} months and {d} days", { m: jp.months, d: jp.days })
+    : jp.months > 0 ? t("{m} months", { m: jp.months })
+    : jp.days > 0 ? t("{d} days", { d: jp.days })
+    : "—";
 
   return (
-    <div className="max-w-5xl mx-auto p-4 flex flex-col gap-4">
+    <div className="max-w-6xl mx-auto p-4 flex flex-col gap-4">
       <div>
         <h1 className="text-lg font-semibold">{t("My journey")}</h1>
         <p className="text-xs text-muted-foreground">
@@ -196,19 +229,19 @@ export function JourneyPage({ user }: { user: string }) {
 
       {/* fun stats grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat label={t("wins")} value={String(j.record.wins)}
+        <Stat label={t("wins")} Icon={Trophy} chartVar="--success" value={String(j.record.wins)}
                sub={j.record.win_rate != null ? t("{p}% win rate", { p: j.record.win_rate }) : undefined} />
-        <Stat label={t("losses")} value={String(j.record.losses)} />
-        <Stat label={t("draws")} value={String(j.record.draws)}
+        <Stat label={t("losses")} Icon={ThumbsDown} chartVar="--destructive" value={String(j.record.losses)} />
+        <Stat label={t("draws")} Icon={Equal} chartVar="--chart-3" value={String(j.record.draws)}
                sub={t("+{n} no result", { n: j.record.unknown })} />
-        <Stat label={t("peak rating")}
+        <Stat label={t("peak rating")} Icon={Crown} chartVar="--chart-4"
                value={j.peak_rating != null ? String(j.peak_rating) : "—"} />
-        <Stat label={t("best win streak")} value={String(j.streaks.best_win)} />
-        <Stat label={t("worst loss streak")} value={String(j.streaks.worst_loss)} />
-        <Stat label={t("journey")}
-               value={j.journey.months != null ? `${j.journey.months} ${t("months")}` : "—"}
+        <Stat label={t("best win streak")} Icon={Flame} chartVar="--warning" value={String(j.streaks.best_win)} />
+        <Stat label={t("worst loss streak")} Icon={TrendingDown} chartVar="--chart-5" value={String(j.streaks.worst_loss)} />
+        <Stat label={t("journey")} Icon={Footprints} chartVar="--chart-2"
+               value={journeyLabel}
                sub={t("since {date}", { date: since })} />
-        <Stat label={t("most active")}
+        <Stat label={t("most active")} Icon={Activity} chartVar="--chart-1"
                value={j.active.weekday ? t(j.active.weekday) : "—"}
                sub={j.active.hour_utc != null ? `${j.active.hour_utc}:00 UTC` : undefined} />
       </div>

@@ -101,6 +101,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: #1e1a16;
   --foreground: #e4e8ef;
   --chart-surface: oklch(0.32 0 0);

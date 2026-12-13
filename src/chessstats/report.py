@@ -28,7 +28,15 @@ comparison); you must not invent games, moves, or numbers.
 Output format (exact):
 - First line: a verdict title, <= 8 words, no markdown (e.g. "Tactics cost you \
 points you were winning").
-- Then markdown sections, in order: "## Form" (results, rating, accuracy vs \
+- Then a "## TL;DR" section: exactly 3 bullet points (<= 14 words each) 
+distilling the whole report — the biggest lever to work on, the thing that 
+is working, and this period's focus. Plain language; no numbers the sections 
+below do not support.
+- If the stats include a "previous_focus", add a "## Focus follow-through" 
+section right after the TL;DR: 1-2 sentences grading whether the player acted 
+on that focus, grounded in this window's numbers. Omit it entirely when there 
+is no previous_focus.
+- Then the full sections, in order: "## Form" (results, rating, accuracy vs \
 the previous window, and the drills block when present — streak, hit rate, \
 average solve time over the window versus the previous one), "## What to fix" \
 (ordered by the data, max 3, each cited with a game id + SAN + the engine \
@@ -217,6 +225,10 @@ def generate_report(conn: sqlite3.Connection, account: str, policy: str,
     from .stats import _self_player
     me = _self_player(conn, account)
     lang = llm_config.current_language(conn, me)
+    prev = latest_report(conn, account)
+    prev_focus = _extract_focus(prev["report_md"]) if prev else None
+    if prev_focus:
+        payload["previous_focus"] = prev_focus
     user = json.dumps(payload, ensure_ascii=False)
     # generous: the reasoning model spends tokens on chain-of-thought;
     # 2600 truncated the report mid-sentence
@@ -255,14 +267,111 @@ def latest_report(conn: sqlite3.Connection,
     if account:
         r = conn.execute(
             "SELECT id, period_start_utc, period_end_utc, model, title,"
-            " report_md, created_utc FROM coach_report WHERE lang=?"
+            " report_md, stats_payload, created_utc FROM coach_report WHERE lang=?"
             " AND (player_id=? OR player_id IS NULL)"
             " ORDER BY id DESC LIMIT 1",
             (lang, me)).fetchone()
     else:
         r = conn.execute(
             "SELECT id, period_start_utc, period_end_utc, model, title,"
-            " report_md, created_utc FROM coach_report WHERE lang=?"
+            " report_md, stats_payload, created_utc FROM coach_report WHERE lang=?"
             " ORDER BY id DESC LIMIT 1",
             (lang,)).fetchone()
-    return dict(r) if r else None
+    if r is None:
+        return None
+    d = dict(r)
+    d["top_blunders"] = _payload_blunders(d.pop("stats_payload", None))
+    return d
+
+
+def _extract_focus(md: str | None) -> str | None:
+    """Body of a report's "## Training focus" section, or None. The model's
+    header varies ("... for this period"); match the prefix. The section runs
+    to the next "## " header or end of text."""
+    if not md:
+        return None
+    lines = md.split("\n")
+    start = None
+    for i, ln in enumerate(lines):
+        if ln.strip().lower().startswith("## training focus"):
+            start = i + 1
+            break
+    if start is None:
+        return None
+    body = []
+    for ln in lines[start:]:
+        if ln.strip().startswith("## "):
+            break
+        body.append(ln)
+    return "\n".join(body).strip() or None
+
+
+def _payload_blunders(stats_payload: str | None) -> list[dict]:
+    """The window's worst-move list from a stored report's stats_payload
+    snapshot — the concrete evidence the report cites. Tolerates missing
+    or old payloads."""
+    if not stats_payload:
+        return []
+    try:
+        p = json.loads(stats_payload)
+    except (TypeError, ValueError):
+        return []
+    bl = p.get("window_blunders")
+    return bl if isinstance(bl, list) else []
+
+
+def _report_metrics(stats_payload: str | None) -> dict:
+    """The handful of numbers the progress strip charts, pulled from a stored
+    report's stats_payload snapshot. Tolerates missing or old payloads."""
+    out = {"games": None, "win_rate": None, "rating": None,
+           "accuracy": None, "blunders": None}
+    if not stats_payload:
+        return out
+    try:
+        p = json.loads(stats_payload)
+    except (TypeError, ValueError):
+        return out
+    w = p.get("window") or {}
+    out["games"] = w.get("games")
+    out["rating"] = w.get("rating")
+    out["accuracy"] = w.get("accuracy")
+    wdl = w.get("wdl") or {}
+    decided = wdl.get("win", 0) + wdl.get("draw", 0) + wdl.get("loss", 0)
+    if decided:
+        out["win_rate"] = round(100 * wdl.get("win", 0) / decided)
+    bl = p.get("window_blunders")
+    if isinstance(bl, list):
+        out["blunders"] = len(bl)
+    return out
+
+
+def history(conn: sqlite3.Connection,
+            account: str | None = None) -> list[dict]:
+    """Every report newest-first, with the metrics the progress strip charts
+    and each report's training-focus section. Same language/player scoping
+    as latest_report."""
+    from .stats import _self_player
+    me = _self_player(conn, account) if account else None
+    lang = llm_config.current_language(conn, me)
+    cols = ("id, period_start_utc, period_end_utc, model, title,"
+            " report_md, stats_payload, created_utc")
+    if account:
+        rows = conn.execute(
+            f"SELECT {cols} FROM coach_report WHERE lang=?"
+            " AND (player_id=? OR player_id IS NULL) ORDER BY id DESC",
+            (lang, me)).fetchall()
+    else:
+        rows = conn.execute(
+            f"SELECT {cols} FROM coach_report WHERE lang=?"
+            " ORDER BY id DESC", (lang,)).fetchall()
+    out = []
+    for r in rows:
+        d = {k: r[k] for k in ("id", "period_start_utc",
+                               "period_end_utc", "model", "title",
+                               "created_utc")}
+        d.update(_report_metrics(r["stats_payload"]))
+        d["top_blunders"] = _payload_blunders(r["stats_payload"])
+        d["focus"] = _extract_focus(r["report_md"])
+        d["report_md"] = r["report_md"]
+        out.append(d)
+    return out

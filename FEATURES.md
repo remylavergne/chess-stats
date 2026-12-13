@@ -3,6 +3,24 @@
 Catalog of everything the app does today, with the use case each one serves.
 Dates refer to when it shipped (see CHANGELOG.md).
 
+## Theme, width & header layout (2026-12-13)
+- **Light / dark / system theme** — the header theme control is a dropdown:
+  light, dark, or system (follows the OS `prefers-color-scheme`, tracking live
+  OS changes). The choice persists per browser; first launch follows the OS,
+  and an inline bootstrap script applies it before first paint so a dark choice
+  never flashes the light palette. *Use: set the theme once; it sticks and can
+  follow the OS.*
+- **One width for menu and content** — every page and the header share
+  `max-w-6xl mx-auto`, so the nav menu lines up with the page content at every
+  viewport. *Use: a steady, aligned layout on every page.*
+- **Two-row header** — the brand, account switcher and theme control sit on
+  the first row; the full navigation gets a second row beneath it, so nothing
+  spills onto a stray line at awkward widths. *Use: a header that stays tidy
+  on every screen.*
+- **Header menus anchor to their button** — the theme and account dropdowns
+  open anchored right under their trigger. *Use: header menus that always open
+  where you expect.*
+
 ## Sync status & completion toast (2026-12-11)
 - **Refresh you can walk away from** — the manual ↻ refresh and the
   server's auto-sync share one global tracker. While a job runs, a small
@@ -53,8 +71,8 @@ Dates refer to when it shipped (see CHANGELOG.md).
 - **App-wide visual language** — violet primary on a soft clay canvas,
   Plus Jakarta Sans (+ Roboto Mono for code/ECO tables), sharp 6 px
   corners, and a thick soft offset "clay" shadow on every card and button.
-  Full spec lives in `DESIGN.md` at the repo root; the dark palette ships
-  as tokens but the app has no theme toggle yet — light is the live theme.
+  Full spec lives in `DESIGN.md` at the repo root; the dark palette is live
+  through the header theme switch (light / dark / system — 2026-12-13).
   *Use: a friendlier, more colourful app.*
 - **Favicon + logo mark** — the rook-with-stat-bars mark on a violet
   gradient tile: web favicon (SVG), apple-touch-icon (180 px PNG),
@@ -131,6 +149,20 @@ Dates refer to when it shipped (see CHANGELOG.md).
   both sites. Settings' sync username accepts either handle — one name
   syncs the whole session. *Use: your games live on both sites; see one
   true picture instead of two half ones.*
+- **Account switcher dropdown — tidy and aligned** (2026-12-13) — the header
+  account button no longer pops a tooltip on hover (it duplicated the dropdown
+  that opens on click). In the menu each account stacks its name over one row
+  per linked platform — site icon, handle, game count — so the chess.com and
+  lichess counts line up in one column, and the menu is roomier (288 px) so
+  nothing feels cramped. *Use: switch accounts on a click; read each site's
+  game count at a glance.*
+- **Selected account highlighted, not ticked** (2026-12-13) — the account
+  switcher no longer marks the active account with a checkmark; it keeps a soft
+  neutral highlight on it (a grey wash in the light theme, a deeper grey in
+  dark) so the signed-in account is obvious the moment the menu opens. The
+  highlight never washes out the text — name, handles and counts stay in the
+  foreground colour, readable in both themes. *Use: see which account you're
+  in at a glance.*
 - **Lichess import** (2026-12-04) — linked lichess games stream in on every
   ↻ refresh (incremental, dedup) and go through the full pipeline: labels,
   debriefs, drills, patterns, both accuracy scales. Variant games
@@ -486,6 +518,17 @@ scope the analysis.
   and the previous window for period-over-period deltas; the prompt invites
   citing the worst pattern taglines in the training focus. *Use: monthly
   review, what changed lately (Patterns covers the timeless).*
+- **Report history + progress sparkline** (2026-12-12) — the coach page
+  keeps your past reports: a chip list opens any previous report, and
+  win-rate / blunder sparklines trace how your form trended period over
+  period. *Use: watch your progress across reports, not just the latest.*
+- **Actionable worst moves** (2026-12-12) — the window's named blunders are
+  now rows under a "Worst moves in this window" card: the move, its label
+  and win-chance loss, and the engine's alternative, each with *view game* /
+  *analyze moment* buttons that jump to that game with the blunder's move
+  preselected on the chart. The list travels in the stored report payload,
+  so past reports show it too. *Use: from any report, jump straight to the
+  worst move and study it.*
 
 ## Settings
 - **This account** (2026-12-04) — the signed-in session's card: both linked

@@ -1353,6 +1353,11 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                       conn: sqlite3.Connection = Depends(get_conn)) -> dict | None:
         return report.latest_report(conn, account)
 
+    @app.get("/report/history")
+    def report_history(account: Optional[str] = None,
+                       conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
+        return report.history(conn, account)
+
     @app.post("/report")
     def report_generate(body: ReportBody,
                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:

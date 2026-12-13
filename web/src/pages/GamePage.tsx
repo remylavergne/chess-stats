@@ -146,7 +146,9 @@ function PlayerCard({ a, color, linked }: {
   );
 }
 
-export function GamePage({ gameId, user, onBack }: { gameId: number; user: string; onBack: () => void }) {
+export function GamePage({ gameId, user, onBack, focusPly }: {
+  gameId: number; user: string; onBack: () => void; focusPly?: number | null;
+}) {
   const t = useT();
   const locale = useLocale();
   const [a, setA] = useState<Analysis | null>(null);
@@ -166,8 +168,11 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
       setDebrief(data.debrief);
       setMoments(data.moment_coach);
       setStatus(data.moment_status);
+      // deep-link from a list page (e.g. a coach blunder row): mark the
+      // requested move on the chart once the analysis lands
+      if (focusPly != null) setActivePly(focusPly);
     }).catch((e) => setErr(String(e)));
-  }, [gameId, user]);
+  }, [gameId, user, focusPly]);
 
   // poll while a moment job (manual or the auto-coach worker) is running;
   // each tick also picks up the debrief the worker writes first
@@ -274,7 +279,7 @@ export function GamePage({ gameId, user, onBack }: { gameId: number; user: strin
   const running = status === "queued" || status === "running";
 
   return (
-    <div className="mx-auto max-w-4xl p-4 flex flex-col gap-4">
+    <div className="mx-auto max-w-6xl p-4 flex flex-col gap-4">
       {/* header */}
       <div className="flex flex-wrap items-center gap-3">
         <Button size="sm" variant="ghost" onClick={onBack}>{t("← games")}</Button>

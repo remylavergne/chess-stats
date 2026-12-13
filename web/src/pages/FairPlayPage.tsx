@@ -116,7 +116,7 @@ export function FairPlayPage({ user, onOpen }:
     ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-6 flex flex-col gap-4">
+    <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col gap-4">
       <div>
         <h1 className="text-lg font-semibold">
           {t("Fair-play — why an opponent gets flagged")}

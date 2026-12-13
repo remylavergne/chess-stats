@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { api, type Account } from "@/lib/api";
 import { GamesPage } from "@/pages/GamesPage";
 // Route-level code splitting: every page except the default tab loads on
@@ -24,11 +24,12 @@ import {
   Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator,
   SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { registerFr, useLang, useT } from "@/lib/i18n";
-import { Menu, X, Library, LayoutDashboard, Footprints, Microscope, Repeat, Dumbbell, MessageSquareText, Users, Settings, ShieldAlert, type LucideIcon } from "lucide-react";
+import { usePersistentState } from "@/lib/store";
+import { Menu, X, Library, LayoutDashboard, Footprints, Microscope, Repeat, Dumbbell, MessageSquareText, Users, Settings, ShieldAlert, Sun, Moon, Monitor, type LucideIcon } from "lucide-react";
 
 const LS_KEY = "chessstats.user";
+type ThemeMode = "light" | "dark" | "system";
 
 registerFr({
   "{count} {site} games": "{count} parties {site}",
@@ -61,6 +62,10 @@ registerFr({
   "{count} scheduled": "{count} programmés",
   "{count} closed / gone opponent account(s)": "{count} compte(s) adverse(s) fermé(s) / disparu(s)",
   analysis: "Analyse",
+  "dark mode": "mode sombre",
+  "light mode": "mode clair",
+  "theme": "thème",
+  "system theme": "thème système",
 });
 
 // site logo + handle + that site's game count, repeated per linked handle
@@ -180,6 +185,9 @@ export default function App() {
   const [name, setName] = useState("");
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [gameId, setGameId] = useState<number | null>(null);
+  // deep-link target move: set by openGame(id, ply) from list pages (coach
+  // blunder rows); GamePage focuses it once the analysis lands
+  const [gameFocusPly, setGameFocusPly] = useState<number | null>(null);
   const [tab, setTab] = useState<"games" | "dashboard" | "journey" | "analysis" | "patterns" | "drills" | "coach" | "opponents" | "fairplay" | "settings">("games");
   const [dueDrills, setDueDrills] = useState(0);
   const [watchBad, setWatchBad] = useState(0);
@@ -196,6 +204,19 @@ export default function App() {
   // burger menu (mobile): replaces the old fixed bottom tab bar under sm
   const [menuOpen, setMenuOpen] = useState(false);
 
+  // theme: light / dark / system, persisted per browser; "system" follows the
+  // OS preference (prefers-color-scheme) and tracks live OS changes
+  const [themeMode, setThemeMode] = usePersistentState<ThemeMode>("chessstats.theme", "system");
+  const [systemDark, setSystemDark] = useState(
+    () => window.matchMedia("(prefers-color-scheme: dark)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  const dark = themeMode === "system" ? systemDark : themeMode === "dark";
+
   // accounts on the server (each with its own scoped library): drives the
   // login picker and the header switcher. Re-fetched whenever the picker is
   // (re)opened or the current account changes.
@@ -206,6 +227,12 @@ export default function App() {
   // interface language follows the signed-in account (each session's own
   // `language` setting; null on the login screen = the server-wide default)
   useEffect(() => { setAccount(user); }, [user, setAccount]);
+
+  // dark-mode class on <html>, applied pre-paint (useLayoutEffect) so the
+  // .dark palette takes over with no flash of the light theme
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+  }, [dark]);
 
   // nav badge: drills scheduled for now. 60s poll so scheduled ones show up
   // without a reload; cleared on entering the tab (re-fetched next interval).
@@ -351,8 +378,9 @@ export default function App() {
 
   // every game view counts as a visit (unseen tracking); fire-and-forget,
   // the badge updates on the next games-list load
-  const openGame = (id: number) => {
+  const openGame = (id: number, focusPly?: number | null) => {
     setGameId(id);
+    setGameFocusPly(focusPly ?? null);
     api.visit(id, user).catch(() => {});
   };
 
@@ -376,7 +404,7 @@ export default function App() {
                 <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-emerald-600" aria-hidden="true" />
               )}
             </button>
-            <span className="hidden sm:flex">
+            <span className="hidden sm:flex order-last basis-full">
               <Segmented value={tab} onChange={pickTab} options={navOpts} />
             </span>
             <Select value={user} onValueChange={(v) => {
@@ -385,29 +413,11 @@ export default function App() {
               if (v === "__link__") { setLinkOpen(true); setLinkErr(null); return; }
               if (v !== user) { setUser(v); localStorage.setItem(LS_KEY, v); setGameId(null); }
             }}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <SelectTrigger size="sm" aria-label={t("switch account")}
-                                 className="ml-auto h-7 border-transparent bg-transparent hover:bg-muted">
-                    <SelectValue>{user}</SelectValue>
-                  </SelectTrigger>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" align="end"
-                                className="flex flex-col items-start gap-1">
-                  <span className="font-medium">{user}</span>
-                  {me?.chesscom_username && (
-                    <SiteTag source="chesscom" name={me.chesscom_username}
-                             games={me.chesscom_games} />)}
-                  {me?.lichess_username && (
-                    <SiteTag source="lichess" name={me.lichess_username}
-                             games={me.lichess_games} />)}
-                  {noHandles && (
-                    <span className="text-xs text-muted-foreground">
-                      {t("no handle linked yet")}
-                    </span>)}
-                </TooltipContent>
-              </Tooltip>
-              <SelectContent align="end">
+              <SelectTrigger size="sm" aria-label={t("switch account")}
+                             className="ml-auto h-7 border-transparent bg-transparent hover:bg-muted">
+                <SelectValue>{user}</SelectValue>
+              </SelectTrigger>
+              <SelectContent align="end" position="popper" className="w-72">
                 <SelectGroup>
                   <SelectLabel>{t("signed in — data is per account")}</SelectLabel>
                   {(accounts.some((a) => a.display_name === user)
@@ -419,13 +429,27 @@ export default function App() {
                     .map((a) => {
                       const label = a.display_name;
                       return (
-                      <SelectItem key={a.self_player_id} value={label} textValue={label}>
-                        <span className="flex items-center gap-3">
+                      <SelectItem key={a.self_player_id} value={label} textValue={label} hideIndicator className="data-[state=checked]:bg-secondary data-[state=checked]:focus:[&_span]:text-foreground">
+                        <span className="flex flex-col gap-1">
                           <span className="font-medium">{label}</span>
-                          {a.chesscom_username && (
-                            <SiteTag source="chesscom" name={a.chesscom_username} games={a.chesscom_games} />)}
-                          {a.lichess_username && (
-                            <SiteTag source="lichess" name={a.lichess_username} games={a.lichess_games} />)}
+                          {(a.chesscom_username || a.lichess_username) && (
+                            <span className="grid grid-cols-[auto_auto_auto] items-center gap-x-1.5 gap-y-1">
+                              {a.chesscom_username && (
+                                <>
+                                  <SiteIcon site="chesscom" />
+                                  <span>{a.chesscom_username}</span>
+                                  <span className="text-xs text-muted-foreground tabular-nums">{a.chesscom_games}</span>
+                                </>
+                              )}
+                              {a.lichess_username && (
+                                <>
+                                  <SiteIcon site="lichess" />
+                                  <span>{a.lichess_username}</span>
+                                  <span className="text-xs text-muted-foreground tabular-nums">{a.lichess_games}</span>
+                                </>
+                              )}
+                            </span>
+                          )}
                         </span>
                       </SelectItem>
                     );})}
@@ -435,6 +459,25 @@ export default function App() {
                 {!accounts.some((a) => a.display_name === user && a.lichess_username) && (
                   <SelectItem value="__link__">{t("link a lichess username…")}</SelectItem>
                 )}
+              </SelectContent>
+            </Select>
+            <Select value={themeMode} onValueChange={(v) => setThemeMode(v as ThemeMode)}>
+              <SelectTrigger size="sm" aria-label={t("theme")} title={t("theme")}
+                className="gap-1 border-transparent bg-transparent px-2 hover:bg-muted">
+                {themeMode === "light" && <Sun className="size-4" />}
+                {themeMode === "dark" && <Moon className="size-4" />}
+                {themeMode === "system" && <Monitor className="size-4" />}
+              </SelectTrigger>
+              <SelectContent align="end" position="popper">
+                <SelectItem value="light" textValue={t("light mode")}>
+                  <span className="flex items-center gap-2"><Sun className="size-4" />{t("light mode")}</span>
+                </SelectItem>
+                <SelectItem value="dark" textValue={t("dark mode")}>
+                  <span className="flex items-center gap-2"><Moon className="size-4" />{t("dark mode")}</span>
+                </SelectItem>
+                <SelectItem value="system" textValue={t("system theme")}>
+                  <span className="flex items-center gap-2"><Monitor className="size-4" />{t("system theme")}</span>
+                </SelectItem>
               </SelectContent>
             </Select>
           </header>
@@ -519,7 +562,7 @@ export default function App() {
             ) : tab === "drills" ? (
               <DrillsPage user={user} />
             ) : tab === "coach" ? (
-              <CoachPage user={user} />
+              <CoachPage user={user} onOpen={openGame} />
             ) : tab === "opponents" ? (
               <OpponentsPage onOpen={openGame} />
             ) : tab === "fairplay" ? (
@@ -535,7 +578,8 @@ export default function App() {
         </>
       ) : (
         <Suspense fallback={<PageFallback />}>
-          <GamePage gameId={gameId} user={user} onBack={() => setGameId(null)} />
+          <GamePage gameId={gameId} user={user} focusPly={gameFocusPly}
+                    onBack={() => setGameId(null)} />
         </Suspense>
       )}
     </div>
