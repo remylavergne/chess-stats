@@ -6,6 +6,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#e0e0e0" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1e1a16" media="(prefers-color-scheme: dark)" />
+    <script>
+      // apply the persisted theme before first paint (no light-flash for a
+      // dark choice / dark OS); "system" or unset follows prefers-color-scheme
+      (function () {
+        try {
+          var m = JSON.parse(localStorage.getItem("chessstats.theme"));
+          var dark = m === "dark" || (m !== "light" &&
+            matchMedia("(prefers-color-scheme: dark)").matches);
+          if (dark) document.documentElement.classList.add("dark");
+        } catch (e) { /* storage blocked: leave the light default */ }
+      })();
+    </script>
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>chess-stats</title>
   </head>

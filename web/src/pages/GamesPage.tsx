@@ -461,7 +461,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   }
 
   return (
-    <div className="mx-auto max-w-5xl p-4 flex flex-col gap-4">
+    <div className="mx-auto max-w-6xl p-4 flex flex-col gap-4">
       <How storeKey="chessstats.how.games">
         <Def term={t("every card is one game you own")}>{t("fetched from chess.com and lichess, then run through your local Stockfish — the labels and numbers on the card come from that analysis, not from the sites.")}</Def>
         <Def term={t("accuracy on the card")}>{t("chess.com's 0–100 scale, recomputed here: each move is charged by how much win chance it gave up, the charge is capped so one blunder can't zero a game, and the average decides the number. Calibrated against the site's own published accuracies (typical gap ≈ 4 points). It compares against your own play, not against a grandmaster.")}</Def>

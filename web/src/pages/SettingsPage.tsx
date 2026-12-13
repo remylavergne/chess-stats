@@ -985,7 +985,7 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
 
   if (!s) {
     return (
-      <div className="max-w-3xl mx-auto px-4 py-6">
+      <div className="max-w-6xl mx-auto px-4 py-6">
         <p className="text-sm text-muted-foreground">{err ?? t("loading…")}</p>
       </div>
     );
@@ -997,7 +997,7 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
       ? ` (${t("from environment")})` : "";
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-6 flex flex-col gap-4">
+    <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col gap-4">
       <div>
         <h1 className="text-lg font-semibold">{t("Settings — LLM")}</h1>
         <p className="text-sm text-muted-foreground mt-1">

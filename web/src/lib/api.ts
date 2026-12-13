@@ -383,6 +383,15 @@ export interface DbMoveResult {
   note: string;
 }
 
+export interface Blunder {
+  game: number;
+  ply: number;
+  san: string;
+  label: string;
+  wc_loss_pct: number | null;
+  engine_best_san: string | null;
+}
+
 export interface Report {
   id: number;
   period_start_utc: number;
@@ -391,6 +400,24 @@ export interface Report {
   title?: string | null;
   report_md: string;
   created_utc: number;
+  top_blunders?: Blunder[];
+}
+
+export interface HistoryItem {
+  id: number;
+  period_start_utc: number;
+  period_end_utc: number;
+  model: string;
+  title?: string | null;
+  created_utc: number;
+  games: number | null;
+  win_rate: number | null;
+  rating: number | null;
+  accuracy: number | null;
+  blunders: number | null;
+  focus: string | null;
+  report_md: string;
+  top_blunders?: Blunder[];
 }
 
 export interface LlmSettings {
@@ -613,6 +640,8 @@ export const api = {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ account, days }),
     }),
+  reportHistory: (account?: string) =>
+    j<HistoryItem[]>(`/api/report/history${account ? `?account=${encodeURIComponent(account)}` : ""}`),
   drillsStats: (account: string) =>
     j<DrillStats>(`/api/drills/stats?account=${encodeURIComponent(account)}`),
   drillsQueue: (account: string, limit = 20) =>
