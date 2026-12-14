@@ -30,7 +30,10 @@ export interface Analysis {
   lichess_accuracy: { white: number | null; black: number | null } | null;
   site_accuracy: { white: number; black: number } | null;
   source: string;
-  players: Partial<Record<"white" | "black", { name: string | null; rating: number | null; watch_status?: string | null }>>;
+  players: Partial<Record<"white" | "black", {
+    name: string | null; rating: number | null; watch_status?: string | null;
+    source?: string | null; handle?: string | null; is_self?: boolean;
+  }>>;
   result: string | null; termination: string | null;
   owner_color: "white" | "black" | null;
   start_utc?: number | null; rated?: number | null; moves_ply?: number | null;
@@ -85,6 +88,37 @@ export interface FairPlayFlagged {
   counts: FairPlayFlaggedCounts;
   flagged: FairPlayFlaggedGame[];
   reference_slots: number;
+}
+
+// ------------------------------------------------- fair-play subject check
+
+export type SubjectVerdict = "clear" | "watch" | "elevated" | "strong"
+  | "insufficient_data";
+export interface SubjectGame {
+  game_id: number; color: "white" | "black"; time_class: string;
+  start_utc: number | null; rating: number | null;
+  qual_moves: number; analyzed: boolean;
+  level: FairPlayLevel | null; points: number | null;
+  signals: FairPlaySignal[];
+  midgame_acc: number | null; perfect_rate: number | null;
+}
+export interface SubjectReport {
+  source: string; username: string; policy: string;
+  rating: number | null; requested: number;
+  games_found: number; games_analyzed: number;
+  decisions: number; min_decisions: number; enough_data: boolean;
+  flagged: number; expected_by_chance: number;
+  flag_rate: number; base_rate: number; judged_slots: number;
+  verdict: SubjectVerdict;
+  band: { center: number; width: number; slots: number } | null;
+  pooled: Record<string, number | string | null> | null;
+  standout_cut: { acc: number | null; perfect: number | null };
+  standouts: { game_id: number; midgame_acc: number | null;
+               perfect_rate: number | null }[];
+  consistency: { stddev_acc: number; games: number;
+                 min_acc: number; max_acc: number } | null;
+  caveats: string[];
+  per_game: SubjectGame[];
 }
 
 export type MomentKind = "blunder" | "brilliant" | "missed_win" | "mistake";
@@ -540,6 +574,14 @@ export const api = {
     j<FairPlayFlagged>(
       `/api/fairplay/flagged?${new URLSearchParams(
         { account, summary: summary ? "1" : "0" })}`),
+  subjectCheck: (source: string, username: string, limit = 20) =>
+    j<{ job_id: number; status: string }>("/api/fairplay/subject/check", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ source, username, limit }),
+    }),
+  subjectReport: (source: string, username: string, limit = 20) =>
+    j<SubjectReport>(`/api/fairplay/subject/report?${new URLSearchParams(
+      { source, username, limit: String(limit) })}`),
   favorite: (id: number, account: string) =>
     j<{ ok: boolean }>(`/api/games/${id}/favorite?account=${encodeURIComponent(account)}`,
       { method: "POST" }),

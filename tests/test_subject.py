@@ -1,0 +1,285 @@
+"""Subject-check tests: ingest subject mode (no self contamination), the
+counted-decision filter, and the aggregate report plumbing (pure fakes for
+the reference pass — no engine, no network)."""
+import sqlite3
+
+import pytest
+
+from chessstats import subject
+from chessstats.db import open_db
+from chessstats.ingest import Ingestor
+
+
+# ---------------------------------------------------------------- job kind
+
+def test_job_kind_migration_adds_subject_check(tmp_path):
+    """An existing DB whose job CHECK predates 'subject_check' is rebuilt in
+    place with the new kind (the rename-copy migration in db.py)."""
+    import sqlite3
+    from chessstats.db import SCHEMA_PATH
+    path = tmp_path / "jobmigrate.db"
+    # seed the full v1 schema, then downgrade the job CHECK to a legacy one
+    # (without subject_check) and insert a row: open_db must rebuild it
+    conn = sqlite3.connect(path)
+    conn.executescript(SCHEMA_PATH.read_text())
+    conn.executescript("""
+DROP INDEX job_status;
+ALTER TABLE job RENAME TO job_old;
+CREATE TABLE job (
+    id          INTEGER PRIMARY KEY,
+    kind        TEXT NOT NULL CHECK (kind IN ('fetch','ingest','analyze')),
+    status      TEXT NOT NULL DEFAULT 'queued'
+                CHECK (status IN ('queued','running','complete','failed','cancelled')),
+    params      TEXT, cursor TEXT, error TEXT,
+    created_utc INTEGER NOT NULL, started_utc INTEGER, finished_utc INTEGER
+);
+INSERT INTO job(id,kind,status,created_utc) VALUES (1,'fetch','complete',1);
+DROP TABLE job_old;
+CREATE INDEX job_status ON job(kind, status);
+""")
+    conn.commit()
+    conn.close()
+    db = open_db(path)
+    try:
+        ddl = db.execute("SELECT sql FROM sqlite_master WHERE name='job'"
+                         ).fetchone()[0]
+        assert "subject_check" in ddl
+        # the old row survived the rebuild
+        assert db.execute("SELECT COUNT(*) c FROM job WHERE kind='fetch'"
+                          ).fetchone()["c"] == 1
+        # and the new kind is accepted
+        db.execute("INSERT INTO job(kind,created_utc) VALUES ('subject_check', 2)")
+        db.commit()
+    finally:
+        db.close()
+
+
+# ---------------------------------------------------------------- ingest mode
+
+def _game(sid, white, black):
+    from chessstats.core.contracts import (CanonicalGame, CanonicalPlayerRef,
+                                           GameResult, Rules, TimeClass)
+    import chess
+    return CanonicalGame(
+        source="lichess", source_game_id=sid, pgn="", rules=Rules.CHESS,
+        start_fen=chess.STARTING_FEN, time_class=TimeClass.RAPID,
+        time_control="600+0", rated=True, start_utc_ms=1000,
+        end_utc_ms=None, result=GameResult.WHITE, termination="Normal",
+        white=CanonicalPlayerRef("lichess", white),
+        black=CanonicalPlayerRef("lichess", black), moves=[])
+
+
+def test_subject_mode_never_marks_self(tmp_path):
+    """Subject ingest: a stranger's game links to NO self player, and no new
+    self player is created for the subject's handle. (Player rows are shared
+    by handle: if the session's own handle appears in a checked game, that
+    game IS the session's game and legitimately links to the existing self
+    row — subject mode only guarantees the subject's handle never does.)"""
+    db = open_db(tmp_path / "subj.db")
+    try:
+        # a normal self session first
+        res = Ingestor(db, {"lichess": "me"}).ingest([], [_game("s1", "me", "victim")])
+        assert res.games_new == 1
+        kinds = dict(db.execute(
+            "SELECT p.source_username, p.kind FROM player p "
+            "JOIN game_player gp ON gp.player_id=p.id").fetchall())
+        assert kinds == {"me": "self", "victim": "opponent"}
+
+        # subject mode: a game between two strangers (neither is the user)
+        res2 = Ingestor(db, {"lichess": "me"}, subject="stranger1").ingest(
+            [], [_game("s2", "stranger1", "stranger2")])
+        assert res2.games_new == 1
+        row = db.execute(
+            """SELECT p.kind FROM player p JOIN game_player gp ON gp.player_id=p.id
+               WHERE gp.game_id=(SELECT id FROM game WHERE source_game_id='s2')"""
+        ).fetchall()
+        assert {r["kind"] for r in row} == {"opponent"}
+        # no NEW self player: the session keeps its one self player
+        assert db.execute("SELECT COUNT(*) c FROM player WHERE kind='self'"
+                          ).fetchone()["c"] == 1
+
+        # subject mode where the session's handle IS one side: that side
+        # links to the EXISTING self row (it is the session's game), the
+        # stranger stays an opponent, and still no new self player
+        res3 = Ingestor(db, {"lichess": "me"}, subject="stranger3").ingest(
+            [], [_game("s3", "me", "stranger3")])
+        assert res3.games_new == 1
+        kinds3 = dict(db.execute(
+            """SELECT p.source_username, p.kind FROM player p
+               JOIN game_player gp ON gp.player_id=p.id
+               WHERE gp.game_id=(SELECT id FROM game WHERE source_game_id='s3')"""
+        ).fetchall())
+        assert kinds3 == {"me": "self", "stranger3": "opponent"}
+        assert db.execute("SELECT COUNT(*) c FROM player WHERE kind='self'"
+                          ).fetchone()["c"] == 1
+    finally:
+        db.close()
+
+
+# ------------------------------------------------------------ decision filter
+
+def _move(ply, wc_before, wc_loss=0.0, piece_count=20, is_only_move=0):
+    return {"ply": ply, "wc_before": wc_before, "wc_loss": wc_loss,
+            "piece_count": piece_count, "is_only_move": is_only_move}
+
+
+def test_qualifying_moves_filter():
+    moves = [
+        _move(1, 0.5),                        # contested -> counts
+        _move(2, 0.05),                       # decided -> out
+        _move(3, 0.95),                       # decided -> out
+        _move(4, 0.5, piece_count=30),        # endgame-ish -> out
+        _move(5, 0.5, is_only_move=1),        # forced -> out
+        _move(6, None),                       # no wc -> out
+        _move(7, 0.5, wc_loss=None),          # no loss -> out
+    ]
+    got = subject._qualifying_moves(moves, deviation_ply=None)
+    assert [m["ply"] for m in got] == [1]
+    # book filter: ply <= deviation_ply drops out
+    got2 = subject._qualifying_moves([_move(3, 0.5), _move(9, 0.5)],
+                                     deviation_ply=8)
+    assert [m["ply"] for m in got2] == [9]
+
+
+def test_latest_rating_prefers_newest():
+    games = [{"rating": None}, {"rating": 1500}, {"rating": 1400}]
+    assert subject._latest_rating(games) == 1500
+    assert subject._latest_rating([{"rating": None}]) is None
+
+
+# ------------------------------------------------------------------- report
+
+def _seed_db(path):
+    """A minimal DB with one subject game (white = the subject, black = an
+    opponent) and a policy row. Player ids are resolved, not hardcoded."""
+    db = open_db(path)
+    db.execute("INSERT INTO label_policy(name,definition,definition_hash,"
+               "created_utc) VALUES ('p','{}','h',0)")
+    db.execute("INSERT INTO account(source,username,added_utc)"
+               " VALUES ('lichess','me',0)")
+    acc = db.execute("SELECT id FROM account WHERE username='me'"
+                     ).fetchone()["id"]
+    db.execute("INSERT INTO player(name,kind,account_id,source,source_username)"
+               " VALUES ('me','self',?,'lichess','me')", (acc,))
+    self_pid = db.execute("SELECT id FROM player WHERE kind='self'"
+                          ).fetchone()["id"]
+    db.execute("UPDATE account SET self_player_id=? WHERE id=?", (self_pid, acc))
+    db.execute("INSERT INTO game(source,source_game_id,rules,time_control,"
+               "time_class,rated,start_utc,end_utc,result,termination)"
+               " VALUES ('lichess','g1','chess','600+0','rapid',1,1000,NULL,"
+               "'white','Normal')")
+    gid = db.execute("SELECT id FROM game WHERE source_game_id='g1'"
+                     ).fetchone()["id"]
+    db.execute("INSERT INTO player(name,kind,account_id,source,source_username)"
+               " VALUES ('victim','opponent',NULL,'lichess','victim')")
+    victim_pid = db.execute("SELECT id FROM player WHERE source_username='victim'"
+                            ).fetchone()["id"]
+    db.execute("INSERT INTO game_player(game_id,player_id,color,rating)"
+               " VALUES (?,?,'white',1500)", (gid, victim_pid))   # subject
+    db.execute("INSERT INTO game_player(game_id,player_id,color,rating)"
+               " VALUES (?,?,'black',1400)", (gid, self_pid))
+    db.commit()
+    return db
+
+
+def test_report_requires_games(tmp_path):
+    db = _seed_db(tmp_path / "rep.db")
+    try:
+        with pytest.raises(LookupError):
+            subject.report(db, "lichess", "nobody")
+    finally:
+        db.close()
+
+
+def test_report_plumbing_with_fakes(tmp_path, monkeypatch):
+    """End-to-end report shape with the reference pass and slot stats faked:
+    the aggregation (flag rate, expected-by-chance, verdict ladder, the
+    MIN_DECISIONS guard) is exercised without an engine."""
+    from chessstats import fairplay
+    db = _seed_db(tmp_path / "rep2.db")
+    try:
+        # fake reference: one reference pass, non-empty pools (the scorer's
+        # percentile ranks divide by pool size)
+        def fake_ref(conn, policy):
+            return {}, {"acc": [50.0, 60.0, 70.0], "cv": [0.5, 1.0],
+                        "perfect": [0.1, 0.2], "rho": [-0.5, 0.0, 0.5],
+                        "top3": [0.2, 0.4], "burst": [0, 1, 2],
+                        "perfect_share": 0.1, "n_slots": 3}
+        monkeypatch.setattr(fairplay, "_ref_stats", fake_ref)
+        monkeypatch.setattr(fairplay, "_band_ref",
+                            lambda stats, rating, ref: (ref, None))
+        # fake slot stats: the subject's white slot has 130 contested moves
+        # (enough decisions), acc 90 / perfect 0.8
+        def fake_slot_stats(moves):
+            if not moves:
+                return None
+            return {"midgame_acc": 90.0, "perfect_rate": 0.8,
+                    "clock_cv": 0.5, "burst": 2, "qual_moves": len(moves),
+                    "clock_moves": len(moves), "timing_rho": 0.1,
+                    "top3_share": 0.5}
+        monkeypatch.setattr(subject, "_slot_stats", fake_slot_stats)
+        # fake labeled slots: 130 moves for the subject's game, 0 for black
+        def fake_labeled(conn, policy, gids):
+            moves = [{"ply": i, "wc_before": 0.5, "wc_loss": 0.0,
+                      "piece_count": 20, "is_only_move": 0,
+                      "clock_ms": 5000, "uci": "e2e4", "cp1": 20, "cp2": 10,
+                      "pv1": "e2e4", "pv2": None, "pv3": None,
+                      "mate1": None, "mate2": None, "time_class": "rapid"}
+                     for i in range(130)]
+            return {(gids[0], "white"): moves}
+        monkeypatch.setattr(subject, "_labeled_slots", fake_labeled)
+
+        r = subject.report(db, "lichess", "victim", limit=20)
+        assert r["username"] == "victim"
+        assert r["games_found"] == 1
+        assert r["decisions"] == 130
+        assert r["enough_data"] is True
+        # fake score -> watch (points below the watch threshold: the fake
+        # _score still runs on empty pools; only the plumbing is asserted)
+        assert r["verdict"] in ("clear", "watch", "elevated", "strong",
+                                "insufficient_data")
+        assert r["per_game"][0]["game_id"] == 1
+        assert r["per_game"][0]["color"] == "white"
+        assert r["band"] is None       # thin/unknown band fallback
+        assert r["consistency"] is None  # < 3 games with quality
+    finally:
+        db.close()
+
+
+def test_report_insufficient_data_guard(tmp_path, monkeypatch):
+    """Below MIN_DECISIONS the verdict refuses to conclude."""
+    from chessstats import fairplay
+    db = _seed_db(tmp_path / "rep3.db")
+    try:
+        def fake_ref(conn, policy):
+            return {}, {"acc": [50.0, 60.0, 70.0], "cv": [0.5, 1.0],
+                        "perfect": [0.1, 0.2], "rho": [-0.5, 0.0, 0.5],
+                        "top3": [0.2, 0.4], "burst": [0, 1, 2],
+                        "perfect_share": 0.1, "n_slots": 3}
+        monkeypatch.setattr(fairplay, "_ref_stats", fake_ref)
+        monkeypatch.setattr(fairplay, "_band_ref",
+                            lambda stats, rating, ref: (ref, None))
+        def fake_slot_stats(moves):
+            if not moves:
+                return None
+            return {"midgame_acc": 90.0, "perfect_rate": 0.8,
+                    "clock_cv": 0.5, "burst": 2, "qual_moves": len(moves),
+                    "clock_moves": len(moves), "timing_rho": 0.1,
+                    "top3_share": 0.5}
+        monkeypatch.setattr(subject, "_slot_stats", fake_slot_stats)
+        def fake_labeled(conn, policy, gids):
+            moves = [{"ply": i, "wc_before": 0.5, "wc_loss": 0.0,
+                      "piece_count": 20, "is_only_move": 0,
+                      "clock_ms": 5000, "uci": "e2e4", "cp1": 20, "cp2": 10,
+                      "pv1": "e2e4", "pv2": None, "pv3": None,
+                      "mate1": None, "mate2": None, "time_class": "rapid"}
+                     for i in range(50)]     # < MIN_DECISIONS
+            return {(gids[0], "white"): moves}
+        monkeypatch.setattr(subject, "_labeled_slots", fake_labeled)
+
+        r = subject.report(db, "lichess", "victim", limit=20)
+        assert r["verdict"] == "insufficient_data"
+        assert r["enough_data"] is False
+        assert r["decisions"] == 50
+    finally:
+        db.close()

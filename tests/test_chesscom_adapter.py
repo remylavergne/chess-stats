@@ -168,3 +168,41 @@ def test_default_client_follows_redirects():
     """Pins the fix itself: the client the adapter builds on its own must
     follow chess.com's 301 (jobs 10/11 failed exactly here)."""
     assert ChessComAdapter()._client.follow_redirects is True
+
+
+def test_fetch_recent_returns_newest_games(adapter):
+    """chess.com archives list games OLDEST-FIRST; fetch_recent must return
+    the `limit` MOST RECENT games (newest first), not the month's oldest.
+    Two fixture months (2026-10: 46 games, 2026-11: 58, both ascending):
+    limit 20 must land inside 2026-11 and match its true newest 20."""
+    import json
+    import httpx
+
+    files = {f.stem.replace("archive_", "").replace("_", "/"): f
+             for f in sorted(FIXTURES.glob("archive_*.json"))}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/games/archives"):
+            return httpx.Response(200, json={"archives": [
+                f"https://api.chess.com/pub/player/x/games/{ym}"
+                for ym in ("2026/10", "2026/11")]})
+        ym = path.rsplit("/games/", 1)[1]
+        return httpx.Response(200, content=files[ym].read_bytes())
+
+    a = ChessComAdapter(client=httpx.Client(transport=httpx.MockTransport(handler),
+                                           timeout=5.0))
+    payloads, games = a.fetch_recent("x", limit=20)
+    assert len(games) == 20
+    # newest-first order
+    starts = [g.start_utc_ms for g in games]
+    assert starts == sorted(starts, reverse=True)
+    # exactly the 2026-11 archive's newest 20 (its end_time order is the
+    # archive's own chronological order)
+    nov = json.loads(files["2026/11"].read_bytes())["games"]
+    newest_ids = [g["uuid"] for g in sorted(nov, key=lambda g: g["end_time"],
+                                            reverse=True)[:20]]
+    assert [g.source_game_id for g in games] == newest_ids
+    # payloads stay the verbatim month archives (only 2026-11 was needed)
+    assert len(payloads) == 1
+    assert payloads[0].url.endswith("/games/2026/11")

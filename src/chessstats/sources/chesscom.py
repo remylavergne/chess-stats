@@ -203,6 +203,35 @@ class ChessComAdapter(GameSource):
 
     # ------------------------------------------------------------------ fetch
 
+    def fetch_recent(self, account: str, limit: int = 20) -> tuple[list[RawPayload], list[CanonicalGame]]:
+        """The account's `limit` MOST RECENT games. chess.com exposes only
+        monthly archives, and archives list games OLDEST-FIRST (verified on
+        the fixtures), so the recent months are walked newest-first, games
+        are collected until `limit` is reached, and the result is re-sorted
+        by start time newest-first before slicing — a plain truncate would
+        keep the month's OLDEST games instead. Payloads stay the verbatim
+        month archives. Used by the fair-play subject check."""
+        payloads: list[RawPayload] = []
+        games: list[CanonicalGame] = []
+        inv = self.list_inventory(account, None)
+        months = [e.source_game_id for e in inv]      # YYYY/MM, oldest-first
+        for ym in reversed(months):
+            if len(games) >= limit:
+                break
+            if payloads:
+                time.sleep(self.rate_policy()["polite_sleep_s"])
+            url = f"{BASE}/pub/player/{account}/games/{ym}"
+            r = self._client.get(url, headers=UA)
+            r.raise_for_status()
+            parsed = self.parse_archive(r.content)
+            payloads.append(RawPayload(
+                kind="archive", url=url, content=r.content,
+                source=SOURCE_KEY, fetched_utc_ms=int(time.time() * 1000),
+                source_game_ids=[g.source_game_id for g in parsed]))
+            games.extend(parsed)
+        games.sort(key=lambda g: g.start_utc_ms, reverse=True)
+        return payloads, games[:limit]
+
     def fetch(self, account: str,
               source_game_ids: Sequence[str]) -> tuple[list[RawPayload], list[CanonicalGame]]:
         payloads: list[RawPayload] = []

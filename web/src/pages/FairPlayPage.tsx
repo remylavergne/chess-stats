@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type FairPlayFlagged, type RepeatOffender } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FairPlayDot, SIGNAL_NAME } from "@/components/viewer/FairPlayDot";
+import { SubjectCheckPanel } from "@/components/viewer/SubjectCheckPanel";
 import { SiteIcon } from "@/components/SiteIcon";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/date";
@@ -100,6 +101,7 @@ export function FairPlayPage({ user, onOpen }:
   const [flagged, setFlagged] = useState<FairPlayFlagged | null>(null);
   const [offenders, setOffenders] = useState<RepeatOffender[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  const [subject, setSubject] = useState<{ source: string; username: string; rating: number | null } | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -191,6 +193,12 @@ export function FairPlayPage({ user, onOpen }:
                   </span>
                 )}
                 <FairPlayDot fp={g.dual.strict} fpLoose={g.dual.loose} />
+                <button className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        onClick={() => setSubject({ source: g.source, username: g.opponent!, rating: g.rating })}
+                        aria-label={t("Check this player")}
+                        title={t("Check this player")}>
+                  <ShieldCheck className="size-3.5" />
+                </button>
                 <span className="flex gap-1 flex-wrap">
                   {g.dual.strict.signals
                     .filter((s) => s.verdict !== "normal")
@@ -230,6 +238,13 @@ export function FairPlayPage({ user, onOpen }:
                     {t("flagged in {flagged} of {games}",
                        { flagged: o.flagged, games: o.games })}
                   </span>
+                  <button className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation();
+                                           setSubject({ source: o.source, username: o.username, rating: o.rating }); }}
+                          aria-label={t("Check this player")}
+                          title={t("Check this player")}>
+                    <ShieldCheck className="size-3.5" />
+                  </button>
                 </summary>
                 <div className="mt-1 flex gap-2 flex-wrap pl-5">
                   {o.game_ids.map((gid) => (
@@ -244,6 +259,13 @@ export function FairPlayPage({ user, onOpen }:
             ))}
           </CardContent>
         </Card>
+      )}
+
+      {/* fair-play subject check overlay */}
+      {subject && (
+        <SubjectCheckPanel source={subject.source} username={subject.username}
+                           rating={subject.rating} onOpenGame={onOpen}
+                           onClose={() => setSubject(null)} />
       )}
     </div>
   );

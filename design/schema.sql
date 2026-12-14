@@ -380,13 +380,13 @@ CREATE TABLE IF NOT EXISTS account_config (
 -- ------------------------------------------------------------------- pipeline
 
 -- Resumable jobs: fetch / ingest / analyze / cluster / report /
--- opponent_sweep.
+-- opponent_sweep / subject_check.
 -- cursor is job-kind-specific JSON (e.g. archive URL for fetch).
 -- (coach/debrief jobs live in coach_request, not here. Widening kind again
 -- needs the rename-copy migration in db.py._ensure_job_kinds.)
 CREATE TABLE job (
     id          INTEGER PRIMARY KEY,
-    kind        TEXT NOT NULL CHECK (kind IN ('fetch','ingest','analyze','embed','cluster','report','opponent_sweep')),
+    kind        TEXT NOT NULL CHECK (kind IN ('fetch','ingest','analyze','embed','cluster','report','opponent_sweep','subject_check')),
     status      TEXT NOT NULL DEFAULT 'queued'
                 CHECK (status IN ('queued','running','complete','failed','cancelled')),
     params      TEXT,                        -- JSON

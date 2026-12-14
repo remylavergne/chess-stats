@@ -221,6 +221,27 @@ class LichessAdapter(GameSource):
 
     # ------------------------------------------------------------------ fetch
 
+    def fetch_recent(self, account: str, limit: int = 20) -> tuple[list[RawPayload], list[CanonicalGame]]:
+        """The account's `limit` most recent games, ONE export request
+        (the API serves them newest-first; `max` caps the stream). Same
+        clocks=true/opening=false params as the sync export, so the parser
+        is identical. Used by the fair-play subject check."""
+        url = f"{BASE}/api/games/user/{account}"
+        params = {"clocks": "true", "opening": "false", "max": str(limit)}
+        text = self._get_text(url, params)
+        gs = []
+        for block in _split_stream(text):
+            try:
+                gs.append(self.parse_pgn_game(block))
+            except UnsupportedGame:
+                continue          # skipped, never guessed; payload kept
+        payloads = [RawPayload(
+            kind="pgn", url=f"{url}?max={limit}", content=text.encode("utf-8"),
+            source=SOURCE_KEY, fetched_utc_ms=int(time.time() * 1000),
+            source_game_ids=[g.source_game_id for g in gs],
+        )]
+        return payloads, gs
+
     def fetch(self, account: str,
               source_game_ids: Sequence[str]) -> tuple[list[RawPayload], list[CanonicalGame]]:
         """source_game_ids here are watermark ms strings (from
