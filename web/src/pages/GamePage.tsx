@@ -120,21 +120,23 @@ function PlayerCard({ a, color, linked }: {
     <div className="flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2">
       <span className={`inline-block size-4 rounded-sm ring-1 ring-black/20 ${color === "white" ? "bg-white" : "bg-zinc-900"}`} />
       <div className="min-w-0">
-        <div className="truncate text-sm font-semibold">
-          {p?.name && linked && profileUrl(a.source, p.name) ? (
-            <a href={profileUrl(a.source, p.name)!} target="_blank" rel="noopener noreferrer"
-               title={t("open online profile")}
-               className="hover:underline decoration-dotted underline-offset-2">
-              {p.name} ↗
-            </a>
-          ) : (p?.name ?? t(color))}
+        <div className="flex items-center gap-1.5 text-sm font-semibold">
+          <span className="min-w-0 truncate">
+            {p?.name && linked && profileUrl(a.source, p.name) ? (
+              <a href={profileUrl(a.source, p.name)!} target="_blank" rel="noopener noreferrer"
+                 title={t("open online profile")}
+                 className="hover:underline decoration-dotted underline-offset-2">
+                {p.name} ↗
+              </a>
+            ) : (p?.name ?? t(color))}
+            {p?.watch_status && (
+              <span className="ml-1.5 align-middle inline-block">
+                <OpponentWatchBadge status={p.watch_status} site={a.source} />
+              </span>
+            )}
+          </span>
           {a.fair_play?.side === color && (
-            <span className="ml-1.5 align-middle"><FairPlayDot fp={a.fair_play} fpLoose={a.fair_play_loose} /></span>
-          )}
-          {p?.watch_status && (
-            <span className="ml-1.5 align-middle inline-block">
-              <OpponentWatchBadge status={p.watch_status} site={a.source} />
-            </span>
+            <span className="shrink-0"><FairPlayDot fp={a.fair_play} fpLoose={a.fair_play_loose} /></span>
           )}
         </div>
         <div className="text-xs text-muted-foreground tabular-nums">

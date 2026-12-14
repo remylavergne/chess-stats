@@ -4,6 +4,16 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-14
+- **Fix: the game-page fair-play dot's halo is no longer cropped** — the
+  header line beside the opponent name clipped its content (`truncate` =
+  `overflow: hidden`), and the fair-play dot — with its 2 px ring halo drawn
+  *outside* the dot's box — sat flush against that edge, so the right side of
+  the halo was sliced off. The name keeps its own truncate span; the dot moved
+  out as a non-shrinking sibling of the row (the pattern the games list
+  already uses), so its ring renders complete. *Use: the fair-play indicator
+  beside the opponent name reads fully on the game page.*
+
 ## 2026-12-13
 - **Account menu — wider, selected account readable** — the dropdown widens
   (196 px → 288 px) and the grey highlight on the active account no longer
