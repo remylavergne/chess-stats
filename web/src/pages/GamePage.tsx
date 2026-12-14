@@ -17,7 +17,9 @@ import { ShareCardPreview } from "@/components/viewer/ShareCard";
 import { Def, How } from "@/components/How";
 import { resultGlyph } from "@/components/viewer/bits";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
+import { SubjectCheckPanel } from "@/components/viewer/SubjectCheckPanel";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
+import { ShieldCheck } from "lucide-react";
 import { gamePgn } from "@/lib/pgn";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/date";
@@ -26,6 +28,7 @@ import { formatDate, formatDateTime } from "@/lib/date";
 registerFr({
   // player cards
   "open online profile": "ouvrir le profil en ligne",
+  "Check this player": "Vérifier ce joueur",
   white: "blancs", black: "noirs",
   "{clock} left": "{clock} restantes",
   // header
@@ -103,12 +106,16 @@ function profileUrl(source: string, name: string): string | null {
 }
 
 /** chess.com-style header card for one side */
-function PlayerCard({ a, color, linked }: {
+function PlayerCard({ a, color, linked, onCheck }: {
   a: Analysis; color: "white" | "black"; linked?: boolean;
+  onCheck?: (source: string, username: string, rating: number | null) => void;
 }) {
   const t = useT();
   const p = a.players[color];
   const glyph = resultGlyph(a.result, color);
+  // the subject-check button targets the OPPONENT side only, and only when
+  // the site handle is known (pgn imports have none)
+  const canCheck = !p?.is_self && !!p?.source && !!p?.handle && !!onCheck;
   const clock = (() => {
     for (let i = a.moves.length - 1; i >= 0; i--) {
       if (a.moves[i].ply % 2 === (color === "white" ? 0 : 1) && a.moves[i].clock_ms != null)
@@ -138,6 +145,14 @@ function PlayerCard({ a, color, linked }: {
           {a.fair_play?.side === color && (
             <span className="shrink-0"><FairPlayDot fp={a.fair_play} fpLoose={a.fair_play_loose} /></span>
           )}
+          {canCheck && (
+            <button className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    onClick={() => onCheck!(p!.source!, p!.handle!, p!.rating ?? null)}
+                    aria-label={t("Check this player")}
+                    title={t("Check this player")}>
+              <ShieldCheck className="size-3.5" />
+            </button>
+          )}
         </div>
         <div className="text-xs text-muted-foreground tabular-nums">
           {p?.rating ?? "—"}{clock != null && <> · {t("{clock} left", { clock: clockText(clock) })}</>}
@@ -148,8 +163,10 @@ function PlayerCard({ a, color, linked }: {
   );
 }
 
-export function GamePage({ gameId, user, onBack, focusPly }: {
+export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
   gameId: number; user: string; onBack: () => void; focusPly?: number | null;
+  /** jump to another game (the subject panel's per-game rows) */
+  onOpenOther?: (id: number) => void;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -161,6 +178,7 @@ export function GamePage({ gameId, user, onBack, focusPly }: {
   const [activePly, setActivePly] = useState<number | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [pgnCopied, setPgnCopied] = useState(false);
+  const [subject, setSubject] = useState<{ source: string; username: string; rating: number | null } | null>(null);
   const poll = useRef<number | null>(null);
 
   useEffect(() => {
@@ -339,8 +357,10 @@ export function GamePage({ gameId, user, onBack, focusPly }: {
       {shareOpen && <ShareCardPreview a={a} />}
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <PlayerCard a={a} color={a.owner_color === "black" ? "black" : "white"} />
-        <PlayerCard a={a} color={a.owner_color === "black" ? "white" : "black"} linked />
+        <PlayerCard a={a} color={a.owner_color === "black" ? "black" : "white"}
+                    onCheck={(source, username, rating) => setSubject({ source, username, rating })} />
+        <PlayerCard a={a} color={a.owner_color === "black" ? "white" : "black"} linked
+                    onCheck={(source, username, rating) => setSubject({ source, username, rating })} />
       </div>
 
       {/* the eval chart */}
@@ -434,6 +454,16 @@ export function GamePage({ gameId, user, onBack, focusPly }: {
       {a.moves.length > 0 && (
         <GameChat gameId={gameId} user={user} focusPly={activePly} moves={a.moves}
                   seed={chatSeed} />
+      )}
+
+      {/* fair-play subject check overlay (opponent side only) */}
+      {subject && (
+        <SubjectCheckPanel source={subject.source} username={subject.username}
+                           rating={subject.rating}
+                           onOpenGame={onOpenOther
+                             ? (id) => { setSubject(null); onOpenOther(id); }
+                             : undefined}
+                           onClose={() => setSubject(null)} />
       )}
     </div>
   );

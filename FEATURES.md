@@ -243,6 +243,25 @@ Dates refer to when it shipped (see CHANGELOG.md).
   instant as the library grows (the pass re-runs only when new games are
   analyzed or an account is wiped).
   *Use: understand in plain words why an opponent was flagged.*
+- **Subject check — fetch & judge a player's last 20 games** (2026-12-14) —
+  a shield button next to an opponent's name (game page player card, fair-play
+  page flagged rows and repeat suspects) opens an overlay that fetches that
+  player's most recent games from their public chess.com / lichess profile
+  (lichess: one export request; chess.com: recent monthly archives), ingests
+  them under the session in *subject mode* (nothing attaches to your self
+  stats), engine-analyzes them with the same Stockfish pipeline, and reports
+  the aggregation the public cheat detectors use: per-game fair-play verdicts
+  scored against the subject's ±300 Elo rating band, the flag rate vs the
+  library's own base rate with an honest "expected by chance" count, standout
+  games beyond the band's top-5% quality tail (the burst signal the sample
+  mean would dilute), per-game accuracy consistency (one-way signal: humans
+  vary, assistance is steady), and a 120-counted-decisions guard — below it
+  the report says "insufficient data" instead of concluding. Counted
+  decisions are contested, non-forced, in-play moves past the opening book
+  (the games' book-exit ply). One check runs at a time; the report is a pure
+  read over the DB, recomputed on demand. *Use: when one game flags an
+  opponent, check whether their whole recent play does — without touching
+  your own stats.*
 - **Opponent account watch** (2026-12-07) — the accounts of everyone you
   have played are checked on their site (polite: one request per handle)
   and recorded: open, closed (banned or hand-closed — chess.com labels

@@ -46,6 +46,7 @@ from . import report
 from . import stats
 from . import deep_analysis
 from . import journey
+from . import subject
 from . import wipe
 from .sources.chesscom import ChessComAdapter
 from .sources.lichess import LichessAdapter
@@ -90,6 +91,14 @@ class AccountWipeBody(BaseModel):
     # goes with it
     username: str
     also_settings: bool = False
+
+
+class SubjectCheckBody(BaseModel):
+    # fair-play subject check: which third-party handle to fetch + analyze,
+    # and how many recent games to sample
+    source: str                # 'chesscom' | 'lichess'
+    username: str
+    limit: int = 20
 
 
 class SessionLinkBody(BaseModel):
@@ -1633,6 +1642,100 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         t.start()
         return {"job_id": job_id, "status": "queued"}
 
+    # ------------------------------------------------------------ subject check
+
+    _SUBJECT_LOCK = threading.Lock()
+
+    @app.post("/fairplay/subject/check")
+    def subject_check(body: SubjectCheckBody,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Queue a subject check NOW: fetch the player's recent games from
+        their public profile, ingest them under the session (subject mode:
+        nothing attaches to self stats), engine-analyze, then the report is
+        computed on demand. One check at a time (409 while one runs)."""
+        if body.source not in ("chesscom", "lichess"):
+            raise HTTPException(422, "source must be chesscom or lichess")
+        running = conn.execute(
+            "SELECT id FROM job WHERE kind='subject_check' "
+            "AND status IN ('queued','running') ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if running:
+            raise HTTPException(409, f"a subject check (#{running['id']}) "
+                                     "is already running")
+        job_id = jobs.create("subject_check",
+                             {"source": body.source, "username": body.username,
+                              "limit": body.limit})
+        threading.Thread(target=_run_subject_check,
+                         args=(job_id, body.source, body.username, body.limit,
+                               current_db(), pool, adapter_factory,
+                               lichess_adapter_factory),
+                         daemon=True).start()
+        return {"job_id": job_id, "status": "queued"}
+
+    def _run_subject_check(job_id: int, source: str, username: str, limit: int,
+                           path: str | Path, get_pool,
+                           chesscom_factory, lichess_factory) -> None:
+        # the lock closes the window between the endpoint's pre-check and
+        # the job's start: a second concurrent check would double the request
+        # rate against the public APIs — the exact thing the pacing exists
+        # to prevent (same pattern as the opponent sweep).
+        if not _SUBJECT_LOCK.acquire(blocking=False):
+            jobs.finish(job_id, "complete", None,
+                        {"skipped": True,
+                         "reason": "another subject check is already running"})
+            return
+        jconn = open_db(path)
+        jconn.execute("PRAGMA busy_timeout = 15000;")
+        try:
+            jobs.start(job_id)
+            adapter = (chesscom_factory() if source == "chesscom"
+                       else lichess_factory())
+            payloads, games = adapter.fetch_recent(username, limit=limit)
+            ing = Ingestor(jconn, {}, subject=username).ingest(payloads, games)
+            # openings for the new games (book-exit marker for the decision
+            # filter); idempotent blanket re-assign is cheap (~0.7 s / 500)
+            assign_openings(jconn)
+            if games:
+                q = ",".join("?" * len(games))
+                new_gids = [r["id"] for r in jconn.execute(
+                    f"SELECT id FROM game WHERE source=? "
+                    f"AND source_game_id IN ({q})",
+                    [source, *(g.source_game_id for g in games)])]
+            else:
+                new_gids = []
+            analyzed = 0
+            if new_gids:
+                Analyzer(jconn, get_pool()).full_pipeline(
+                    new_gids, ChessComLikeV2(), standard_params,
+                    brilliant_params)
+                lichess_acc.recompute(jconn, new_gids)
+                analyzed = len(new_gids)
+            jobs.finish(job_id, "complete", None,
+                        {"source": source, "username": username,
+                         "fetched": len(games), "new_games": ing.games_new,
+                         "analyzed": analyzed})
+        except Exception as e:
+            jobs.finish(job_id, "failed", repr(e))
+        finally:
+            jconn.close()
+            _SUBJECT_LOCK.release()
+
+    @app.get("/fairplay/subject/report")
+    def subject_report(source: str, username: str,
+                       limit: int = Query(20, le=100),
+                       policy: str = "chesscom_like_v2",
+                       conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """The subject-check report for one player's recent games: per-game
+        fair-play verdicts aggregated over the sample (flag rate vs the
+        library base rate, standout games, consistency), scored against the
+        subject's rating band. 404 when the player has no games in the DB
+        yet (run the check first)."""
+        try:
+            return subject.report(conn, source, username, limit=limit,
+                                  policy=policy)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+
     @app.get("/settings/opponents")
     def opponents_status(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
         """Opponent account watch: counters + last sweep for the Settings
@@ -2160,6 +2263,8 @@ def _game_players(conn: sqlite3.Connection, game_id: int) -> dict:
                   COALESCE((SELECT a.username FROM account a
                             WHERE a.self_player_id=p.id AND a.source=g.source),
                            a.username, p.source_username) AS name,
+                  p.source AS source, p.source_username AS handle,
+                  p.account_id IS NOT NULL AS is_self,
                   ow.status AS watch_status
            FROM game_player gp
            JOIN player p ON p.id=gp.player_id
@@ -2169,6 +2274,8 @@ def _game_players(conn: sqlite3.Connection, game_id: int) -> dict:
                 AND ow.username=p.source_username AND p.account_id IS NULL
            WHERE gp.game_id=?""", (game_id,)).fetchall()
     return {r["color"]: {"name": r["name"], "rating": r["rating"],
+                         "source": r["source"], "handle": r["handle"],
+                         "is_self": bool(r["is_self"]),
                          "watch_status": r["watch_status"]} for r in rows}
 
 

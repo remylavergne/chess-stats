@@ -5,6 +5,32 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-14
+- **Subject check — fetch & judge a player's last 20 games** — a shield
+  button next to an opponent (game page player card; fair-play page flagged
+  rows and repeat suspects) runs the whole public-detector pipeline in the
+  background: fetch their recent games from the public chess.com / lichess
+  profile (lichess: one `max=20` export request; chess.com: recent monthly
+  archives), ingest under the session in **subject mode** (a checked
+  stranger's games never attach to your self stats — `Ingestor(subject=…)`),
+  engine-analyze with the standard pipeline, then aggregate: per-game
+  fair-play verdicts against the subject's ±300 Elo band, flag rate vs the
+  library base rate ("expected by chance"), standout games beyond the
+  band's top-5% quality tail, per-game accuracy consistency (one-way
+  signal), and the **120-counted-decisions guard** — below it the report
+  says "insufficient data" instead of concluding (Regan practice, as the
+  public detectors apply it). Counted decisions = contested, non-forced,
+  in-play moves past the opening book (`opening.deviation_ply`). New module
+  `subject.py`, endpoints `POST /fairplay/subject/check` (one job at a
+  time, 409) + `GET /fairplay/subject/report` (pure read, 404 when the
+  player has no games yet), job kind `subject_check` (additive migration
+  widens the job CHECK), overlay UI with job polling + re-check, EN/FR.
+  Verified live: Seaflack (603, 20 games, 211 decisions → watch, 1 flagged
+  vs 2.4 expected) and the insufficient-data path (32 decisions → refuses
+  to conclude). chess.com's archives list games oldest-first, so the
+  chess.com fetch re-sorts by start time before slicing — the subject check
+  always samples the truly newest games (regression test on the fixture
+  archives). *Use: when one game flags an opponent, check whether their
+  whole recent play does — without touching your own stats.*
 - **Fix: the game-page fair-play dot's halo is no longer cropped** — the
   header line beside the opponent name clipped its content (`truncate` =
   `overflow: hidden`), and the fair-play dot — with its 2 px ring halo drawn

@@ -579,7 +579,7 @@ export default function App() {
       ) : (
         <Suspense fallback={<PageFallback />}>
           <GamePage gameId={gameId} user={user} focusPly={gameFocusPly}
-                    onBack={() => setGameId(null)} />
+                    onBack={() => setGameId(null)} onOpenOther={openGame} />
         </Suspense>
       )}
     </div>

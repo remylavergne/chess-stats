@@ -51,13 +51,22 @@ class IngestResult:
 
 class Ingestor:
     def __init__(self, conn: sqlite3.Connection,
-                 self_names: "str | dict[str, str]") -> None:
+                 self_names: "str | dict[str, str]",
+                 subject: "str | None" = None) -> None:
         """self_names maps a source key to the handle this session owns on
         that site ({"chesscom": "u", "lichess": "v"}); a bare string is that
         handle for every source (single-account call sites). A source the
-        dict omits is a hard error: no handle is ever guessed."""
+        dict omits is a hard error: no handle is ever guessed.
+
+        `subject` is the handle of a third-party player being checked (the
+        fair-play subject-check job): when set, NEITHER player of an ingested
+        game is treated as self — both land as opponent rows (the subject's
+        own games are theirs, not this session's), so a checked opponent's
+        library can never contaminate the self stats. The subject handle
+        still matches case-insensitively against the game players."""
         self.conn = conn
         self.self_names = self_names
+        self.subject = subject
         # fen -> position id, preloaded: one SELECT per ingest instead of one
         # per ply (~35k here). Correctness still rests on the fen UNIQUE index.
         self._pos_cache: dict[str, int] = {
@@ -100,14 +109,24 @@ class Ingestor:
 
     # ----------------------------------------------------------------- game
 
-    def _game_player_ids(self, g: CanonicalGame, self_name: str) -> tuple[int, int]:
+    def _game_player_ids(self, g: CanonicalGame,
+                         self_name: str | None) -> tuple[int, int]:
         """One self player per session across sources: games of every handle
         attach to the session's canonical self player, so every
         gp.player_id=? stats query covers both sites for free.
 
         Handles are matched case-insensitively: lichess capitalizes them
         however it likes ("faakhy" signs games as "Faakhy"), and a missed
-        match would file one of your own games under an opponent row."""
+        match would file one of your own games under an opponent row.
+
+        Subject mode (`subject` set): the session's handle is ignored — both
+        sides resolve as opponent rows, so a checked third party's library
+        can never attach to this session's self player."""
+        if self_name is None:
+            # subject mode (or any caller with no self handle): nobody is
+            # self for this game — both sides are opponent rows
+            return (self._player_id(g.source, g.white.username),
+                    self._player_id(g.source, g.black.username))
         self_account = self._account_id(g.source, self_name)
         mine = self_name.lower()
         white_id = (self._self_player_id(g.source, self_name, self_account)
@@ -130,7 +149,11 @@ class Ingestor:
 
         # replay & validate
         try:
-            self_name = self._self_name(g.source)
+            # subject mode skips the self-handle lookup entirely: games of a
+            # checked third party are not this session's, and a missing self
+            # handle must not block them
+            self_name = (None if self.subject is not None
+                         else self._self_name(g.source))
             board = chess.Board(g.start_fen)
             if g.rules is not Rules.CHESS:
                 raise IngestSkip(f"rules={g.rules.value} not replayable")
