@@ -122,3 +122,33 @@
   untouched. v2 carries ~30 lines of progressive-enhancement JS (gate
   + IO reveal + parallax): content visible without JS, all motion
   reduced-motion-guarded.
+- 2026-12-14: **Maia-3 fair-play signal — spiked, parked** (user asked
+  "on garde comme ça, explore maia" then "lance le spike, on verra pour
+  l'intégration après les résultats"). Model: CSSLab/maia3 (ICLR 2026,
+  transformer, rating-conditioned `setoption SelfElo/OppoElo`), HF weights
+  `UofTCSSLab/Maia3-{5M,23M,79M}`. **License**: code AGPL-3.0 — a public MIT
+  repo does NOT satisfy the network clause; the clean route is running
+  maia3 *unmodified as a UCI subprocess* (like Stockfish), NOT importing
+  `maia3` in `src/chessstats`. **Weights are not explicitly licensed**
+  (the HF card defers to the repo, which covers only code) → the real
+  blocker for any distribution (packaged/hosted); local personal use is
+  fine. Spike results (5M, CPU, venv `/tmp/maia-spike`, repo untouched):
+  speed 0.015 s/move → 39 686 library moves ≈ **10 min** (not ~1 min),
+  memoizable per position; Elo conditioning verified (italian game move 4:
+  d2d3 0.246 @1500 → 0.678 @2600). **The wrong statistic fails**: mean
+  played-move probability over all moves is identical in flagged vs normal
+  games (0.218 vs 0.218; top-1 47.4 % vs 55.7 %) — Maia predicts *human*
+  moves, a cheater's engine move is *not* human-plausible. **The right
+  statistic discriminates**: engine-matching moves only,
+  `gap = log P(move|player_elo) − log P(move|2400)` — flagged n=55 mean
+  −1.24, median −0.81, 96.4 % negative; normal n=37 mean −0.95, median
+  −0.55, 89.2 % negative (direction correct; weak separation because the
+  library is ~all 400–599 Elo, where every engine move is already
+  "unhuman"). **Bug found in maia3's UCI wrapper**: `cmd_position` needs
+  7 FEN tokens (`len(tokens) < i + 7`), so every standard 6-field FEN is
+  rejected and the board stays at the starting position — patch or fake
+  7th field before use. Decision: **not integrating now**; revisit when
+  the subject-check brings mixed-Elo opponents (where the rating gap has
+  room), then worker subprocess + signal into `fairplay.py` (one-way,
+  explainable) + tests. Not a label-free replacement for a classifier —
+  one more signal, not a verdict layer.
