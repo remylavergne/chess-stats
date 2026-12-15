@@ -3,6 +3,7 @@ mode (is_reference + self-handle exclusion), and the per-band pool summary."""
 import pytest
 
 from chessstats import reference
+from chessstats.core.contracts import RawPayload
 from chessstats.db import open_db
 from chessstats.ingest import Ingestor
 from chessstats.sources.lichess import LichessAdapter
@@ -167,5 +168,60 @@ def test_pool_bands_counts_library_and_reference(tmp_path):
         assert bands[1200] == (1, 0)        # library 1250
         assert bands[1400] == (1, 1)        # reference 1400
         assert bands[2400] == (1, 1)        # reference 2400 -> top band
+    finally:
+        db.close()
+
+
+def test_purge_removes_reference_sample_only(tmp_path):
+    db = open_db(tmp_path / "purge.db")
+    try:
+        a = LichessAdapter()
+        lib_block = _block("l1", 450, 1250)
+        # same opening as the library game, different 2nd move -> two
+        # positions only the reference game reaches
+        ref_block = _block("l2", 1400, 2400, white="carol", black="dave").replace(
+            "2. Nf3 { [%clk 0:09:58] } 2... Nc6 { [%clk 0:09:55] }",
+            "2. Bc4 { [%clk 0:09:58] } 2... Nc6 { [%clk 0:09:55] }")
+        lib = a.parse_pgn_game(lib_block)
+        ref = a.parse_pgn_game(ref_block)
+        lib_p = RawPayload(kind="pgn", url="https://lichess.org/lib",
+                           content=lib_block.encode(), source="lichess",
+                           fetched_utc_ms=0, source_game_ids=["l1"])
+        ref_p = RawPayload(kind="pgn", url="https://lichess.org/ref",
+                           content=ref_block.encode(), source="lichess",
+                           fetched_utc_ms=0, source_game_ids=["l2"])
+        Ingestor(db, {"lichess": "nobody"}).ingest([lib_p], [lib])
+        Ingestor(db, {}, reference=True).ingest([ref_p], [ref])
+        db.execute("INSERT INTO eval_run(provider,engine_name,engine_version,params,"
+                   "params_hash,started_utc,status) VALUES "
+                   "('stockfish','sf','sf','{}','ph',0,'complete')")
+        run = db.execute("SELECT id FROM eval_run").fetchone()["id"]
+        for p in db.execute("SELECT id FROM position").fetchall():
+            db.execute("INSERT INTO evaluation(position_id,eval_run_id,multipv,cp,depth)"
+                       " VALUES (?,?,1,10,10)", (p["id"], run))
+        db.commit()
+        assert db.execute("SELECT COUNT(*) c FROM game").fetchone()["c"] == 2
+        assert db.execute("SELECT COUNT(*) c FROM move").fetchone()["c"] == 8
+        assert db.execute("SELECT COUNT(*) c FROM position").fetchone()["c"] == 7
+        assert db.execute("SELECT COUNT(*) c FROM evaluation").fetchone()["c"] == 7
+
+        res = reference.purge(db)
+        assert res == {"games": 1, "moves": 4, "positions": 2,
+                       "evaluations": 2, "payloads": 1}
+        # the library game + its shared positions/evals + its payload stay
+        assert db.execute("SELECT COUNT(*) c FROM game").fetchone()["c"] == 1
+        assert db.execute("SELECT COUNT(*) c FROM game WHERE is_reference=1"
+                          ).fetchone()["c"] == 0
+        assert db.execute("SELECT COUNT(*) c FROM game WHERE source_game_id='l1'"
+                          ).fetchone()["c"] == 1
+        assert db.execute("SELECT COUNT(*) c FROM move").fetchone()["c"] == 4
+        assert db.execute("SELECT COUNT(*) c FROM position").fetchone()["c"] == 5
+        assert db.execute("SELECT COUNT(*) c FROM evaluation").fetchone()["c"] == 5
+        assert db.execute("SELECT COUNT(*) c FROM raw_payload").fetchone()["c"] == 1
+        assert db.execute("SELECT url FROM raw_payload").fetchone()["url"] == \
+            "https://lichess.org/lib"
+        assert db.execute("SELECT COUNT(*) c FROM game_player").fetchone()["c"] == 2
+        # idempotent: nothing left to remove
+        assert reference.purge(db)["games"] == 0
     finally:
         db.close()

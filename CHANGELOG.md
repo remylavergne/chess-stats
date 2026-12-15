@@ -5,6 +5,27 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-15
+- **Fair-play polish — plural wording, reference-pool removal, 404-safe
+  polling, "report ready" dot** — (1) the subject report banner read
+  "1 flagged games" / "1 decisions"; singular forms now ("1 flagged game",
+  "1 decision", FR included). (2) The Lichess reference sample can be
+  removed again: `python -m chessstats.reference --purge` (deletes
+  `is_reference=1` games, their moves/labels/payloads and positions/evals
+  no remaining move uses, then VACUUMs; self games, their positions/evals
+  and payloads untouched — verified on a copy of the live DB: 1,903 games
+  / 114,024 positions / 336,104 evals removed, 654 self games intact) and a
+  Settings card ("Reference pool — fair-play baseline") showing the split
+  analyzed games / from the Lichess sample with a two-step Remove button
+  (`GET /fairplay/reference`, `POST /fairplay/reference/purge`). (3) The API
+  client now throws `ApiError` carrying the HTTP status; the subject-check
+  poll stops (→ `failed`) on a 404 instead of retrying forever. (4) A
+  background check that finishes after the dialog closed puts a green dot
+  on the player's shield (fair-play rows + game page card) until the
+  report is opened. Probed Lichess data for the sub-400 band: the dump has
+  zero ratings below 400 (245,821 games, min 400) → the 0–399 band stays
+  library-only by construction, every band 400+ has the 200-game sample.
+  Tests: purge unit test (shared positions/evals/payloads survive,
+  reference-only ones go, idempotent), API endpoint test; tsc clean.
 - **Subject check UX — no more 409 JSON dead-end; stop / replace / progress
   feedback** — clicking a shield, closing the dialog and clicking another
   shield showed a raw `409 {"detail":"a subject check … is already running"}`

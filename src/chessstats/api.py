@@ -42,6 +42,7 @@ from . import lichess_acc
 from . import llm_config
 from . import opponents
 from . import purge
+from . import reference
 from . import report
 from . import stats
 from . import deep_analysis
@@ -807,6 +808,19 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         if pid is None:
             raise HTTPException(404, f"no self player for account {account!r}")
         return fairplay.flagged_games(conn, pid, summary=summary)
+
+    @app.get("/fairplay/reference")
+    def fairplay_reference(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Reference-pool summary: analyzed games/slots split by 200-Elo
+        band, with the share that came from the Lichess sample. Settings
+        card + fair-play page."""
+        return reference.pool_bands(conn)
+
+    @app.post("/fairplay/reference/purge")
+    def fairplay_reference_purge(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Delete the Lichess reference sample (game.is_reference=1) and its
+        moves/evaluations/payloads. Self games are untouched."""
+        return reference.purge(conn)
 
     @app.post("/games/{game_id}/favorite")
     def add_favorite(game_id: int, account: str,

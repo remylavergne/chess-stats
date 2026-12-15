@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import {
   api, type Account, type BackupFile, type DbLocation, type LlmSettings,
   type OpponentClosedReport, type OpponentWatchStatus,
-  type PurgeStatus, type SettingsTestResult,
+  type PurgeStatus, type ReferencePool, type SettingsTestResult,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +18,15 @@ import { usePersistentState } from "@/lib/store";
 
 registerFr({
   "Settings — LLM": "Réglages — LLM",
+  "Reference pool — fair-play baseline": "Pool de référence — base fair-play",
+  "The fair-play verdicts compare every game against a reference pool: your own analyzed games plus a Lichess open-database sample (200 games per 200-Elo band from 400 up, rapid/blitz, bots excluded). It is additive — removing the sample never touches your games.":
+    "Les verdicts fair-play comparent chaque partie à un pool de référence : tes propres parties analysées plus un échantillon de la base ouverte Lichess (200 parties par bande de 200 Elo dès 400, rapides/blitz, bots exclus). C’est additif — retirer l’échantillon ne touche jamais à tes parties.",
+  "{games} analyzed games": "{games} parties analysées",
+  "{n} from the Lichess sample": "{n} issues de l’échantillon Lichess",
+  "{n} reference game(s) removed": "{n} partie(s) de référence supprimée(s)",
+  "Confirm — remove {n} reference games": "Confirmer — supprimer {n} parties de référence",
+  "Remove the Lichess sample": "Retirer l’échantillon Lichess",
+  "removing…": "suppression…",
   "Opponent accounts — status watch": "Comptes adverses — veille de statut",
   "Check opponent accounts automatically": "Vérifier automatiquement les comptes adverses",
   "One request per opponent handle on each site — the same polite delays as a game sync — then the accounts of your games get a badge (closed / gone) and the games list gets an opp filter. Save first to activate. Off by default.":
@@ -627,6 +636,81 @@ function BackupsCard({ enabled, interval, keep, onEnabled, onInterval,
   );
 }
 
+/** Fair-play reference pool: the library + the Lichess sample, with the
+ * split and a way to remove the sample again (self games, their engine
+ * data and payloads are untouched). */
+function ReferencePoolCard() {
+  const t = useT();
+  const locale = useLocale();
+  const [pool, setPool] = useState<ReferencePool | null>(null);
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const refresh = () => {
+    api.referencePool().then(setPool)
+      .catch((e) => setErr(String(e instanceof Error ? e.message : e)));
+  };
+  useEffect(refresh, []);
+
+  async function purgeNow() {
+    setBusy(true); setErr(null); setMsg(null);
+    try {
+      const r = await api.referencePurge();
+      setMsg(t("{n} reference game(s) removed",
+               { n: r.games.toLocaleString(locale) }));
+      setArmed(false);
+      refresh();
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const refGames = pool?.reference_games ?? 0;
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">{t("Reference pool — fair-play baseline")}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <p className="text-xs text-muted-foreground">
+          {t("The fair-play verdicts compare every game against a reference pool: your own analyzed games plus a Lichess open-database sample (200 games per 200-Elo band from 400 up, rapid/blitz, bots excluded). It is additive — removing the sample never touches your games.")}
+        </p>
+        {pool && (
+          <p className="text-sm">
+            {t("{games} analyzed games", { games: pool.games.toLocaleString(locale) })}
+            {" · "}
+            {t("{n} from the Lichess sample", { n: refGames.toLocaleString(locale) })}
+          </p>
+        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button variant={armed ? "destructive" : "outline"} size="sm"
+                  onClick={() => (armed ? purgeNow() : setArmed(true))}
+                  disabled={busy || !pool || refGames === 0}>
+            {busy
+              ? t("removing…")
+              : armed
+                ? t("Confirm — remove {n} reference games",
+                    { n: refGames.toLocaleString(locale) })
+                : t("Remove the Lichess sample")}
+          </Button>
+          {armed && (
+            <Button variant="outline" size="sm" disabled={busy}
+                    onClick={() => setArmed(false)}>
+              {t("cancel")}
+            </Button>
+          )}
+        </div>
+        {msg && <p className="text-sm text-success">{msg}</p>}
+        {err && <p className="text-sm text-destructive">{err}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 /** Opponent account watch: one status check per opponent handle (chess.com
  * isClosed/404, lichess 404), stored locally; badge + filter on the games
  * list. The sweep runs on its own timer or right here. */
@@ -1137,6 +1221,8 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
                    onDays={(v) => set("purge_older_than_days", v)}
                    onEnabled={(v) => set("purge_enabled", v)}
                    onEmbeddings={(v) => set("purge_embeddings_enabled", v)} />
+
+      <ReferencePoolCard />
 
       <OpponentsCard enabled={s.opponent_watch_enabled}
                      interval={s.opponent_watch_interval_hours}

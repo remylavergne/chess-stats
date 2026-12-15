@@ -398,6 +398,75 @@ def pool_bands(conn: sqlite3.Connection,
             "slots": slots, "reference_slots": ref_slots, "bands": bands}
 
 
+def purge(conn: sqlite3.Connection) -> dict:
+    """Remove the Lichess reference sample (game.is_reference=1) and
+    everything that hangs off those games: moves + labels, per-game rows
+    (players, payload links, openings, analysis state, coach/chat text,
+    visits/favorites/accuracy), and the raw payloads only the sample linked.
+    Positions, evaluations and embeddings still used by any remaining move
+    stay; those only the sample used are dropped (freeing their rows — the
+    CLI `--purge` runs VACUUM afterwards to give the space back to the OS).
+    Self games, their payloads/positions and the self player are never
+    touched. Idempotent. Returns counts of what was deleted."""
+    ref_games = "SELECT id FROM game WHERE is_reference=1"
+    n_games = conn.execute(f"SELECT COUNT(*) c FROM game WHERE is_reference=1"
+                           ).fetchone()["c"]
+    if not n_games:
+        return {"games": 0, "moves": 0, "positions": 0, "evaluations": 0,
+                "payloads": 0}
+    ref_moves = f"SELECT id FROM move WHERE game_id IN ({ref_games})"
+    n_moves = conn.execute(f"SELECT COUNT(*) c FROM move WHERE game_id IN ({ref_games})"
+                           ).fetchone()["c"]
+    n_evals = 0
+    # payloads referenced by reference games (a temp table survives until we
+    # drop it — the game_payload links are deleted right below)
+    conn.execute("DROP TABLE IF EXISTS temp._ref_payloads")
+    conn.execute(f"""CREATE TEMP TABLE _ref_payloads AS
+                     SELECT DISTINCT payload_id FROM game_payload
+                     WHERE game_id IN ({ref_games})""")
+    conn.execute(f"DELETE FROM move_label WHERE move_id IN ({ref_moves})")
+    conn.execute(f"DELETE FROM drill_state WHERE move_id IN ({ref_moves})")
+    conn.execute(f"DELETE FROM move WHERE game_id IN ({ref_games})")
+    for table in ("moment_coach", "game_coach", "game_chat", "coach_request",
+                  "game_lichess_accuracy", "game_visit", "game_favorite",
+                  "analysis_state", "opening", "game_payload", "game_player"):
+        conn.execute(f"DELETE FROM {table} WHERE game_id IN ({ref_games})")
+    conn.execute("DELETE FROM game WHERE is_reference=1")
+    n_payloads = conn.execute(
+        """DELETE FROM raw_payload
+           WHERE id IN (SELECT payload_id FROM temp._ref_payloads)
+             AND id NOT IN (SELECT payload_id FROM game_payload)"""
+    ).rowcount
+    conn.execute("DROP TABLE temp._ref_payloads")
+    # positions no remaining move plays (or reaches) are dead weight
+    conn.execute("DROP TABLE IF EXISTS temp._used_positions")
+    conn.execute("""CREATE TEMP TABLE _used_positions AS
+                    SELECT played_position_id AS id FROM move
+                    UNION SELECT next_position_id FROM move""")
+    conn.execute("DROP TABLE IF EXISTS temp._dead_positions")
+    conn.execute("""CREATE TEMP TABLE _dead_positions AS
+                    SELECT p.id FROM position p
+                    WHERE p.id NOT IN (SELECT id FROM temp._used_positions)""")
+    n_evals = conn.execute(
+        """DELETE FROM evaluation
+           WHERE position_id IN (SELECT id FROM temp._dead_positions)"""
+    ).rowcount
+    conn.execute(
+        """DELETE FROM position_embedding
+           WHERE position_id IN (SELECT id FROM temp._dead_positions)""")
+    n_pos = conn.execute(
+        """DELETE FROM position
+           WHERE id IN (SELECT id FROM temp._dead_positions)"""
+    ).rowcount
+    conn.execute("DROP TABLE temp._dead_positions")
+    conn.execute("DROP TABLE temp._used_positions")
+    conn.commit()
+    from . import fairplay
+    fairplay.invalidate_level_cache()
+    return {"games": n_games, "moves": n_moves, "positions": n_pos,
+            "evaluations": n_evals, "payloads": n_payloads}
+
+
 # ---------------------------------------------------------------- build
 
 def _self_handles(conn: sqlite3.Connection) -> list[str]:
@@ -522,8 +591,21 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--cache", default=None,
                     help="JSON file holding the selected PGN blocks "
                          "(default: <db-dir>/reference_sample_<per_band>.json)")
+    ap.add_argument("--purge", action="store_true",
+                    help="delete the reference sample from the DB (self "
+                         "games, their positions/evaluations and payloads "
+                         "are untouched) and exit")
     args = ap.parse_args(argv)
     db_path = Path(args.db)
+    if args.purge:
+        conn = open_db(db_path)
+        try:
+            res = purge(conn)
+            conn.execute("VACUUM")
+        finally:
+            conn.close()
+        print(json.dumps(res, indent=1))
+        return 0
     cache = args.cache
     if cache is None:
         cache = db_path.parent / f"reference_sample_{args.per_band}.json"
