@@ -5,6 +5,13 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-15
+- **chess.com adapter — polite retry on throttling / transient errors** —
+  after chess.com's origin threw a Cloudflare 520 + "Server cooldown in 44s"
+  page on a browser hit (api.chess.com was fine: the refresh job completed),
+  every chess.com GET (`validate_account`, `list_inventory`, `fetch_stats`,
+  `fetch`, `fetch_recent`) now retries twice on `429` and `5xx`/Cloudflare
+  `52x`, honoring `Retry-After` when sent (clamped at 60 s; 30 s default on
+  429, 5 s on 5xx). `404` and other statuses return immediately, unchanged.
 - **Landing page refresh — new screenshots, subject-check card, quickstart,
   honest local claim** — the bento no longer reuses the hero postcard crops:
   fresh live captures (game list, moment card with the clock + coach text,

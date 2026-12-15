@@ -101,6 +101,7 @@ def test_unknown_rules_rejected(adapter):
 
 def test_inventory_ids_are_months(adapter, monkeypatch):
     class Resp:
+        status_code = 200
         content = (FIXTURES / "archives_index.json").read_bytes()
         def json(self):
             import json
@@ -206,3 +207,73 @@ def test_fetch_recent_returns_newest_games(adapter):
     # payloads stay the verbatim month archives (only 2026-11 was needed)
     assert len(payloads) == 1
     assert payloads[0].url.endswith("/games/2026/11")
+
+
+# ------------------------------------------------- throttle / transient retry
+
+def _scripted(monkeypatch, responses):
+    """MockTransport returning scripted (status, headers) in order; records
+    request count and the sleeps _get asked for (no real waiting)."""
+    import httpx
+    import chessstats.sources.chesscom as cc
+
+    calls = []
+    sleeps = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        status, headers = responses[min(len(calls) - 1, len(responses) - 1)]
+        if status == 200:
+            return httpx.Response(200, json={"archives": [
+                "https://api.chess.com/pub/player/x/games/2026/12"]},
+                headers=headers or {})
+        return httpx.Response(status, headers=headers or {}, text="err")
+
+    a = ChessComAdapter(client=httpx.Client(
+        transport=httpx.MockTransport(handler), timeout=5.0))
+    import time as _time
+    monkeypatch.setattr(cc, "time", type("T", (), {
+        "sleep": staticmethod(sleeps.append),
+        "time": staticmethod(_time.time),
+    }))
+    return a, calls, sleeps
+
+
+def test_retries_cloudflare_520_then_succeeds(monkeypatch):
+    """A 520 (chess.com origin hiccup, seen live 2026-12-15) is retried; the
+    second attempt succeeds and the caller sees a normal inventory."""
+    a, calls, sleeps = _scripted(monkeypatch, [(520, None), (200, None)])
+    inv = a.list_inventory("x", None)
+    assert [e.source_game_id for e in inv] == ["2026/12"]
+    assert len(calls) == 2
+    assert sleeps == [5.0]
+
+
+def test_retry_after_header_wins_on_429(monkeypatch):
+    """429 with Retry-After: 7 waits 7 s (clamped at 60), not the default 30."""
+    a, calls, sleeps = _scripted(
+        monkeypatch, [(429, {"Retry-After": "7"}), (200, None)])
+    inv = a.list_inventory("x", None)
+    assert [e.source_game_id for e in inv] == ["2026/12"]
+    assert sleeps == [7.0]
+
+
+def test_gives_up_after_two_retries(monkeypatch):
+    """Persistent 502: 3 attempts total (2 sleeps), then the caller's
+    raise_for_status surfaces the real httpx error."""
+    import httpx
+
+    a, calls, sleeps = _scripted(monkeypatch, [(502, None)])
+    with pytest.raises(httpx.HTTPStatusError):
+        a.list_inventory("x", None)
+    assert len(calls) == 3
+    assert sleeps == [5.0, 5.0]
+
+
+def test_404_is_not_retried(monkeypatch):
+    """404 (unknown handle) returns immediately — no retry, no sleep."""
+    a, calls, sleeps = _scripted(monkeypatch, [(404, None)])
+    with pytest.raises(LookupError):
+        a.validate_account("nobody")
+    assert len(calls) == 1
+    assert sleeps == []

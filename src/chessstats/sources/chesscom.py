@@ -42,6 +42,26 @@ UA = {"User-Agent": "chess-stats/0.1 (personal analysis, local tool)"}
 
 _CLK_RE = re.compile(r"\[%clk\s+([\d:.]+)\]")
 
+# Throttling + transient origin failures: 429, server errors, and the
+# Cloudflare 52x family chess.com's origin throws during overload (a real
+# 2026-12-15 browser hit showed "Server cooldown in 44s" + 520). Retried
+# twice with a pause; Retry-After wins when chess.com sends one.
+_RETRYABLE = frozenset({429, 500, 502, 503, 504,
+                        520, 521, 522, 523, 524})
+_RETRY_ATTEMPTS = 3          # first try + 2 retries
+_SERVER_ERROR_BACKOFF_S = 5.0
+_MAX_RETRY_AFTER_S = 60.0
+
+
+def _retry_delay_s(resp: httpx.Response, fallback: float) -> float:
+    raw = resp.headers.get("Retry-After")
+    if raw is not None:
+        try:
+            return min(max(float(raw), 0.0), _MAX_RETRY_AFTER_S)
+        except ValueError:
+            pass
+    return fallback
+
 _DRAW_RESULTS = {"stalemated", "agreed", "repetition", "insufficient"}
 _RULES_MAP = {"chess": Rules.CHESS, "chess960": Rules.CHESS960}
 _TIME_CLASS_MAP = {
@@ -148,6 +168,20 @@ class ChessComAdapter(GameSource):
         # with raise_for_status on the 301.
         self._client = client or httpx.Client(timeout=30.0, follow_redirects=True)
 
+    def _get(self, url: str) -> httpx.Response:
+        """GET with polite retry on throttling / transient errors. 429 and
+        5xx (Cloudflare 52x included) are retried twice, honoring
+        Retry-After when sent; anything else (404 included) returns at once.
+        Callers keep raise_for_status as before."""
+        for attempt in range(_RETRY_ATTEMPTS):
+            r = self._client.get(url, headers=UA)
+            if r.status_code not in _RETRYABLE or attempt == _RETRY_ATTEMPTS - 1:
+                return r
+            fallback = (self.rate_policy()["backoff_on_429_s"]
+                        if r.status_code == 429 else _SERVER_ERROR_BACKOFF_S)
+            time.sleep(_retry_delay_s(r, fallback))
+        raise RuntimeError("unreachable")
+
     # ------------------------------------------------------------- capability
 
     def capabilities(self) -> dict:
@@ -166,14 +200,14 @@ class ChessComAdapter(GameSource):
 
     def validate_account(self, account: str) -> None:
         """Raise LookupError if chess.com has no such handle (404)."""
-        r = self._client.get(f"{BASE}/pub/player/{account}", headers=UA)
+        r = self._get(f"{BASE}/pub/player/{account}")
         if r.status_code == 404:
             raise LookupError(f"no such chess.com account: {account}")
         r.raise_for_status()
 
     def list_inventory(self, account: str,
                        since_utc_ms: Optional[int]) -> list[GameInventoryEntry]:
-        r = self._client.get(f"{BASE}/pub/player/{account}/games/archives", headers=UA)
+        r = self._get(f"{BASE}/pub/player/{account}/games/archives")
         r.raise_for_status()
         entries = []
         for url in r.json()["archives"]:
@@ -187,7 +221,7 @@ class ChessComAdapter(GameSource):
         rating/best/games, normalized to {time_class: {"rating", "best",
         "games"}} (API keys carry a "chess_" prefix; games = win+loss+draw).
         Raises httpx errors on failure — callers decide what stale means."""
-        r = self._client.get(f"{BASE}/pub/player/{account}/stats", headers=UA)
+        r = self._get(f"{BASE}/pub/player/{account}/stats")
         r.raise_for_status()
         out: dict[str, dict] = {}
         for key, v in r.json().items():
@@ -221,7 +255,7 @@ class ChessComAdapter(GameSource):
             if payloads:
                 time.sleep(self.rate_policy()["polite_sleep_s"])
             url = f"{BASE}/pub/player/{account}/games/{ym}"
-            r = self._client.get(url, headers=UA)
+            r = self._get(url)
             r.raise_for_status()
             parsed = self.parse_archive(r.content)
             payloads.append(RawPayload(
@@ -243,7 +277,7 @@ class ChessComAdapter(GameSource):
                 # already keeps request counts to one per new month.
                 time.sleep(self.rate_policy()["polite_sleep_s"])
             url = f"{BASE}/pub/player/{account}/games/{ym}"
-            r = self._client.get(url, headers=UA)
+            r = self._get(url)
             r.raise_for_status()
             parsed = self.parse_archive(r.content)
             payloads.append(RawPayload(
