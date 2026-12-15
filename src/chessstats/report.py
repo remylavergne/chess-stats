@@ -70,22 +70,46 @@ def chat(messages: list[dict], conn: sqlite3.Connection | None = None,
         # with a trailing /v1 (the OpenAI-shim spelling).
         if base.endswith("/v1"):
             base = base[:-3].rstrip("/")
-        body = {"model": model, "messages": messages, "stream": False,
-                "options": {"temperature": temperature,
-                            "num_predict": max_tokens}}
         path = "/api/chat"
     else:
-        body = {"model": model, "messages": messages,
-                "temperature": temperature, "max_tokens": max_tokens}
         path = "/chat/completions"
     if cfg.get("api_key"):
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
-    req = urllib.request.Request(f"{base}{path}",
-                                 data=json.dumps(body).encode(), headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.load(resp)
-    return data["choices"][0]["message"]["content"] if path == "/chat/completions" \
-        else data["message"]["content"]
+    # Reasoning models can spend the whole token budget on chain-of-thought
+    # and return empty content with finish_reason="length". Escalate the
+    # budget (up to 3 doublings, capped 16384 — a hard moment needed ~13k)
+    # instead of handing back "" (callers cached that as an empty
+    # explanation); still no text = error, never a silent blank.
+    for attempt in range(4):
+        if path == "/chat/completions":
+            body = {"model": model, "messages": messages,
+                    "temperature": temperature, "max_tokens": max_tokens}
+        else:
+            body = {"model": model, "messages": messages, "stream": False,
+                    "options": {"temperature": temperature,
+                                "num_predict": max_tokens}}
+        req = urllib.request.Request(
+            f"{base}{path}", data=json.dumps(body).encode(), headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.load(resp)
+        if path == "/chat/completions":
+            choice = data["choices"][0]
+            content = (choice.get("message") or {}).get("content") or ""
+            finish = choice.get("finish_reason")
+        else:
+            content = (data.get("message") or {}).get("content") or ""
+            finish = data.get("done_reason")
+        if content.strip():
+            return content
+        if finish == "length" and attempt < 3 and max_tokens < 16384:
+            max_tokens = min(max_tokens * 2, 16384)
+            continue
+        raise RuntimeError(
+            "the model returned no text"
+            + (f" (finish_reason={finish}, max_tokens={max_tokens}) — a"
+               " reasoning model can spend the whole budget thinking; raise"
+               " max_tokens in Settings" if finish == "length"
+               else f" (finish_reason={finish})"))
 
 
 def _window_stats(conn, account: str, policy: str, since_ms: int, until_ms: int):

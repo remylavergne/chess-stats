@@ -129,3 +129,68 @@ def test_live_report(client):
     assert r.status_code == 200, r.text
     md = r.json()["report_md"]
     assert len(md) > 200 and "#" in md
+
+
+class _FakeResp:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self):
+        return json.dumps(self._payload).encode()
+
+
+def _chat_reply(content, finish="stop", reasoning=""):
+    return {"choices": [{"message": {"content": content,
+                                     "reasoning_content": reasoning},
+                         "finish_reason": finish}]}
+
+
+def test_chat_retries_once_when_reasoning_exhausts_budget(monkeypatch):
+    """A reasoning model can spend the whole max_tokens on chain-of-thought
+    and return empty content with finish_reason=length (DeepSeek did this
+    with 1600/2600 on moment prompts). chat() escalates the budget (up to
+    two doublings) instead of returning "" (which the coach cached as an
+    empty explanation)."""
+    seen = []
+    replies = [
+        _chat_reply("", finish="length", reasoning="thinking..."),
+        _chat_reply("a5 misses the fork\n\nbody", finish="stop"),
+    ]
+
+    def fake_urlopen(req, timeout=None):
+        seen.append(json.loads(req.data))
+        return _FakeResp(replies.pop(0))
+
+    monkeypatch.setattr(report.urllib.request, "urlopen", fake_urlopen)
+    out = report.chat([{"role": "user", "content": "x"}],
+                      url="http://stub/v1", model="m", max_tokens=1600)
+    assert out == "a5 misses the fork\n\nbody"
+    assert [b["max_tokens"] for b in seen] == [1600, 3200]
+
+
+def test_chat_raises_when_reply_stays_empty(monkeypatch):
+    seen = []
+
+    def fake_urlopen(req, timeout=None):
+        seen.append(json.loads(req.data))
+        return _FakeResp(_chat_reply("", finish="length", reasoning="..."))
+
+    monkeypatch.setattr(report.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(RuntimeError, match="returned no text.*finish_reason=length"):
+        report.chat([{"role": "user", "content": "x"}],
+                    url="http://stub/v1", model="m", max_tokens=1600)
+    assert [b["max_tokens"] for b in seen] == [1600, 3200, 6400, 12800]
+    # a non-length empty reply is an error too, without retrying
+    seen.clear()
+    monkeypatch.setattr(report.urllib.request, "urlopen",
+                        lambda req, timeout=None: _FakeResp(
+                            _chat_reply("   ", finish="stop")))
+    with pytest.raises(RuntimeError, match="returned no text"):
+        report.chat([{"role": "user", "content": "x"}],
+                    url="http://stub/v1", model="m", max_tokens=1600)

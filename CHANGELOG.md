@@ -5,6 +5,26 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-15
+- **Significant-moment explanations went blank with a reasoning model
+  (DeepSeek `deepseek-flash`)** — `generate_moment` passed a hardcoded
+  `max_tokens=1600`; the reasoning model spent all 1600 tokens on
+  `reasoning_content` (`finish_reason: "length"`, `content: ""`) and the
+  empty text was cached as 14 blank `moment_coach` rows across 6 games
+  (cards showed no title/body, only the timestamp + model). Debriefs
+  survived only because they asked for 3400. (1) `report.chat()` now
+  inspects `finish_reason`/content: an empty reply caused by `length`
+  escalates the budget (up to three doublings, capped 16384 — two hard
+  moments needed ~13k reasoning tokens), and a still-empty reply raises a
+  clear error naming the finish reason and advising a higher
+  `max_tokens` — an empty reply is never returned/cached. Ollama's
+  `done_reason` is handled too. (2) `coach.py` no longer undercuts the
+  configured `max_tokens`: moment and debrief calls use
+  `max(settings max_tokens, 1600/3400)` so a higher Settings value wins
+  (local-Qwen behaviour unchanged). (3) Cleanup: the 14 blank rows were
+  deleted and the 6 affected games regenerated (deepseek produced real
+  titles/bodies, e.g. "a5 misses the Ne4 fork"). Tests: stubbed-HTTP
+  retry test (1600 → 3200, content returned) and raise test (length and
+  non-length empty replies), `test_report.py` 5 passed + 1 live skipped.
 - **Fair-play polish — plural wording, reference-pool removal, 404-safe
   polling, "report ready" dot** — (1) the subject report banner read
   "1 flagged games" / "1 decisions"; singular forms now ("1 flagged game",
