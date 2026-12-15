@@ -20,7 +20,7 @@ import { FairPlayDot } from "@/components/viewer/FairPlayDot";
 import { SubjectCheckPanel } from "@/components/viewer/SubjectCheckPanel";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
 import { Loader2, ShieldCheck } from "lucide-react";
-import { isCheckRunning, useSubjectCheck } from "@/lib/subjectCheck";
+import { isCheckReady, isCheckRunning, useSubjectCheck } from "@/lib/subjectCheck";
 import { gamePgn } from "@/lib/pgn";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/date";
@@ -121,8 +121,10 @@ function PlayerCard({ a, color, linked, onCheck }: {
   // the site handle is known (pgn imports have none)
   const canCheck = !p?.is_self && !!p?.source && !!p?.handle && !!onCheck;
   // a check for this player still running (kept alive in the shared store
-  // when the dialog closes) → the shield becomes a spinner
+  // when the dialog closes) → the shield becomes a spinner; a finished
+  // check whose report was not opened yet → a green dot on the shield
   const checking = !!p?.source && isCheckRunning(activeCheck, p.source, p.handle);
+  const ready = !!p?.source && isCheckReady(activeCheck, p.source, p.handle);
   const clock = (() => {
     for (let i = a.moves.length - 1; i >= 0; i--) {
       if (a.moves[i].ply % 2 === (color === "white" ? 0 : 1) && a.moves[i].clock_ms != null)
@@ -155,11 +157,20 @@ function PlayerCard({ a, color, linked, onCheck }: {
           {canCheck && (
             <button className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                     onClick={() => onCheck!(p!.source!, p!.handle!, p!.rating ?? null)}
-                    aria-label={checking ? t("Check in progress…") : t("Check this player")}
-                    title={checking ? t("Check in progress…") : t("Check this player")}>
+                    aria-label={t(checking
+                      ? "Check in progress…"
+                      : ready ? "Report ready — click to view" : "Check this player")}
+                    title={t(checking
+                      ? "Check in progress…"
+                      : ready ? "Report ready — click to view" : "Check this player")}>
               {checking
                 ? <Loader2 className="size-3.5 animate-spin" />
-                : <ShieldCheck className="size-3.5" />}
+                : <span className="relative inline-flex">
+                    <ShieldCheck className="size-3.5" />
+                    {ready && (
+                      <span className="absolute -right-1 -top-1 size-1.5 rounded-full bg-[var(--success)]" />
+                    )}
+                  </span>}
             </button>
           )}
         </div>

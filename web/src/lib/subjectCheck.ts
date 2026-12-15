@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 
 /** A subject check (fetch + engine analysis of one player's recent games)
  *  runs as a background job. This tiny module-level store tracks the last
@@ -27,6 +27,9 @@ export interface ActiveSubjectCheck {
   status: SubjectCheckStatus;
   cursor: SubjectCheckCursor | null;
   error: string | null;
+  /** true when the job completed and its report was not opened yet — the
+   *  shield shows a dot until the dialog acknowledges it */
+  ready: boolean;
 }
 
 const VALID_STATUSES: SubjectCheckStatus[] = [
@@ -65,6 +68,26 @@ export function isCheckRunning(state: ActiveSubjectCheck | null,
     && state.username.toLowerCase() === username.toLowerCase();
 }
 
+/** True when the last completed check for this player still has an unseen
+ *  report (background check finished while the dialog was closed). */
+export function isCheckReady(state: ActiveSubjectCheck | null,
+                             source: string,
+                             username: string | null | undefined): boolean {
+  return !!state
+    && state.ready
+    && state.status === "complete"
+    && state.source === source
+    && !!username
+    && state.username.toLowerCase() === username.toLowerCase();
+}
+
+/** The dialog opened the report: clear the "ready" dot for that job. */
+export function acknowledgeSubjectCheck(jobId: number): void {
+  if (!state || state.jobId !== jobId || !state.ready) return;
+  state = { ...state, ready: false };
+  emit();
+}
+
 function parseCursor(raw: string | null): SubjectCheckCursor | null {
   if (!raw) return null;
   try {
@@ -83,7 +106,7 @@ export function trackSubjectCheck(init: {
 }): void {
   const token = ++generation;
   clearTimeout(timer);
-  state = { ...init, status: "queued", cursor: null, error: null };
+  state = { ...init, status: "queued", cursor: null, error: null, ready: false };
   emit();
   const poll = async () => {
     if (token !== generation) return;
@@ -99,13 +122,20 @@ export function trackSubjectCheck(init: {
         status,
         cursor: parseCursor(job.cursor) ?? cur.cursor,
         error: job.error,
+        ready: status === "complete" ? true : cur.ready,
       };
       emit();
       if (status === "queued" || status === "running") {
         timer = setTimeout(poll, status === "running" ? 1500 : 800);
       }
-    } catch {
+    } catch (e) {
       if (token !== generation) return;
+      // the job is gone (deleted DB / reset): stop polling, show the error
+      if (e instanceof ApiError && e.status === 404) {
+        state = { ...cur, status: "failed", error: e.message };
+        emit();
+        return;
+      }
       timer = setTimeout(poll, 2500);   // transient poll failure
     }
   };

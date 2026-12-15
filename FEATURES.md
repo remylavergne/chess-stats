@@ -263,7 +263,9 @@ Dates refer to when it shipped (see CHANGELOG.md).
   player's row/card until it ends); reopening the same shield re-attaches
   to the running job, while starting another player cancels the previous
   check and launches the new one; a Stop button in the dialog aborts the
-  running check (work already analyzed stays cached). The report is a pure
+  running check (work already analyzed stays cached); when a background
+  check finishes after the dialog was closed, a green dot on the shield
+  marks the unseen report until opened. The report is a pure
   read over the DB, recomputed on demand. *Use: when one game flags an
   opponent, check whether their whole recent play does — without touching
   your own stats.*
@@ -279,9 +281,14 @@ Dates refer to when it shipped (see CHANGELOG.md).
   the pool per band and how much came from the sample. Built on demand
   with `python -m chessstats.reference` (a few hundred MB of one monthly
   dump, then Stockfish), cached and resumable; a band that cannot be filled
-  is topped up from the other time class. *Use: rating bands above your
-  own Elo range now have real peer data — fair-play verdicts and subject
-  checks compare an opponent with real humans at their rating.*
+  is topped up from the other time class. Removing the sample again:
+  `python -m chessstats.reference --purge` (or the Settings card, which
+  shows the split and a two-step Remove button) drops only
+  `is_reference=1` games/moves/labels/payloads and the positions/evals no
+  remaining move uses — self games untouched. Lichess ratings start at
+  400, so the 0–399 band is always library-only. *Use: rating bands above
+  your own Elo range now have real peer data — fair-play verdicts and
+  subject checks compare an opponent with real humans at their rating.*
 - **Opponent account watch** (2026-12-07) — the accounts of everyone you
   have played are checked on their site (polite: one request per handle)
   and recorded: open, closed (banned or hand-closed — chess.com labels

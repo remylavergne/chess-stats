@@ -410,6 +410,17 @@ export interface OpeningBook {
   policy: string; horizon_ply: number; min_games: number; lines: BookLine[];
 }
 
+/** An API failure carrying the HTTP status, so callers can tell a gone
+ *  resource (404) from a transient network/poll failure. */
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 const j = async <T,>(url: string, init?: RequestInit): Promise<T> => {
   const r = await fetch(url, init);
   if (!r.ok) {
@@ -421,7 +432,7 @@ const j = async <T,>(url: string, init?: RequestInit): Promise<T> => {
       const body = JSON.parse(text);
       if (body && typeof body.detail === "string") message = body.detail;
     } catch { /* not JSON: keep the raw text */ }
-    throw new Error(message);
+    throw new ApiError(message, r.status);
   }
   return r.json();
 };
@@ -597,6 +608,11 @@ export const api = {
     j<FairPlayFlagged>(
       `/api/fairplay/flagged?${new URLSearchParams(
         { account, summary: summary ? "1" : "0" })}`),
+  referencePool: () => j<ReferencePool>("/api/fairplay/reference"),
+  referencePurge: () =>
+    j<{ games: number; moves: number; positions: number;
+        evaluations: number; payloads: number }>(
+      "/api/fairplay/reference/purge", { method: "POST" }),
   subjectCheck: (source: string, username: string, limit = 20) =>
     j<SubjectCheckStart>("/api/fairplay/subject/check", {
       method: "POST", headers: { "content-type": "application/json" },

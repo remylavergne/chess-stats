@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { api, type FairPlayFlagged, type RepeatOffender } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FairPlayDot, SIGNAL_NAME } from "@/components/viewer/FairPlayDot";
@@ -7,7 +7,8 @@ import { SiteIcon } from "@/components/SiteIcon";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/date";
 import { Shield, ShieldCheck, Eye, AlertTriangle, ShieldAlert, HelpCircle, Loader2, type LucideIcon } from "lucide-react";
-import { isCheckRunning, useSubjectCheck } from "@/lib/subjectCheck";
+import { isCheckReady, isCheckRunning, useSubjectCheck,
+         type ActiveSubjectCheck } from "@/lib/subjectCheck";
 
 // Page-local FR entries. Signal NAMES are registered by FairPlayDot (shared
 // source); this page adds the plain-language glossary + section copy. The ask
@@ -94,6 +95,35 @@ function LevelTile({ label, value, Icon, color }: {
         <span className="min-w-0 text-2xl font-bold leading-none tracking-tight tabular-nums">{value}</span>
       </div>
     </div>
+  );
+}
+
+/** Shield button beside a flagged opponent: shield → spinner while a check
+ * runs, → shield + green dot when a background check finished and its
+ * report was not opened yet. */
+function SubjectCheckButton({ active, source, username, onClick }: {
+  active: ActiveSubjectCheck | null;
+  source: string; username: string;
+  onClick: (e: MouseEvent<HTMLButtonElement>) => void;
+}) {
+  const t = useT();
+  const running = isCheckRunning(active, source, username);
+  const ready = isCheckReady(active, source, username);
+  const label = running
+    ? "Check in progress…"
+    : ready ? "Report ready — click to view" : "Check this player";
+  return (
+    <button className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={onClick} aria-label={t(label)} title={t(label)}>
+      {running
+        ? <Loader2 className="size-3.5 animate-spin" />
+        : <span className="relative inline-flex">
+            <ShieldCheck className="size-3.5" />
+            {ready && (
+              <span className="absolute -right-1 -top-1 size-1.5 rounded-full bg-[var(--success)]" />
+            )}
+          </span>}
+    </button>
   );
 }
 
@@ -228,16 +258,9 @@ export function FairPlayPage({ user, onOpen }:
                   </span>
                 )}
                 <FairPlayDot fp={g.dual.strict} fpLoose={g.dual.loose} />
-                <button className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                        onClick={() => setSubject({ source: g.source, username: g.opponent!, rating: g.rating })}
-                        aria-label={isCheckRunning(activeCheck, g.source, g.opponent)
-                          ? t("Check in progress…") : t("Check this player")}
-                        title={isCheckRunning(activeCheck, g.source, g.opponent)
-                          ? t("Check in progress…") : t("Check this player")}>
-                  {isCheckRunning(activeCheck, g.source, g.opponent)
-                    ? <Loader2 className="size-3.5 animate-spin" />
-                    : <ShieldCheck className="size-3.5" />}
-                </button>
+                <SubjectCheckButton active={activeCheck} source={g.source}
+                                    username={g.opponent!}
+                                    onClick={() => setSubject({ source: g.source, username: g.opponent!, rating: g.rating })} />
                 <span className="flex gap-1 flex-wrap">
                   {g.dual.strict.signals
                     .filter((s) => s.verdict !== "normal")
@@ -277,17 +300,10 @@ export function FairPlayPage({ user, onOpen }:
                     {t("flagged in {flagged} of {games}",
                        { flagged: o.flagged, games: o.games })}
                   </span>
-                  <button className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                          onClick={(e) => { e.preventDefault(); e.stopPropagation();
-                                           setSubject({ source: o.source, username: o.username, rating: o.rating }); }}
-                          aria-label={isCheckRunning(activeCheck, o.source, o.username)
-                            ? t("Check in progress…") : t("Check this player")}
-                          title={isCheckRunning(activeCheck, o.source, o.username)
-                            ? t("Check in progress…") : t("Check this player")}>
-                    {isCheckRunning(activeCheck, o.source, o.username)
-                      ? <Loader2 className="size-3.5 animate-spin" />
-                      : <ShieldCheck className="size-3.5" />}
-                  </button>
+                  <SubjectCheckButton active={activeCheck} source={o.source}
+                                      username={o.username}
+                                      onClick={(e) => { e.preventDefault(); e.stopPropagation();
+                                                       setSubject({ source: o.source, username: o.username, rating: o.rating }); }} />
                 </summary>
                 <div className="mt-1 flex gap-2 flex-wrap pl-5">
                   {o.game_ids.map((gid) => (

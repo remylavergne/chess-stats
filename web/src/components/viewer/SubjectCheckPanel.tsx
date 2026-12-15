@@ -5,8 +5,8 @@ import { FairPlayDot, SIGNAL_NAME } from "@/components/viewer/FairPlayDot";
 import { SiteIcon } from "@/components/SiteIcon";
 import { registerFr, useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/date";
-import { cancelSubjectCheck, getSubjectCheck, trackSubjectCheck,
-         useSubjectCheck } from "@/lib/subjectCheck";
+import { acknowledgeSubjectCheck, cancelSubjectCheck, getSubjectCheck,
+         trackSubjectCheck, useSubjectCheck } from "@/lib/subjectCheck";
 import { X, Loader2, RefreshCw, Star, TriangleAlert } from "lucide-react";
 
 // FR entries for the subject-check overlay (page-local; shared keys live in
@@ -23,6 +23,10 @@ registerFr({
   "Counted decisions": "Décisions comptées",
   "decisions": "décisions",
   "Flagged games": "Parties signalées",
+  "1 flagged game": "1 partie signalée",
+  "{n} flagged games": "{n} parties signalées",
+  "decision": "décision",
+  "Report ready — click to view": "Rapport prêt — cliquer pour voir",
   "expected by chance": "attendues par le hasard",
   "Sample verdict": "Verdict de l'échantillon",
   "clear": "propre",
@@ -125,6 +129,9 @@ export function SubjectCheckPanel({ source, username, rating = null, limit = 20,
   const loadReport = useCallback(async (jobId: number) => {
     if (reportFor.current === jobId) return;
     reportFor.current = jobId;
+    // opening the report clears the shield's "ready" dot even when the
+    // report 404s (check finished with zero fetched games)
+    acknowledgeSubjectCheck(jobId);
     try {
       const r = await api.subjectReport(source, username, limit);
       if (!alive.current) return;
@@ -277,7 +284,11 @@ function ReportView({ report, standoutIds, onOpenGame, onRecheck }: {
           {t(verdictLabel(r.verdict))}
         </span>
         <span className="text-xs text-muted-foreground">
-          {r.flagged} {t("Flagged games")} · {r.expected_by_chance} {t("expected by chance")}
+          {r.flagged === 1
+            ? t("1 flagged game")
+            : t("{n} flagged games", { n: r.flagged })}
+          {" · "}
+          {r.expected_by_chance} {t("expected by chance")}
         </span>
         <Button size="sm" variant="outline" className="ml-auto h-7 px-2 text-xs"
                 onClick={onRecheck} title={t("re-check")}>
@@ -297,7 +308,8 @@ function ReportView({ report, standoutIds, onOpenGame, onRecheck }: {
         <Stat label={t("Recent games checked")}
               value={`${r.games_analyzed}/${r.games_found}`} />
         <Stat label={t("Counted decisions")}
-              value={`${r.decisions}`} sub={t("decisions")} />
+              value={`${r.decisions}`}
+              sub={r.decisions === 1 ? t("decision") : t("decisions")} />
         <Stat label={t("Flagged games")}
               value={`${r.flagged}`} sub={`${t("expected by chance")} ${r.expected_by_chance}`} />
         <Stat label={t("Base flag rate")}

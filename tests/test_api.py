@@ -1360,3 +1360,14 @@ def test_wipe_by_profile_name(tmp_path):
     assert w.execute("SELECT COUNT(*) FROM account"
                      " WHERE username='wiper-cc'").fetchone()[0] == 1
     w.close()
+
+
+def test_reference_pool_endpoints(client):
+    c, _ = client
+    pool = c.get("/fairplay/reference").json()
+    for k in ("games", "reference_games", "slots", "reference_slots", "bands"):
+        assert k in pool
+    assert pool["reference_games"] == 0     # API fixture has no reference games
+    r = c.post("/fairplay/reference/purge")
+    assert r.status_code == 200
+    assert r.json()["games"] == 0
