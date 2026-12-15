@@ -253,6 +253,48 @@ h2 { font-size: 1.65rem; font-weight: 800; letter-spacing: -0.025em; margin: 0 0
 .t1 { --ic: var(--chart-1); } .t2 { --ic: var(--chart-2); } .t3 { --ic: var(--chart-4); }
 .t4 { --ic: var(--chart-3); } .t5 { --ic: var(--chart-5); } .t6 { --ic: var(--accent); }
 
+/* full-width strip card — screenshot left, text right */
+.cell.feature-row {
+  grid-column: span 6; flex-direction: row; align-items: stretch;
+}
+.cell.feature-row .shot {
+  width: 46%; height: auto; flex: none;
+  border-bottom: none; border-right: 1px solid var(--border);
+}
+.cell.feature-row .shot img { height: 100%; }
+.cell.feature-row .txt {
+  padding: 26px 30px; display: flex; flex-direction: column; justify-content: center;
+}
+.cell.feature-row h3 { font-size: 1.12rem; }
+
+/* fair-play accent band — gradient, signal rings */
+.cell.accent-cell {
+  grid-column: span 6; position: relative; overflow: hidden;
+  background: linear-gradient(115deg,
+    color-mix(in srgb, var(--chart-1) 12%, var(--card)),
+    color-mix(in srgb, var(--chart-2) 12%, var(--card)) 60%,
+    color-mix(in srgb, var(--chart-4) 14%, var(--card)));
+  border-color: color-mix(in srgb, var(--chart-1) 30%, var(--border));
+  align-items: center; text-align: center; padding: 34px 24px 30px;
+}
+.cell.accent-cell:hover { transform: translateY(-3px); }
+.cell.accent-cell .txt { padding: 0; max-width: 62ch; position: relative; z-index: 1; }
+.cell.accent-cell h3 { font-size: 1.12rem; }
+.cell.accent-cell .icon-circle { margin-inline: auto; }
+.rings { position: absolute; inset: 0; pointer-events: none; }
+.rings i {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%;
+  width: 130px; height: 130px; border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--chart-1) 40%, transparent);
+  animation: ringpulse 4.2s ease-out infinite;
+}
+.rings i:nth-child(2) { animation-delay: 1.4s; }
+.rings i:nth-child(3) { animation-delay: 2.8s; }
+@keyframes ringpulse {
+  0% { width: 110px; height: 110px; opacity: 0.9; }
+  100% { width: 560px; height: 560px; opacity: 0; }
+}
+
 /* ── quickstart ─────────────────────────────────────── */
 .quick {
   background: var(--card); border: 1px solid var(--border);
@@ -315,7 +357,7 @@ footer a:hover { text-decoration: underline; }
 
 /* ── reduced motion ─────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
-  .pc, .collage::before, .collage::after, .ribbon-track { animation: none; }
+  .pc, .collage::before, .collage::after, .ribbon-track, .rings i { animation: none; }
   .pcw, .cell, .btn, .head-link, .cell .shot img { transition: none; }
   .js .reveal { opacity: 1; transform: none; transition: none; }
 }
@@ -325,6 +367,7 @@ footer a:hover { text-decoration: underline; }
   .hero { grid-template-columns: 1fr; gap: 8px; padding-top: 30px; }
   .collage { height: 540px; margin-top: 18px; }
   .cell, .cell.wide { grid-column: span 3; }
+  .cell.feature-row { grid-column: span 6; }
   .band-grid { grid-template-columns: 1fr; }
   .quick { grid-template-columns: 1fr; }
 }
@@ -341,6 +384,11 @@ footer a:hover { text-decoration: underline; }
   .pc-moment { top: 292px; right: 6px; }
   .pc-moment .pc { width: 300px; height: 158px; }
   .cell, .cell.wide { grid-column: span 6; }
+  .cell.feature-row { flex-direction: column; }
+  .cell.feature-row .shot {
+    width: 100%; border-right: none; border-bottom: 1px solid var(--border);
+  }
+  .cell.feature-row .txt { padding: 15px 17px 17px; }
   .cell .shot, .cell.tall .shot { height: auto; }
   .cell .shot img { height: auto; }
   section { padding-top: 44px; }
@@ -499,7 +547,7 @@ footer a:hover { text-decoration: underline; }
         </div>
       </div>
 
-      <div class="cell wide reveal" style="--d:0.1s">
+      <div class="cell feature-row reveal" style="--d:0.1s">
         <div class="shot"><img src="assets/frag-subject.png" alt="Subject check dialog: 20 recent games analyzed against an Elo-banded reference pool, verdict, flagged games and base flag rate" width="672" height="250"></div>
         <div class="txt">
           <div class="icon-circle t6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M11 8v3"/><path d="M11 14h.01"/></svg></div>
@@ -512,10 +560,10 @@ footer a:hover { text-decoration: underline; }
         </div>
       </div>
 
-      <div class="cell wide reveal" style="--d:0.16s">
-        <div class="shot"><img src="assets/frag-fairplay.png" alt="Fair-play flagged games list with suspicion dots and signal chips" width="1120" height="440"></div>
+      <div class="cell accent-cell reveal" style="--d:0.16s">
+        <div class="rings" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="txt">
-          <div class="icon-circle t1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></div>
+          <div class="icon-circle t6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></div>
           <h3>Fair-play suspicion signals</h3>
           <p>Opponents scored against Elo-banded peers: accuracy tail,
             engine-perfect rate, metronome clock, fast perfect bursts — counted

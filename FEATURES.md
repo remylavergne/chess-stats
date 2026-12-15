@@ -89,9 +89,10 @@ Dates refer to when it shipped (see CHANGELOG.md).
   remote LLM endpoint), auto-dark via `prefers-color-scheme`. Hero =
   scattered postcard collage — five tilted live crops of the app (board,
   eval chart, moment card, radar, streak; `landing/assets/frag-*.png`) —
-  then 7 feature cards with fresh, non-duplicated screenshots (game list,
+  then feature cards with fresh, non-duplicated screenshots (game list,
   moment card with clock + coach explanation, drill position, mistake
-  cluster, accuracy chart, subject-check dialog, fair-play flagged list),
+  cluster, accuracy chart), a full-width subject-check strip (dialog +
+  Lichess Elo-band pool copy), the animated mauve fair-play accent band,
   the local-first band and a "Run it locally" quickstart block
   (`make setup` / `make dev`); ~30 lines of progressive-enhancement JS
   (scroll-reveal + parallax — content fully visible without it), zero
