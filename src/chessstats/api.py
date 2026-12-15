@@ -299,13 +299,15 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         "UPDATE coach_request SET status='failed', "
         "error='interrupted by restart', updated_utc=? "
         "WHERE status IN ('queued','running')", (int(time.time() * 1000),))
-    # same for subject checks: their worker threads died with the process. A
-    # stale queued/running row would otherwise be "reused" by the next click
-    # and the dialog would poll it forever.
+    # every job kind (fetch, opponent_sweep, subject_check) runs in a thread
+    # of this process and dies with it: a stale queued/running row would
+    # otherwise pin /sync/status to "running" forever (UI chip stuck,
+    # every sync/backup/wipe answering 409) or be "reused" by a subject
+    # check click. None can survive a restart.
     conn.execute(
         "UPDATE job SET status='failed', error='interrupted by restart', "
         "finished_utc=? "
-        "WHERE kind='subject_check' AND status IN ('queued','running')",
+        "WHERE status IN ('queued','running')",
         (int(time.time() * 1000),))
     conn.commit()
     conn.close()

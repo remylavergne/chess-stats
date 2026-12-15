@@ -1371,3 +1371,36 @@ def test_reference_pool_endpoints(client):
     r = c.post("/fairplay/reference/purge")
     assert r.status_code == 200
     assert r.json()["games"] == 0
+
+
+def test_startup_fails_stale_jobs(tmp_path):
+    """A server restart kills every job thread: queued/running rows of ANY
+    kind must become failed at startup, or /sync/status stays "running"
+    forever and every sync/backup/wipe answers 409."""
+    db = tmp_path / "stale-jobs.db"
+    _app(db)                                  # bootstrap schema
+    w = open_db(db)
+    now = int(time.time() * 1000)
+    ids = {}
+    for kind, status in (("fetch", "running"), ("opponent_sweep", "queued"),
+                         ("subject_check", "running")):
+        cur = w.execute(
+            "INSERT INTO job(kind,status,params,created_utc,started_utc)"
+            " VALUES (?,?,?,?,?)", (kind, status, "{}", now, now))
+        ids[kind] = cur.lastrowid
+    w.commit()
+    w.close()
+    c = _app(db)                              # "restart"
+    w = open_db(db)
+    for kind, jid in ids.items():
+        r = w.execute("SELECT status, error, finished_utc FROM job"
+                      " WHERE id=?", (jid,)).fetchone()
+        assert r["status"] == "failed", (kind, dict(r))
+        assert r["error"] == "interrupted by restart", (kind, dict(r))
+        assert r["finished_utc"], (kind, dict(r))
+    w.close()
+    st = c.get("/sync/status").json()
+    assert st["status"] == "failed" and st["job_id"] == ids["fetch"]
+    # the sync guard is free again: a refresh starts instead of 409
+    resp = c.post("/refresh", json={"username": USERNAME, "analyze": False})
+    assert resp.status_code == 200, resp.text
