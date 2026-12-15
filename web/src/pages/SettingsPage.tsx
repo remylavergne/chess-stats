@@ -221,7 +221,6 @@ registerFr({
   Storage: "Stockage",
   "Reference pool": "Pool de référence",
   "Opponent accounts": "Comptes adverses",
-  Database: "Base de données",
 });
 
 // sticky section menu of the settings page (anchors, scroll-spy)
