@@ -84,10 +84,19 @@ export interface FairPlayFlaggedCounts {
   clear: number; watch: number; suspicious: number;
   highly_suspicious: number; unknown: number;
 }
+export interface ReferenceBand {
+  lo: number; hi: number | null; slots: number; reference_slots: number;
+}
+export interface ReferencePool {
+  games: number; reference_games: number;
+  slots: number; reference_slots: number;
+  bands: ReferenceBand[];
+}
 export interface FairPlayFlagged {
   counts: FairPlayFlaggedCounts;
   flagged: FairPlayFlaggedGame[];
   reference_slots: number;
+  reference: ReferencePool;
 }
 
 // ------------------------------------------------- fair-play subject check

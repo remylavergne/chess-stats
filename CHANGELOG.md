@@ -4,7 +4,33 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
-## 2026-12-14
+## 2026-12-15
+- **Fair-play reference pool — Lichess open-database sample per Elo band** —
+  the percentiles and "expected by chance" rate used to be computed from
+  your own ~650 games (almost all below 400 Elo: bands above ~900 had next
+  to no reference and fell back to clock/burst only). The pool now also
+  holds a sample of the public Lichess standard-games dump
+  (database.lichess.org, CC0): **1,903 games, 200 per 200-Elo band from
+  400 up (2400+ open)**, real-time rated only (bullet and daily excluded),
+  time-class balanced (rapid up to half, topped up with blitz), bots /
+  custom start positions / clockless games / session-self handles skipped.
+  Ingested as *reference* rows (`game.is_reference=1`, both players
+  opponent rows, never attached to self, invisible in your lists/stats)
+  and engine-analyzed with the standard pass (depth 16, multipv 3).
+  Pool now 2,610 analyzed games (654 user + 1,903 reference), 5,196 rating
+  slots (3,806 from the sample); the fair-play page shows the pool per
+  band, and caveats say "your library + a Lichess sample". Built with
+  `python -m chessstats.reference` (streams a prefix of one monthly dump,
+  caches the selected PGNs in `var/reference_sample_200.json`, idempotent
+  and resumable; purge by `is_reference=1` without touching user games).
+  The Stockfish pool got an opt-in per-position wall-clock deadline
+  (`deadline_s`: kill + respawn the engine, record the position as None,
+  log the FEN) — some tactical positions need 10-60 s here and one
+  pathological FEN never returns; 114,068 positions / 185.7 min, 1 skipped.
+  Verdicts shift as the baseline gets representative (flagged 58 → 33 on
+  the user's 650 games; subject check guxtapix: ±300 Elo around 408 now has
+  1,694 rated slots, 0 flagged vs 3.1 expected; Seaflack: 1,423 slots,
+  watch → clear). `reference.py`, `test_reference.py`; tests + tsc green.
 - **Subject check — fetch & judge a player's last 20 games** — a shield
   button next to an opponent (game page player card; fair-play page flagged
   rows and repeat suspects) runs the whole public-detector pipeline in the

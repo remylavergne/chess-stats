@@ -854,11 +854,19 @@ def test_fairplay_flagged_contract(client):
     (exactly the watch-or-worse games, worst first, dual payload each)."""
     c, _ = client
     body = c.get("/fairplay/flagged", params={"account": USERNAME}).json()
-    assert set(body) == {"counts", "flagged", "reference_slots"}
+    assert set(body) == {"counts", "flagged", "reference_slots", "reference"}
     assert set(body["counts"]) == {"clear", "watch", "suspicious",
                                    "highly_suspicious", "unknown"}
     assert all(isinstance(v, int) for v in body["counts"].values())
     assert isinstance(body["reference_slots"], int)
+    ref = body["reference"]
+    assert set(ref) == {"games", "reference_games", "slots",
+                        "reference_slots", "bands"}
+    assert ref["games"] >= ref["reference_games"] >= 0
+    assert ref["slots"] >= ref["reference_slots"] >= 0
+    assert isinstance(ref["bands"], list) and ref["bands"]
+    for b in ref["bands"]:
+        assert set(b) == {"lo", "hi", "slots", "reference_slots"}
     assert isinstance(body["flagged"], list)
     # the flagged list is exactly the watch-or-worse games
     flagged_n = (body["counts"]["watch"] + body["counts"]["suspicious"]

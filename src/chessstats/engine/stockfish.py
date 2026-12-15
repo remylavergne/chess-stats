@@ -11,7 +11,9 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
+import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from typing import Iterable, Iterator, Optional, Sequence
@@ -172,56 +174,132 @@ def _field(parts: list[str], name: str, default=None):
 class StockfishPool:
     """N persistent worker threads, each owning one engine subprocess,
     pulling (fen, depth) jobs from a queue. Engines live for the pool's
-    lifetime (startup is ~0.5s each; never respawn per batch)."""
+    lifetime (startup is ~0.5s each; never respawn per batch).
+
+    Every job tuple carries an optional per-position deadline (seconds): a
+    watchdog kills the engine of any search that exceeds it, the worker
+    records None for that position and respawns a fresh engine, so one
+    pathological FEN cannot wedge the whole batch. The worker's task_done()
+    is in a finally: an engine death never leaves queue.join() hanging."""
 
     def __init__(self, n_workers: int, path: str = DEFAULT_PATH, hash_mb: int = 128) -> None:
         import queue as _q
         self.n = max(1, n_workers)
         self.path, self.hash_mb = path, hash_mb
-        self._q: "_q.Queue[Optional[tuple[str, int, dict[str, Evaluation]]]]" = _q.Queue()
+        self._q: "_q.Queue[Optional[tuple[str, int, int, dict, Optional[float]]]]" = _q.Queue()
         probe = StockfishProcess(path, hash_mb)
         self.engine_name, self.engine_version = probe.engine_name, probe.engine_version
         probe.close()
+        self._state_lock = threading.Lock()
+        self._inflight: dict[int, tuple[str, float, Optional[float]]] = {}
+        self._procs: dict[int, StockfishProcess] = {}
+        self._killed: dict[int, str] = {}
+        self._watch_stop = threading.Event()
+        self._watchdog = threading.Thread(target=self._watchdog_loop, daemon=True)
+        self._watchdog.start()
         self._threads = [
-            threading.Thread(target=self._worker, daemon=True) for _ in range(self.n)
+            threading.Thread(target=self._worker, args=(i,), daemon=True)
+            for i in range(self.n)
         ]
         for t in self._threads:
             t.start()
 
-    def _worker(self) -> None:
+    def _watchdog_loop(self) -> None:
+        """Kill engines whose in-flight position exceeded its deadline. The
+        worker's blocking read then gets EOF, records None and respawns."""
+        while not self._watch_stop.wait(0.5):
+            now = time.monotonic()
+            with self._state_lock:
+                due = [(wid, fen) for wid, (fen, started, deadline)
+                       in self._inflight.items()
+                       if deadline is not None and now - started > deadline]
+            for wid, fen in due:
+                with self._state_lock:
+                    cur = self._inflight.get(wid)
+                    if cur is None or cur[0] != fen:
+                        continue                 # already finished
+                    self._killed[wid] = fen
+                    proc = self._procs.get(wid)
+                if proc is not None:
+                    try:
+                        proc.p.kill()
+                    except Exception:
+                        pass
+
+    @staticmethod
+    def _respawn(proc: StockfishProcess, path: str, hash_mb: int) -> StockfishProcess:
+        try:
+            proc.close()
+        except Exception:
+            pass
+        return StockfishProcess(path, hash_mb)
+
+    def _worker(self, wid: int = 0) -> None:
         proc = StockfishProcess(self.path, self.hash_mb)
+        with self._state_lock:
+            self._procs[wid] = proc
         while True:
             item = self._q.get()
             if item is None:                     # shutdown sentinel
+                self._q.task_done()
                 break
-            fen, depth, multipv, sink = item
-            if (fen, multipv) not in sink:       # dedup: first job wins
-                try:
-                    sink[(fen, multipv)] = proc.evaluate(fen, depth, multipv)
-                except UnsearchablePosition:
-                    # fairy FEN: no eval, and the engine usually exits on it —
-                    # reap the refused process (no zombie/hash lingering) and
-                    # respawn so the rest of the batch keeps running
-                    sink[(fen, multipv)] = None
+            fen, depth, multipv, sink, deadline_s = item
+            try:
+                if (fen, multipv) not in sink:   # dedup: first job wins
+                    with self._state_lock:
+                        self._inflight[wid] = (fen, time.monotonic(), deadline_s)
                     try:
-                        proc.close()
-                    except Exception:
-                        pass
-                    proc = StockfishProcess(self.path, self.hash_mb)
-            self._q.task_done()
+                        sink[(fen, multipv)] = proc.evaluate(fen, depth, multipv)
+                    except UnsearchablePosition:
+                        # fairy FEN: no eval, and the engine usually exits on it —
+                        # reap the refused process (no zombie/hash lingering) and
+                        # respawn so the rest of the batch keeps running
+                        sink[(fen, multipv)] = None
+                        proc = self._respawn(proc, self.path, self.hash_mb)
+                        with self._state_lock:
+                            self._procs[wid] = proc
+                    except Exception as e:
+                        # engine died (crash / stack overflow) or the watchdog
+                        # killed it after the per-position deadline
+                        with self._state_lock:
+                            killed = self._killed.pop(wid, None)
+                        sink[(fen, multipv)] = None
+                        if killed == fen:
+                            print(f"[stockfish] deadline {deadline_s}s exceeded, "
+                                  f"skipped position: {fen}",
+                                  file=sys.stderr, flush=True)
+                        else:
+                            print(f"[stockfish] engine failure ({e!r}), "
+                                  f"skipped position: {fen}",
+                                  file=sys.stderr, flush=True)
+                        proc = self._respawn(proc, self.path, self.hash_mb)
+                        with self._state_lock:
+                            self._procs[wid] = proc
+                    finally:
+                        with self._state_lock:
+                            self._inflight.pop(wid, None)
+            finally:
+                # ALWAYS: a worker dying (or an exception above) without
+                # task_done would wedge evaluate_batch's queue.join() forever
+                self._q.task_done()
         proc.close()
+        with self._state_lock:
+            self._procs.pop(wid, None)
 
     def evaluate_batch(
-        self, jobs: Sequence[tuple[str, int, int]]
+        self, jobs: Sequence[tuple[str, int, int]],
+        deadline_s: Optional[float] = None,
     ) -> dict[tuple[str, int], Optional[list[Evaluation]]]:
         """jobs = (fen, depth, multipv); dedup by (fen, multipv). Blocking.
-        A refused (fairy/illegal-for-uci) FEN maps to None, never raises."""
+        A refused (fairy/illegal-for-uci) FEN maps to None, never raises.
+        With `deadline_s`, a position whose search exceeds it is killed and
+        mapped to None too (opt-in; None keeps the old no-limit behaviour)."""
         clean: dict[tuple[str, int], int] = {}
         for fen, depth, multipv in jobs:
             clean.setdefault((fen, multipv), depth)
         out: dict[tuple[str, int], list[Evaluation]] = {}
         for (fen, multipv), depth in clean.items():
-            self._q.put((fen, depth, multipv, out))
+            self._q.put((fen, depth, multipv, out, deadline_s))
         self._q.join()
         return out
 
@@ -232,10 +310,12 @@ class StockfishPool:
                            params={**params, "engine": self.engine_name})
 
     def close(self) -> None:
+        self._watch_stop.set()
         for _ in self._threads:
             self._q.put(None)
         for t in self._threads:
             t.join(timeout=10)
+        self._watchdog.join(timeout=2)
 
     def supports(self, rules: Rules) -> bool:
         return rules is Rules.CHESS

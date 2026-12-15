@@ -15,8 +15,14 @@ registerFr({
   "fair-play": "fair-play",
   "Fair-play — why an opponent gets flagged":
     "Fair-play — pourquoi un adversaire est signalé",
-  "These are heuristics, not proof: every signal is computed from the engine analysis of your own games, and a player is only flagged when several combine. The goal is to point at opponents worth a second look — never to accuse. One odd signal on its own means nothing.":
-    "Ce sont des heuristiques, pas des preuves : chaque signal est calculé à partir de l’analyse moteur de tes propres parties, et un joueur n’est signalé que lorsque plusieurs se combinent. Le but est de pointer les adversaires à regarder de plus près — jamais d’accuser. Un signal isolé ne veut rien dire.",
+  "These are heuristics, not proof: every signal is computed from the engine analysis of your games compared against a reference pool (your library + a Lichess sample), and a player is only flagged when several combine. The goal is to point at opponents worth a second look — never to accuse. One odd signal on its own means nothing.":
+    "Ce sont des heuristiques, pas des preuves : chaque signal est calculé à partir de l’analyse moteur de tes parties comparées à un pool de référence (ta bibliothèque + un échantillon Lichess), et un joueur n’est signalé que lorsque plusieurs se combinent. Le but est de pointer les adversaires à regarder de plus près — jamais d’accuser. Un signal isolé ne veut rien dire.",
+  "Reference pool — {games} analyzed games, {ref} from the Lichess sample":
+    "Pool de référence — {games} parties analysées, {ref} issues de l’échantillon Lichess",
+  "Player sides per 200-Elo band (Lichess reference share in parentheses).":
+    "Côtés joueurs par bande de 200 Elo (part de la référence Lichess entre parenthèses).",
+  "The reference pool is your analyzed games plus a Lichess open-database sample: 200 real-time games per 200-Elo band from 400 up (bullet and daily excluded).":
+    "Le pool de référence est tes parties analysées plus un échantillon de la base ouverte Lichess : 200 parties temps réel par bande de 200 Elo dès 400 (bullet et daily exclus).",
   "game(s) analyzed": "partie(s) analysée(s)",
   "no flags": "sans alerte",
   "worth a second look": "à regarder",
@@ -124,7 +130,7 @@ export function FairPlayPage({ user, onOpen }:
           {t("Fair-play — why an opponent gets flagged")}
         </h1>
         <p className="text-sm text-muted-foreground">
-          {t("These are heuristics, not proof: every signal is computed from the engine analysis of your own games, and a player is only flagged when several combine. The goal is to point at opponents worth a second look — never to accuse. One odd signal on its own means nothing.")}
+          {t("These are heuristics, not proof: every signal is computed from the engine analysis of your games compared against a reference pool (your library + a Lichess sample), and a player is only flagged when several combine. The goal is to point at opponents worth a second look — never to accuse. One odd signal on its own means nothing.")}
         </p>
       </div>
 
@@ -161,6 +167,31 @@ export function FairPlayPage({ user, onOpen }:
           ))}
         </ul>
       </details>
+
+      {flagged?.reference && flagged.reference.games > 0 && (
+        <details className="rounded-lg border border-foreground/10 bg-muted/40 px-3 py-2">
+          <summary className="cursor-pointer text-sm font-medium">
+            {t("Reference pool — {games} analyzed games, {ref} from the Lichess sample",
+               { games: flagged.reference.games.toLocaleString(locale),
+                 ref: flagged.reference.reference_games.toLocaleString(locale) })}
+          </summary>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {t("The reference pool is your analyzed games plus a Lichess open-database sample: 200 real-time games per 200-Elo band from 400 up (bullet and daily excluded).")}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("Player sides per 200-Elo band (Lichess reference share in parentheses).")}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {flagged.reference.bands.filter((b) => b.slots > 0).map((b) => (
+              <span key={b.lo}
+                    className="rounded bg-muted px-1.5 py-0.5 text-[10px] tabular-nums">
+                {b.lo}{b.hi == null ? "+" : `–${b.hi - 1}`} · {b.slots.toLocaleString(locale)}
+                {b.reference_slots > 0 && ` (+${b.reference_slots.toLocaleString(locale)})`}
+              </span>
+            ))}
+          </div>
+        </details>
+      )}
 
       {flagged && flagged.flagged.length === 0 && (
         <p className="text-sm text-muted-foreground">

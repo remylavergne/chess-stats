@@ -77,6 +77,21 @@ def test_fairy_fen_refused_not_fatal(pool):
     assert ev2.depth == 8
 
 
+def test_position_deadline_skips_and_pool_survives(pool):
+    """A hopeless search with a tiny deadline: the watchdog kills the engine,
+    the job maps to None (never blocks the batch), and the worker respawns a
+    fresh engine for the next job."""
+    res = pool.evaluate_batch([(START, 30, 1), (MATE_IN_1, 8, 1)],
+                              deadline_s=0.5)
+    assert res[(START, 1)] is None
+    (ev,) = res[(MATE_IN_1, 1)]
+    assert ev.mate_in == 1
+    # and the pool keeps serving afterwards (a fresh engine is in place)
+    res2 = pool.evaluate_batch([(MATE_IN_1, 8, 1)])
+    (ev2,) = res2[(MATE_IN_1, 1)]
+    assert ev2.mate_in == 1
+
+
 def test_params_hash_stable():
     assert params_hash({"depth": 16, "multipv": 3}) == params_hash(
         {"multipv": 3, "depth": 16})
