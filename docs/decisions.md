@@ -293,3 +293,40 @@ Note: no material-only rule separates Bxh7+ from sound minor trades
 (both minor-for-pawn, recaptured); offered + king/deficit-4 is the
 deterministic proxy for "sacrifice with real compensation". Engine
 soundness judgment remains the wc gates.
+
+## D-20 — Fair-play reference pool: Lichess open-database sample
+**Accepted** 2026-12-14
+
+User: "mes parties ne sont pas representatives" — the fair-play percentiles
+(±300 Elo band, expected-by-chance base rate, low-Elo ceiling) were computed
+from the user's own ~650 games, almost all below 400 Elo: bands above ~900
+had next to no reference (band 900-1500 = 80 slots, 1500-2100 = 51,
+2100-2700 = 0 vs MIN_BAND_SLOTS = 40), so quality signals fell back to
+clock/burst for any higher-rated player and the "expected by chance" figure
+only reflected the user's own opponent pool.
+
+Choice (user picked 200 games/band, additive only — user games untouched):
+sample the public Lichess standard-games dump (database.lichess.org, CC0):
+200 games per 200-Elo band from 400 up (top band 2400+ open), real-time
+rated games only (blitz/rapid/classical; bullet and daily excluded — different
+clock dynamics), time-class balanced (up to half rapid/classical, topped up
+with blitz), bots / custom start positions / non-standard variants /
+clockless games / session-self handles skipped. Ingested as *reference* rows
+(`game.is_reference=1`, both players opponent rows, never attached to self)
+and analyzed with the same standard pass (depth 16, multipv 3; labels written
+without the brilliant run — fair-play scoring does not read brilliant labels).
+Sampling streams a prefix of one monthly zstd dump (~400-600 MB compressed,
+partial decompression works) and caches the selected PGN blocks in
+`var/reference_sample_200.json`; idempotent, resumable, reference rows are
+purgable/regenerable by `is_reference=1` without touching user games.
+
+Why Lichess: the only public chess database with clocks + ratings per game
+and a CC0 license (no chess.com equivalent). Caveats: Lichess population is
+not chess.com (percentiles are relative, acceptable); the global clock
+signals (cv/rho/burst/top3) are still not stratified by time class; the
+existing verdicts shift once the bigger pool lands (the point — more
+representative baseline); reference gates display the real pool per band
+on the fair-play page.
+
+Revisit: if a labelled cheater dataset (ground truth) becomes available, or
+if clock signals need time-class stratification like the rating bands.

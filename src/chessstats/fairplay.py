@@ -93,10 +93,14 @@ CAVEATS = [
     "humanization can still blend in",
     "quality signals need a reliable rating reference: an opponent whose "
     "rating is unknown or whose peer band is thinner than MIN_BAND_SLOTS is "
-    "scored on clock/burst only (the low-Elo-dominated global pool would "
-    "inflate their percentiles into false positives)",
-    "rating plausibility is an absolute low-Elo anchor, reliable only below "
-    "~600 Elo; above that the library holds no peer data to judge plausibility",
+    "scored on clock/burst only (a global pool is not rating-conditioned, so "
+    "comparing a mid/high-rated opponent against it would inflate their "
+    "percentiles into false positives)",
+    "rating plausibility is an absolute low-Elo anchor, scored only below "
+    "~600 Elo (above that the percentile band is the honest comparator)",
+    "the reference pool is your analyzed library plus a Lichess open-database "
+    "sample (~200 real-time games per 200-Elo band from 400 up; bullet and "
+    "daily excluded) — a Lichess human population, not chess.com",
 ]
 
 
@@ -753,11 +757,14 @@ def flagged_games(conn: sqlite3.Connection, self_player_id: int,
     across this account's analyzed games, plus the full strict/loose payload
     (signals included) for every watch-or-worse game. `summary` computes only
     the distribution — the nav badge uses it to skip building the list."""
+    from . import reference as reference_mod
+    pool = reference_mod.pool_bands(conn, policy)
     obs = _opponent_observations(conn, self_player_id)
     counts = {"clear": 0, "watch": 0, "suspicious": 0,
               "highly_suspicious": 0, "unknown": 0}
     if not obs:
-        return {"counts": counts, "flagged": [], "reference_slots": 0}
+        return {"counts": counts, "flagged": [], "reference_slots": 0,
+                "reference": pool}
     stats, ref = _ref_stats(conn, policy)
     flagged = []
     for r in obs:
@@ -781,4 +788,4 @@ def flagged_games(conn: sqlite3.Connection, self_player_id: int,
                         "dual": {"strict": strict, "loose": loose}})
     flagged.sort(key=lambda f: (-_SEVERITY[f["level"]], -(f["date"] or 0)))
     return {"counts": counts, "flagged": flagged,
-            "reference_slots": ref["n_slots"]}
+            "reference_slots": ref["n_slots"], "reference": pool}

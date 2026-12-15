@@ -98,7 +98,7 @@ def resolve_db_location(start: str | Path) -> Path:
 
 
 ADDITIVE_V1 = {  # column -> table; safe in-place additions under schema v1
-    "game": ["start_fen TEXT"],
+    "game": ["start_fen TEXT", "is_reference INTEGER NOT NULL DEFAULT 0"],
     "coach_report": ["title TEXT", "lang TEXT NOT NULL DEFAULT 'en'",
                      "player_id INTEGER REFERENCES player(id)"],
     # generated coach text is keyed by language: a row written for one

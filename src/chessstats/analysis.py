@@ -145,9 +145,12 @@ class Analyzer:
     # ------------------------------------------------------------------ run
 
     def analyze(self, run_params: dict, game_ids: list[int] | None = None,
-                position_ids: list[int] | None = None) -> AnalysisResult:
+                position_ids: list[int] | None = None,
+                deadline_s: float | None = None) -> AnalysisResult:
         """Standard pass: pass game_ids. Brilliant pass: pass the candidate
-        position_ids only (D-11) — shared cache semantics either way."""
+        position_ids only (D-11) — shared cache semantics either way.
+        `deadline_s` is an opt-in per-position wall-clock cap (the pool kills
+        an over-running search and records the position as None/skipped)."""
         run_id = ensure_run(self.conn, self.pool, run_params)
         depth = run_params["depth"]
         multipv = run_params["multipv"]
@@ -184,7 +187,7 @@ class Analyzer:
 
         if todo:
             t0 = time.time()
-            evals = self.pool.evaluate_batch(todo)
+            evals = self.pool.evaluate_batch(todo, deadline_s=deadline_s)
             res.positions_searched = len(evals)
             res.evaluations_written = self._write_evals(evals, run_id, multipv)
             self.conn.commit()

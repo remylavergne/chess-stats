@@ -262,6 +262,21 @@ Dates refer to when it shipped (see CHANGELOG.md).
   read over the DB, recomputed on demand. *Use: when one game flags an
   opponent, check whether their whole recent play does — without touching
   your own stats.*
+- **Reference pool — Lichess sample per Elo band** (2026-12-14) — the
+  fair-play percentiles are computed against a representative human
+  baseline: alongside your own analyzed games, the database carries a
+  sample of the public Lichess games dump (CC0) — 200 games per 200-Elo
+  band from 400 up (top band 2400+), real-time rated only (blitz/rapid;
+  bullet and daily excluded), time-class balanced, bots / custom-start /
+  clockless games skipped. Reference games are marked `is_reference` (never
+  attached to your profile, never shown in your lists or stats) and
+  engine-analyzed with the same standard pass; the fair-play page shows
+  the pool per band and how much came from the sample. Built on demand
+  with `python -m chessstats.reference` (a few hundred MB of one monthly
+  dump, then Stockfish), cached and resumable; a band that cannot be filled
+  is topped up from the other time class. *Use: rating bands above your
+  own Elo range now have real peer data — fair-play verdicts and subject
+  checks compare an opponent with real humans at their rating.*
 - **Opponent account watch** (2026-12-07) — the accounts of everyone you
   have played are checked on their site (polite: one request per handle)
   and recorded: open, closed (banned or hand-closed — chess.com labels

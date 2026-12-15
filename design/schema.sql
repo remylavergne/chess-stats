@@ -79,6 +79,8 @@ CREATE TABLE game (
     termination     TEXT,                    -- 'time'|'resign'|'checkmate'|'agreement'|...
     start_fen       TEXT,                    -- actual start position (odds/FEN games); NULL = standard
     moves_ply       INTEGER,                 -- NULL until parsed
+    is_reference    INTEGER NOT NULL DEFAULT 0,
+                                             -- 1 = Lichess reference sample (fair-play pool), not a user game
     source_extra    TEXT                     -- JSON: source-specific sidecar, never queried by core
 );
 CREATE UNIQUE INDEX game_source_key ON game(source, source_game_id);

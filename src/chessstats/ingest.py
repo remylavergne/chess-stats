@@ -52,7 +52,8 @@ class IngestResult:
 class Ingestor:
     def __init__(self, conn: sqlite3.Connection,
                  self_names: "str | dict[str, str]",
-                 subject: "str | None" = None) -> None:
+                 subject: "str | None" = None,
+                 reference: bool = False) -> None:
         """self_names maps a source key to the handle this session owns on
         that site ({"chesscom": "u", "lichess": "v"}); a bare string is that
         handle for every source (single-account call sites). A source the
@@ -63,10 +64,17 @@ class Ingestor:
         game is treated as self — both land as opponent rows (the subject's
         own games are theirs, not this session's), so a checked opponent's
         library can never contaminate the self stats. The subject handle
-        still matches case-insensitively against the game players."""
+        still matches case-insensitively against the game players.
+
+        `reference` marks the game as part of the Lichess reference sample
+        (game.is_reference=1) used to build the fair-play baseline: like
+        subject mode nobody is self, and any game that involves one of the
+        session's own handles is skipped outright (it must never attach to
+        the self player or touch the player's stats)."""
         self.conn = conn
         self.self_names = self_names
         self.subject = subject
+        self.reference = reference
         # fen -> position id, preloaded: one SELECT per ingest instead of one
         # per ply (~35k here). Correctness still rests on the fen UNIQUE index.
         self._pos_cache: dict[str, int] = {
@@ -147,12 +155,24 @@ class Ingestor:
             r.games_skipped = 1
             return r
 
+        if self.reference:
+            # a reference game must never link to the session's self player:
+            # skip anything involving one of the session's own handles
+            owned = (self.self_names.values()
+                     if isinstance(self.self_names, dict)
+                     else [self.self_names])
+            mine = {h.lower() for h in owned if h}
+            if ((g.white.username or "").lower() in mine
+                    or (g.black.username or "").lower() in mine):
+                r.games_skipped = 1
+                return r
+
         # replay & validate
         try:
-            # subject mode skips the self-handle lookup entirely: games of a
-            # checked third party are not this session's, and a missing self
-            # handle must not block them
-            self_name = (None if self.subject is not None
+            # subject/reference mode skips the self-handle lookup entirely:
+            # games of a third party are not this session's, and a missing
+            # self handle must not block them
+            self_name = (None if (self.subject is not None or self.reference)
                          else self._self_name(g.source))
             board = chess.Board(g.start_fen)
             if g.rules is not Rules.CHESS:
@@ -176,13 +196,13 @@ class Ingestor:
         cur = self.conn.execute(
             """INSERT INTO game(source,source_game_id,rules,time_control,time_class,
                                  rated,start_utc,end_utc,result,termination,start_fen,
-                                 moves_ply,source_extra)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                 moves_ply,is_reference,source_extra)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (g.source, g.source_game_id, g.rules.value, g.time_control,
              g.time_class.value, None if g.rated is None else int(g.rated),
              g.start_utc_ms, g.end_utc_ms, g.result.value, g.termination,
              g.start_fen if g.start_fen != chess.STARTING_FEN else None,
-             len(g.moves), _json(g.source_extra)),
+             len(g.moves), int(self.reference), _json(g.source_extra)),
         )
         game_id = cur.lastrowid
         r.games_new = 1

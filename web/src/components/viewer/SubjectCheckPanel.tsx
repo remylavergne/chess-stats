@@ -38,19 +38,19 @@ registerFr({
   "lower = steadier play; humans vary, assistance is steady (one-way signal — it never lowers suspicion)":
     "plus bas = jeu plus régulier ; les humains varient, l'aide est régulière (signal à sens unique — il ne fait jamais baisser la suspicion)",
   "Rating band": "Bande de rating",
-  "±{width} Elo around {center} ({slots} library games)":
-    "±{width} Elo autour de {center} ({slots} parties de la bibliothèque)",
+  "±{width} Elo around {center} ({slots} rated slots in the reference pool)":
+    "±{width} Elo autour de {center} ({slots} slots notés dans le pool de référence)",
   "no reliable peer band — clock/burst signals only":
     "pas de bande de pairs fiable — signaux horloge/rafale seulement",
   "Base flag rate": "Taux de signalement de base",
-  "of the library's judged games reach watch+ under the same profile":
-    "des parties jugées de la bibliothèque atteignent « à surveiller » ou plus avec le même profil",
+  "of the reference pool's judged games reach watch+ under the same profile":
+    "des parties jugées du pool de référence atteignent « à surveiller » ou plus avec le même profil",
   "Per-game verdicts": "Verdicts par partie",
   "no games found for this player": "aucune partie trouvée pour ce joueur",
   "not analyzed yet": "pas encore analysée",
   "open game": "ouvrir la partie",
-  "The reference pool is this library — a high-rated subject is judged on clock/burst signals only. Results are statistical anomalies, never proof; preparation and sandbagging look identical.":
-    "Le pool de référence est cette bibliothèque — un joueur de rating élevé n'est jugé que sur les signaux horloge/rafale. Les résultats sont des anomalies statistiques, jamais des preuves ; la préparation et le sandbagging sont identiques.",
+  "The reference pool is your library plus a Lichess sample (200 games per 200-Elo band from 400 up) — a subject outside the sampled range is judged on clock/burst signals only. Results are statistical anomalies, never proof; preparation and sandbagging look identical.":
+    "Le pool de référence est ta bibliothèque plus un échantillon Lichess (200 parties par bande de 200 Elo dès 400) — un joueur hors de la plage échantillonnée n'est jugé que sur les signaux horloge/rafale. Les résultats sont des anomalies statistiques, jamais des preuves ; la préparation et le sandbagging sont identiques.",
   "close": "fermer",
   "re-check": "re-vérifier",
   "check failed: {error}": "vérification échouée : {error}",
@@ -247,7 +247,7 @@ function ReportView({ report, standoutIds, onOpenGame, onRecheck }: {
               value={`${r.flagged}`} sub={`${t("expected by chance")} ${r.expected_by_chance}`} />
         <Stat label={t("Base flag rate")}
               value={`${Math.round(r.base_rate * 100)}%`}
-              sub={t("of the library's judged games reach watch+ under the same profile")} />
+              sub={t("of the reference pool's judged games reach watch+ under the same profile")} />
       </div>
 
       {/* band + consistency */}
@@ -255,7 +255,7 @@ function ReportView({ report, standoutIds, onOpenGame, onRecheck }: {
         <p>
           <b className="text-foreground">{t("Rating band")}:</b>{" "}
           {r.band
-            ? t("±{width} Elo around {center} ({slots} library games)",
+            ? t("±{width} Elo around {center} ({slots} rated slots in the reference pool)",
                 { width: r.band.width, center: r.band.center, slots: r.band.slots })
             : t("no reliable peer band — clock/burst signals only")}
         </p>
@@ -335,7 +335,7 @@ function ReportView({ report, standoutIds, onOpenGame, onRecheck }: {
       </div>
 
       <p className="text-[10px] leading-relaxed text-muted-foreground">
-        {t("The reference pool is this library — a high-rated subject is judged on clock/burst signals only. Results are statistical anomalies, never proof; preparation and sandbagging look identical.")}
+        {t("The reference pool is your library plus a Lichess sample (200 games per 200-Elo band from 400 up) — a subject outside the sampled range is judged on clock/burst signals only. Results are statistical anomalies, never proof; preparation and sandbagging look identical.")}
       </p>
     </div>
   );
