@@ -26,6 +26,16 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   library-only by construction, every band 400+ has the 200-game sample.
   Tests: purge unit test (shared positions/evals/payloads survive,
   reference-only ones go, idempotent), API endpoint test; tsc clean.
+- **Stuck "syncing games…" after a server restart** — a `fetch` job
+  (here #62) killed by an API restart stayed `running` in the `job` table
+  forever: startup only reconciled `subject_check` rows, so `/sync/status`
+  kept answering `running` (chip spinning, and every sync / backup / wipe
+  / opponent sweep answering 409 "a sync/analysis job is running").
+  Startup now marks ALL queued/running jobs (fetch, opponent_sweep,
+  subject_check — every kind runs in a thread of the API process) failed
+  with "interrupted by restart". Regression test: stale fetch +
+  opponent_sweep + subject_check rows all fail on boot and `/refresh`
+  starts again.
 - **Subject check UX — no more 409 JSON dead-end; stop / replace / progress
   feedback** — clicking a shield, closing the dialog and clicking another
   shield showed a raw `409 {"detail":"a subject check … is already running"}`
