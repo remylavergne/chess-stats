@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>chess-stats — your local chess coach</title>
-<meta name="description" content="A local personal chess coach: pulls your full archive from chess.com and lichess, re-analyzes every move with Stockfish, labels the mistakes, drills them and explains them in French or English. Everything runs on your machine.">
+<meta name="description" content="A local personal chess coach: pulls your full archives from chess.com and lichess, re-analyzes every move with Stockfish, drills your mistakes and explains them — habits, weaknesses, fair-play signals. Your games stay on your machine.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://remylavergne.github.io/chess-stats/">
 <meta property="og:title" content="chess-stats — your local chess coach">
-<meta property="og:description" content="Full-archive engine analysis, AI coach, drills on your own mistakes, habit patterns and fair-play signals — running entirely on your machine.">
+<meta property="og:description" content="Full-archive engine analysis, AI coach, drills on your own mistakes, habit patterns, fair-play signals and a one-click check of any opponent's last 20 games — your games stay on your machine.">
 <meta property="og:image" content="https://remylavergne.github.io/chess-stats/assets/dashboard.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
@@ -253,33 +253,30 @@ h2 { font-size: 1.65rem; font-weight: 800; letter-spacing: -0.025em; margin: 0 0
 .t1 { --ic: var(--chart-1); } .t2 { --ic: var(--chart-2); } .t3 { --ic: var(--chart-4); }
 .t4 { --ic: var(--chart-3); } .t5 { --ic: var(--chart-5); } .t6 { --ic: var(--accent); }
 
-/* fair-play accent cell — gradient, signal rings */
-.cell.accent-cell {
-  grid-column: span 6; position: relative; overflow: hidden;
-  background: linear-gradient(115deg,
-    color-mix(in srgb, var(--chart-1) 12%, var(--card)),
-    color-mix(in srgb, var(--chart-2) 12%, var(--card)) 60%,
-    color-mix(in srgb, var(--chart-4) 14%, var(--card)));
-  border-color: color-mix(in srgb, var(--chart-1) 30%, var(--border));
-  align-items: center; text-align: center; padding: 34px 24px 30px;
+/* ── quickstart ─────────────────────────────────────── */
+.quick {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 8px); box-shadow: var(--clay-shadow);
+  padding: 30px 30px 26px; margin-top: 12px;
+  display: grid; grid-template-columns: 1fr 1.15fr; gap: 18px 30px; align-items: center;
 }
-.cell.accent-cell:hover { transform: translateY(-3px); }
-.cell.accent-cell .txt { padding: 0; max-width: 62ch; position: relative; z-index: 1; }
-.cell.accent-cell h3 { font-size: 1.12rem; }
-.cell.accent-cell .icon-circle { margin-inline: auto; }
-.rings { position: absolute; inset: 0; pointer-events: none; }
-.rings i {
-  position: absolute; left: 50%; top: 50%; translate: -50% -50%;
-  width: 130px; height: 130px; border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, var(--chart-1) 40%, transparent);
-  animation: ringpulse 4.2s ease-out infinite;
+.quick h2 { margin-bottom: 8px; }
+.quick .section-sub { margin: 0; font-size: 0.93rem; }
+.quick a { color: var(--primary); font-weight: 600; text-decoration: none; }
+.quick a:hover { text-decoration: underline; }
+.quick code:not(pre code) {
+  font-family: var(--mono); font-size: 0.85em; white-space: nowrap;
+  padding: 1px 6px; border-radius: 6px;
+  border: 1px solid var(--border); background: color-mix(in srgb, var(--background) 55%, var(--card));
 }
-.rings i:nth-child(2) { animation-delay: 1.4s; }
-.rings i:nth-child(3) { animation-delay: 2.8s; }
-@keyframes ringpulse {
-  0% { width: 110px; height: 110px; opacity: 0.9; }
-  100% { width: 560px; height: 560px; opacity: 0; }
+.code {
+  margin: 0; padding: 16px 18px; border-radius: calc(var(--radius) + 4px);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 55%, var(--card));
+  font-family: var(--mono); font-size: 0.8rem; line-height: 1.7;
+  overflow-x: auto; color: var(--foreground);
 }
+.quick-note { grid-column: 1 / -1; margin: 0; font-size: 0.8rem; color: var(--muted-foreground); }
 
 /* ── local-first band ───────────────────────────────── */
 .band {
@@ -318,7 +315,7 @@ footer a:hover { text-decoration: underline; }
 
 /* ── reduced motion ─────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
-  .pc, .collage::before, .collage::after, .ribbon-track, .rings i { animation: none; }
+  .pc, .collage::before, .collage::after, .ribbon-track { animation: none; }
   .pcw, .cell, .btn, .head-link, .cell .shot img { transition: none; }
   .js .reveal { opacity: 1; transform: none; transition: none; }
 }
@@ -329,6 +326,7 @@ footer a:hover { text-decoration: underline; }
   .collage { height: 540px; margin-top: 18px; }
   .cell, .cell.wide { grid-column: span 3; }
   .band-grid { grid-template-columns: 1fr; }
+  .quick { grid-template-columns: 1fr; }
 }
 @media (max-width: 680px) {
   .wrap { padding-inline: 18px; }
@@ -362,14 +360,14 @@ footer a:hover { text-decoration: underline; }
   <section class="hero">
     <div class="hero-copy">
       <img class="logo" src="assets/favicon.svg" alt="chess-stats logo — a rook whose crenellations are rising stat bars">
-      <h1>Take control of your <span class="grad">chess data</span></h1>
-      <p class="tagline">A local personal chess coach: it pulls your full game archive,
-        re-analyzes <b>every move</b> with Stockfish, then goes where chess.com never
-        does — <i>how you actually play</i>. Habits, repertoire fit, weakness ranking,
-        and a coach that talks to you in your own games.</p>
+      <h1>Your whole chess history, <span class="grad">coached</span>.</h1>
+      <p class="tagline">A local chess coach for your whole archive: pulls your
+        chess.com and lichess games, re-analyzes <b>every move</b> with Stockfish,
+        then shows <i>how you actually play</i> — habits, weaknesses, drills, and a
+        coach that talks to you in your own games.</p>
       <div class="chips">
         <span class="chip"><b>Stockfish</b> on every move</span>
-        <span class="chip"><b>100 % local</b> — nothing uploaded</span>
+        <span class="chip">Your games <b>stay local</b></span>
         <span class="chip"><b>chess.com + lichess</b>, one library</span>
         <span class="chip">French / <b>English</b> UI</span>
       </div>
@@ -419,7 +417,8 @@ footer a:hover { text-decoration: underline; }
         <span class="rchip"><b>Leitner</b> ladder · 10 min → 30 days</span>
         <span class="rchip"><b>6</b> skill dimensions</span>
         <span class="rchip"><b>FR · EN</b> interface &amp; coach</span>
-        <span class="rchip"><b>100 %</b> local — nothing uploaded</span>
+        <span class="rchip"><b>Check any opponent</b> · 20 games vs Elo peers</span>
+        <span class="rchip"><b>100 % local</b> — your games stay on disk</span>
       </div>
       <div class="rgroup" aria-hidden="true">
         <span class="rchip"><b>Stockfish</b> depth 16 · every ply</span>
@@ -431,20 +430,21 @@ footer a:hover { text-decoration: underline; }
         <span class="rchip"><b>Leitner</b> ladder · 10 min → 30 days</span>
         <span class="rchip"><b>6</b> skill dimensions</span>
         <span class="rchip"><b>FR · EN</b> interface &amp; coach</span>
-        <span class="rchip"><b>100 %</b> local — nothing uploaded</span>
+        <span class="rchip"><b>Check any opponent</b> · 20 games vs Elo peers</span>
+        <span class="rchip"><b>100 % local</b> — your games stay on disk</span>
       </div>
     </div>
   </div>
 
   <section>
-    <h2 class="reveal">What you get</h2>
+    <h2 class="reveal">Built on your own games</h2>
     <p class="section-sub reveal" style="--d:0.05s">chess.com shows you one game at a time and paywalls the
       engine. Your whole archive — years of decisions — holds the answers that
-      matter, and chess-stats turns it into a training system.</p>
+      matter.</p>
     <div class="bento">
 
       <div class="cell wide reveal" style="--d:0s">
-        <div class="shot"><img src="assets/frag-eval.png" alt="Evaluation chart of a real game, every ply labeled, moment dots on the costliest moves" width="888" height="403"></div>
+        <div class="shot"><img src="assets/frag-games.png" alt="Game list: every game analyzed, with accuracy, blunder and mistake counts, openings and coach status" width="1120" height="440"></div>
         <div class="txt">
           <div class="icon-circle t1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg></div>
           <h3>Full-archive engine analysis</h3>
@@ -455,18 +455,19 @@ footer a:hover { text-decoration: underline; }
       </div>
 
       <div class="cell wide reveal" style="--d:0.06s">
-        <div class="shot"><img src="assets/frag-moment.png" alt="Moment card: the labeled move, engine verdict and the coach's explanation of why it cost points" width="888" height="466"></div>
+        <div class="shot"><img src="assets/frag-coach.png" alt="Moment card from a real game: the move, its clock time, the engine verdict and the coach's explanation" width="1120" height="381"></div>
         <div class="txt">
           <div class="icon-circle t2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M7 8h10"/><path d="M7 12h6"/></svg></div>
           <h3>A coach that read your games</h3>
           <p>Per-game debriefs and explanations of your costliest moments from a
-            local LLM, plus a chat scoped to the move you're looking at. It cites
-            the pattern you repeat across games, not just the board.</p>
+            local LLM — the clock you had, the better move, why it cost points —
+            plus a chat scoped to the move you're looking at. It cites the pattern
+            you repeat across games, not just the board.</p>
         </div>
       </div>
 
       <div class="cell tall reveal" style="--d:0.12s">
-        <div class="shot"><img src="assets/frag-board.png" alt="A position from your own games presented as a drill, with the solution graded by the engine" width="984" height="984" style="object-position:center"></div>
+        <div class="shot"><img src="assets/frag-drills.png" alt="A drill position from your own games: find the engine's choice you missed in the game" width="600" height="420"></div>
         <div class="txt">
           <div class="icon-circle t3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg></div>
           <h3>Drills on your own mistakes</h3>
@@ -477,7 +478,7 @@ footer a:hover { text-decoration: underline; }
       </div>
 
       <div class="cell tall reveal" style="--d:0.18s">
-        <div class="shot"><img src="assets/frag-radar.png" alt="Skill profile radar with six axes, measured over 627 games" width="462" height="470"></div>
+        <div class="shot"><img src="assets/frag-patterns.png" alt="A recurring mistake cluster: example boards from your games with the error rate for that situation" width="600" height="420"></div>
         <div class="txt">
           <div class="icon-circle t4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg></div>
           <h3>Patterns you keep repeating</h3>
@@ -498,10 +499,23 @@ footer a:hover { text-decoration: underline; }
         </div>
       </div>
 
-      <div class="cell accent-cell reveal" style="--d:0.1s">
-        <div class="rings" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="cell wide reveal" style="--d:0.1s">
+        <div class="shot"><img src="assets/frag-subject.png" alt="Subject check dialog: 20 recent games analyzed against an Elo-banded reference pool, verdict, flagged games and base flag rate" width="672" height="250"></div>
         <div class="txt">
-          <div class="icon-circle t6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></div>
+          <div class="icon-circle t6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M11 8v3"/><path d="M11 14h.01"/></svg></div>
+          <h3>Check any opponent's last 20 games</h3>
+          <p>One click on the shield next to any username: fetch their 20 latest
+            games, analyze them, and score them against players of their own Elo
+            band — your games plus a Lichess open-database sample (200 games per
+            200-Elo band). Verdict, flagged games and per-game marks; runs in the
+            background and can be stopped.</p>
+        </div>
+      </div>
+
+      <div class="cell wide reveal" style="--d:0.16s">
+        <div class="shot"><img src="assets/frag-fairplay.png" alt="Fair-play flagged games list with suspicion dots and signal chips" width="1120" height="440"></div>
+        <div class="txt">
+          <div class="icon-circle t1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></div>
           <h3>Fair-play suspicion signals</h3>
           <p>Opponents scored against Elo-banded peers: accuracy tail,
             engine-perfect rate, metronome clock, fast perfect bursts — counted
@@ -515,9 +529,10 @@ footer a:hover { text-decoration: underline; }
 
   <section>
     <div class="band reveal">
-      <h2>Everything runs on your machine</h2>
-      <p class="band-sub">Your games, your engine, your LLM endpoint. Nothing is
-        uploaded anywhere.</p>
+      <h2>Your data stays on your machine</h2>
+      <p class="band-sub">Your games, your engine, your SQLite file — nothing is
+        uploaded. The coach runs on whatever LLM endpoint you point it at (local
+        by default).</p>
       <div class="band-grid">
         <div class="band-item t1">
           <div class="icon-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
@@ -534,10 +549,29 @@ footer a:hover { text-decoration: underline; }
         <div class="band-item t2">
           <div class="icon-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg></div>
           <div><b>Your LLM</b>
-            <p>Point the coach at any endpoint you trust. Disable it and the
-              app still works — every engine fact stays.</p></div>
+            <p>Point the coach at any endpoint you trust — local or remote.
+              Disable it and the app still works; every engine fact stays.</p></div>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="quick reveal">
+      <div class="quick-copy">
+        <h2>Run it locally</h2>
+        <p class="section-sub">Needs Python ≥ 3.12, Node and
+          <a href="https://stockfish.online/">Stockfish</a> on your PATH.
+          <code>make setup</code> installs the venv and the Python &amp; web
+          dependencies.</p>
+      </div>
+      <pre class="code"><code>git clone https://github.com/remylavergne/chess-stats.git
+cd chess-stats
+make setup   # venv + Python &amp; web deps
+make dev     # API :8000 · web :5173</code></pre>
+      <p class="quick-note">Prefer one click? macOS/Linux and Windows installers
+        live in <code>scripts/</code>. Full setup and LLM notes in the
+        <a href="https://github.com/remylavergne/chess-stats#quickstart">README ↗</a>.</p>
     </div>
   </section>
 
