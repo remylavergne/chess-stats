@@ -5,6 +5,22 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-15
+- **Settings page — sticky section menu** — the page was one long scroll of
+  12 cards; it now has a sticky navigation: a vertical menu on desktop
+  (Account, Language, Explanations, Chat model, Embeddings, Automatic sync,
+  Storage, Reference pool, Opponent accounts, Database backups, Database,
+  Danger zone) and a horizontal scrollable chip bar on narrow screens. A
+  click scrolls smoothly to the card (anchor with scroll margin), and a
+  scroll-spy highlights the section currently in view. Save/Test stay at
+  the bottom of the content column.
+- **Game page — remaining clock on every significant moment + back-to-top
+  button** — the moment card only showed the clock when under 30 seconds
+  (warning badge); it now always shows the mover's remaining time next to
+  the win-chance numbers (`⏱ 8:36 left`, muted), keeping the warning badge
+  below 30 s — clock pressure explains bad decisions at a glance (the
+  engine payload already carried `clock_ms`/`time_trouble`). A floating ↑
+  button appears bottom-right once the page is scrolled past 600 px and
+  smooth-scrolls back to the top (hidden at the top, clears the sync chip).
 - **Significant-moment explanations went blank with a reasoning model
   (DeepSeek `deepseek-flash`)** — `generate_moment` passed a hardcoded
   `max_tokens=1600`; the reasoning model spent all 1600 tokens on

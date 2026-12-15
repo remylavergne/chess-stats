@@ -216,7 +216,29 @@ registerFr({
   "The collapsible notes under cards and charts — how each number is produced. Uncheck to hide them everywhere.":
     "Les notes repliables sous les cartes et les graphiques — comment chaque nombre est produit. Décochez pour les masquer partout.",
   "unsaved changes": "modifications non enregistrées",
+  "Settings sections": "Rubriques des réglages",
+  Account: "Compte",
+  Storage: "Stockage",
+  "Reference pool": "Pool de référence",
+  "Opponent accounts": "Comptes adverses",
+  Database: "Base de données",
 });
+
+// sticky section menu of the settings page (anchors, scroll-spy)
+const SECTIONS = [
+  { id: "account", label: "Account" },
+  { id: "language", label: "Language" },
+  { id: "explanations", label: "Explanations" },
+  { id: "chat", label: "Chat model" },
+  { id: "embeddings", label: "Embeddings" },
+  { id: "sync", label: "Automatic sync" },
+  { id: "storage", label: "Storage" },
+  { id: "reference", label: "Reference pool" },
+  { id: "opponents", label: "Opponent accounts" },
+  { id: "backups", label: "Database backups" },
+  { id: "database", label: "Database" },
+  { id: "danger", label: "Danger zone" },
+];
 
 /** one text field + helper line; placeholder shows where the current value
  * comes from (env or code default) when it differs from what's stored */
@@ -1003,6 +1025,28 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [test, setTest] = useState<SettingsTestResult | null>(null);
+  const [activeSection, setActiveSection] = useState(SECTIONS[0].id);
+
+  // scroll-spy for the section menu: the last section whose top passed
+  // just under the sticky bar is the current one
+  useEffect(() => {
+    const onScroll = () => {
+      let cur = SECTIONS[0].id;
+      for (const sec of SECTIONS) {
+        const el = document.getElementById(`sec-${sec.id}`);
+        if (el && el.getBoundingClientRect().top <= 150) cur = sec.id;
+      }
+      setActiveSection(cur);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  const jumpToSection = (id: string) => {
+    document.getElementById(`sec-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setActiveSection(id);
+  };
 
   // ?account=: the effective settings of the SIGNED-IN session (account row
   // over the server-wide row) — the page edits the account it shows
@@ -1092,8 +1136,25 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
         </p>
       </div>
 
-      <AccountCard user={user} onAccounts={onAccounts} onRenamed={onRenamed} />
+      <div className="lg:grid lg:grid-cols-[190px_minmax(0,1fr)] lg:gap-6 lg:items-start">
+        <nav aria-label={t("Settings sections")}
+             className="sticky top-0 z-30 -mx-4 mb-3 flex gap-1 overflow-x-auto border-b bg-background/95 px-4 py-2 backdrop-blur lg:mx-0 lg:mb-0 lg:flex-col lg:overflow-visible lg:rounded-lg lg:border lg:bg-card lg:p-2">
+          {SECTIONS.map((sec) => (
+            <a key={sec.id} href={`#sec-${sec.id}`}
+               onClick={(e) => { e.preventDefault(); jumpToSection(sec.id); }}
+               aria-current={activeSection === sec.id ? "true" : undefined}
+               className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm transition-colors ${activeSection === sec.id ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}>
+              {t(sec.label)}
+            </a>
+          ))}
+        </nav>
 
+        <div className="flex min-w-0 flex-col gap-4">
+      <div id="sec-account" className="scroll-mt-20">
+        <AccountCard user={user} onAccounts={onAccounts} onRenamed={onRenamed} />
+      </div>
+
+      <div id="sec-language" className="scroll-mt-20">
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">{t("Language")}</CardTitle>
@@ -1110,7 +1171,9 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
           </p>
         </CardContent>
       </Card>
+      </div>
 
+      <div id="sec-explanations" className="scroll-mt-20">
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">{t("Explanations")}</CardTitle>
@@ -1126,7 +1189,9 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
           </p>
         </CardContent>
       </Card>
+      </div>
 
+      <div id="sec-chat" className="scroll-mt-20">
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">{t("Chat model")}</CardTitle>
@@ -1171,7 +1236,9 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
           </div>
         </CardContent>
       </Card>
+      </div>
 
+      <div id="sec-embeddings" className="scroll-mt-20">
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">{t("Embeddings (Patterns page)")}</CardTitle>
@@ -1188,7 +1255,9 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
           </p>
         </CardContent>
       </Card>
+      </div>
 
+      <div id="sec-sync" className="scroll-mt-20">
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">{t("Automatic sync")}</CardTitle>
@@ -1215,30 +1284,43 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
           </p>
         </CardContent>
       </Card>
+      </div>
 
-      <StorageCard days={s.purge_older_than_days} enabled={s.purge_enabled}
-                   embeddings={s.purge_embeddings_enabled}
-                   onDays={(v) => set("purge_older_than_days", v)}
-                   onEnabled={(v) => set("purge_enabled", v)}
-                   onEmbeddings={(v) => set("purge_embeddings_enabled", v)} />
+      <div id="sec-storage" className="scroll-mt-20">
+        <StorageCard days={s.purge_older_than_days} enabled={s.purge_enabled}
+                     embeddings={s.purge_embeddings_enabled}
+                     onDays={(v) => set("purge_older_than_days", v)}
+                     onEnabled={(v) => set("purge_enabled", v)}
+                     onEmbeddings={(v) => set("purge_embeddings_enabled", v)} />
+      </div>
 
-      <ReferencePoolCard />
+      <div id="sec-reference" className="scroll-mt-20">
+        <ReferencePoolCard />
+      </div>
 
-      <OpponentsCard enabled={s.opponent_watch_enabled}
-                     interval={s.opponent_watch_interval_hours}
-                     onEnabled={(v) => set("opponent_watch_enabled", v)}
-                     onInterval={(v) => set("opponent_watch_interval_hours", v)} />
+      <div id="sec-opponents" className="scroll-mt-20">
+        <OpponentsCard enabled={s.opponent_watch_enabled}
+                       interval={s.opponent_watch_interval_hours}
+                       onEnabled={(v) => set("opponent_watch_enabled", v)}
+                       onInterval={(v) => set("opponent_watch_interval_hours", v)} />
+      </div>
 
-      <BackupsCard enabled={s.backup_enabled}
-                   interval={s.backup_interval_hours} keep={s.backup_keep}
-                   onEnabled={(v) => set("backup_enabled", v)}
-                   onInterval={(v) => set("backup_interval_hours", v)}
-                   onKeep={(v) => set("backup_keep", v)} />
+      <div id="sec-backups" className="scroll-mt-20">
+        <BackupsCard enabled={s.backup_enabled}
+                     interval={s.backup_interval_hours} keep={s.backup_keep}
+                     onEnabled={(v) => set("backup_enabled", v)}
+                     onInterval={(v) => set("backup_interval_hours", v)}
+                     onKeep={(v) => set("backup_keep", v)} />
+      </div>
 
-      <DbCard />
+      <div id="sec-database" className="scroll-mt-20">
+        <DbCard />
+      </div>
 
-      <DangerZoneCard user={user} displayName={profileName ?? null}
-                      onSettingsReset={reload} />
+      <div id="sec-danger" className="scroll-mt-20">
+        <DangerZoneCard user={user} displayName={profileName ?? null}
+                        onSettingsReset={reload} />
+      </div>
 
       <div className="flex items-center gap-2">
         <Button onClick={save} disabled={busy}>{busy ? t("saving…") : t("save")}</Button>
@@ -1284,6 +1366,8 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
           </CardContent>
         </Card>
       )}
+        </div>
+      </div>
     </div>
   );
 }

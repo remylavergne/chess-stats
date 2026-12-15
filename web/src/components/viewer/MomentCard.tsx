@@ -128,7 +128,9 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
           <span className="text-xs tabular-nums text-muted-foreground">
             {t("win {before} → {after}%", { before: Math.round(100 * move.wc.before), after: Math.round(100 * move.wc.after) })}{lossPct > 0 && <> (−{lossPct}%)</>}
           </span>
-          {clockLow && <Badge variant="outline" className="text-[11px] border-warning text-warning">⏱ {t("{clock} left", { clock: clockText(move.clock_ms!) })}</Badge>}
+          {move.clock_ms != null && (clockLow
+            ? <Badge variant="outline" className="text-[11px] border-warning text-warning">⏱ {t("{clock} left", { clock: clockText(move.clock_ms) })}</Badge>
+            : <span className="text-xs tabular-nums text-muted-foreground">⏱ {t("{clock} left", { clock: clockText(move.clock_ms) })}</span>)}
           {LABELS[move.label] && <span className="text-[11px] text-muted-foreground">{t("label:")} {t(LABELS[move.label].name)}</span>}
         </div>
 

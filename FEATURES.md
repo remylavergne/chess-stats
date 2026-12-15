@@ -377,6 +377,12 @@ Dates refer to when it shipped (see CHANGELOG.md).
   the fallback when no legal line parses; the engine line is also shown as
   text on the card. *Use: replay the whole line you missed, move by move,
   against the lichess engine.*
+- **Remaining clock on every moment** (2026-12-15) — each significant
+  moment shows the mover's remaining clock next to the win-chance numbers
+  (`⏱ 8:36 left`; a warning badge under 30 s), so time pressure is
+  visible when judging a mistake. A floating ↑ button (back to top)
+  appears once the page is scrolled past 600 px. *Use: see whether a
+  drop in play happened on the clock, and get back to the header fast.*
 - **Continue game in Lichess** (2026-12-08) — second button on the moment
   cards: lichess imports the position at the moment plus the moves
   actually played from there to the end of the game (real SAN, game
@@ -577,6 +583,13 @@ scope the analysis.
   worst move and study it.*
 
 ## Settings
+- **Section menu** (2026-12-15) — a sticky menu lists every card
+  (Account, Language, Explanations, Chat model, Embeddings, Automatic
+  sync, Storage, Reference pool, Opponent accounts, Database backups,
+  Database, Danger zone): vertical on desktop, a horizontal scrollable
+  chip bar on narrow screens. Click scrolls to the card; the current
+  section stays highlighted while scrolling. *Use: jump straight to a
+  setting instead of scrolling through twelve cards.*
 - **This account** (2026-12-04) — the signed-in session's card: both linked
   handles (chess.com / lichess) with their game counts, plus link and unlink
   without leaving the page. Unlinking only removes the login handle; the

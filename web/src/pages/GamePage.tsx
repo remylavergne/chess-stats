@@ -19,7 +19,7 @@ import { resultGlyph } from "@/components/viewer/bits";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
 import { SubjectCheckPanel } from "@/components/viewer/SubjectCheckPanel";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
-import { Loader2, ShieldCheck } from "lucide-react";
+import { ArrowUp, Loader2, ShieldCheck } from "lucide-react";
 import { isCheckReady, isCheckRunning, useSubjectCheck } from "@/lib/subjectCheck";
 import { gamePgn } from "@/lib/pgn";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
@@ -78,6 +78,7 @@ registerFr({
   "model · date": "modèle · date",
   "which local model wrote it and when. ↻ redo re-runs it (the model is creative — wording changes between runs, the underlying numbers don't).":
     "quel modèle local l’a écrit et quand. ↻ refaire le relance (le modèle est créatif — la formulation change entre les exécutions, les chiffres sous-jacents non).",
+  "Back to top": "Retour en haut",
   // move quality + moments
   "Move quality": "Qualité des coups",
   "Significant moments ({n})": "Moments clés ({n})",
@@ -295,6 +296,15 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
     setActivePly(ply);
   }
 
+  // floating "back to top" button once the page is scrolled past the hero
+  const [showTop, setShowTop] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setShowTop(window.scrollY > 600);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   // "Ask the coach" on a moment card: focus that ply, prefill the chat
   // question and scroll to the chat card (the tick re-fires even when the
   // same moment is clicked twice)
@@ -484,6 +494,15 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
                              ? (id) => { setSubject(null); onOpenOther(id); }
                              : undefined}
                            onClose={() => setSubject(null)} />
+      )}
+
+      {showTop && (
+        <button type="button"
+                onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+                aria-label={t("Back to top")} title={t("Back to top")}
+                className="fixed bottom-20 right-4 z-40 flex size-9 items-center justify-center rounded-full border bg-card text-foreground shadow-md hover:bg-muted">
+          <ArrowUp className="size-4" />
+        </button>
       )}
     </div>
   );
