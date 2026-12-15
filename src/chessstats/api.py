@@ -101,6 +101,11 @@ class SubjectCheckBody(BaseModel):
     limit: int = 20
 
 
+class SubjectCancelBody(BaseModel):
+    # stop a queued/running subject check job
+    job_id: int
+
+
 class SessionLinkBody(BaseModel):
     username: str                 # any handle of an existing session
     add_source: str = "lichess"   # site of the new handle
@@ -293,6 +298,14 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         "UPDATE coach_request SET status='failed', "
         "error='interrupted by restart', updated_utc=? "
         "WHERE status IN ('queued','running')", (int(time.time() * 1000),))
+    # same for subject checks: their worker threads died with the process. A
+    # stale queued/running row would otherwise be "reused" by the next click
+    # and the dialog would poll it forever.
+    conn.execute(
+        "UPDATE job SET status='failed', error='interrupted by restart', "
+        "finished_utc=? "
+        "WHERE kind='subject_check' AND status IN ('queued','running')",
+        (int(time.time() * 1000),))
     conn.commit()
     conn.close()
     jobs = JobStore(current_db)
@@ -1645,6 +1658,31 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     # ------------------------------------------------------------ subject check
 
     _SUBJECT_LOCK = threading.Lock()
+    # job ids the user asked to stop: the worker reads the flag at its
+    # checkpoints (while waiting for the lock, after the fetch, between
+    # analysis chunks) and finishes the job as `cancelled`. In-memory on
+    # purpose: a server restart drops the request; stale-job cleanup covers
+    # the DB side.
+    _SUBJECT_CANCEL: set[int] = set()
+    _SUBJECT_CANCEL_LOCK = threading.Lock()
+    # serializes the select-active → cancel → create sequence: two clicks
+    # landing at the same millisecond (React StrictMode double-fires the
+    # effect in dev) must produce ONE job, never a duplicate pair
+    _SUBJECT_STATE_LOCK = threading.Lock()
+    SUBJECT_ANALYSIS_CHUNK = 4        # games analyzed per cancel checkpoint
+    SUBJECT_LOCK_WAIT_S = 120.0       # a replacing check waits at most this
+
+    def _subject_cancel_requested(job_id: int) -> bool:
+        with _SUBJECT_CANCEL_LOCK:
+            return job_id in _SUBJECT_CANCEL
+
+    def _subject_request_cancel(job_id: int) -> None:
+        with _SUBJECT_CANCEL_LOCK:
+            _SUBJECT_CANCEL.add(job_id)
+
+    def _subject_clear_cancel(job_id: int) -> None:
+        with _SUBJECT_CANCEL_LOCK:
+            _SUBJECT_CANCEL.discard(job_id)
 
     @app.post("/fairplay/subject/check")
     def subject_check(body: SubjectCheckBody,
@@ -1652,25 +1690,61 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         """Queue a subject check NOW: fetch the player's recent games from
         their public profile, ingest them under the session (subject mode:
         nothing attaches to self stats), engine-analyze, then the report is
-        computed on demand. One check at a time (409 while one runs)."""
+        computed on demand. One check at a time, without the 409 dead-end:
+        asking again for the same player attaches to the running job
+        (`reused`), asking for another player cancels the running one and
+        starts the new one (`replaced`)."""
         if body.source not in ("chesscom", "lichess"):
             raise HTTPException(422, "source must be chesscom or lichess")
-        running = conn.execute(
-            "SELECT id FROM job WHERE kind='subject_check' "
-            "AND status IN ('queued','running') ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        if running:
-            raise HTTPException(409, f"a subject check (#{running['id']}) "
-                                     "is already running")
-        job_id = jobs.create("subject_check",
-                             {"source": body.source, "username": body.username,
-                              "limit": body.limit})
+        with _SUBJECT_STATE_LOCK:
+            # pick the live job (the running one wins over a queued one)
+            running = conn.execute(
+                "SELECT id, status, params FROM job WHERE kind='subject_check' "
+                "AND status IN ('queued','running') "
+                "ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, "
+                "id DESC LIMIT 1"
+            ).fetchone()
+            replaced = None
+            if running:
+                params = json.loads(running["params"] or "{}")
+                same = (params.get("source") == body.source
+                        and str(params.get("username") or "").casefold()
+                            == body.username.casefold()
+                        and int(params.get("limit") or 20) == body.limit)
+                if same:
+                    return {"job_id": running["id"], "status": running["status"],
+                            "reused": True, "replaced": None}
+                # another player: the old worker finishes as `cancelled` at
+                # its next checkpoint; the new job waits for the lock (bounded)
+                _subject_request_cancel(running["id"])
+                replaced = int(running["id"])
+            job_id = jobs.create("subject_check",
+                                 {"source": body.source,
+                                  "username": body.username,
+                                  "limit": body.limit})
         threading.Thread(target=_run_subject_check,
                          args=(job_id, body.source, body.username, body.limit,
                                current_db(), pool, adapter_factory,
                                lichess_adapter_factory),
                          daemon=True).start()
-        return {"job_id": job_id, "status": "queued"}
+        return {"job_id": job_id, "status": "queued", "reused": False,
+                "replaced": replaced}
+
+    @app.post("/fairplay/subject/cancel")
+    def subject_cancel(body: SubjectCancelBody) -> dict:
+        """Ask a queued/running subject check to stop: the worker sees the
+        flag at its next checkpoint (after the fetch, between analysis
+        chunks) and finishes the job as `cancelled`; the work already done
+        stays cached, so a later re-check resumes from there. A finished job
+        is a no-op; 404 for an unknown job or a job of another kind."""
+        j = jobs.get(body.job_id)
+        if not j or j["kind"] != "subject_check":
+            raise HTTPException(404, "subject check job not found")
+        active = j["status"] in ("queued", "running")
+        if active:
+            _subject_request_cancel(body.job_id)
+        return {"job_id": body.job_id, "status": j["status"],
+                "cancel_requested": active}
 
     def _run_subject_check(job_id: int, source: str, username: str, limit: int,
                            path: str | Path, get_pool,
@@ -1678,12 +1752,20 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         # the lock closes the window between the endpoint's pre-check and
         # the job's start: a second concurrent check would double the request
         # rate against the public APIs — the exact thing the pacing exists
-        # to prevent (same pattern as the opponent sweep).
-        if not _SUBJECT_LOCK.acquire(blocking=False):
-            jobs.finish(job_id, "complete", None,
-                        {"skipped": True,
-                         "reason": "another subject check is already running"})
-            return
+        # to prevent (same pattern as the opponent sweep). A check that
+        # replaced a running one waits for it to notice the cancel flag and
+        # let go (bounded: a job must never hang queued forever).
+        wait_until = time.time() + SUBJECT_LOCK_WAIT_S
+        while not _SUBJECT_LOCK.acquire(timeout=0.25):
+            if _subject_cancel_requested(job_id):
+                jobs.finish(job_id, "cancelled", None, {"cancelled": True})
+                _subject_clear_cancel(job_id)
+                return
+            if time.time() > wait_until:
+                jobs.finish(job_id, "failed",
+                            "previous subject check did not stop in time")
+                _subject_clear_cancel(job_id)
+                return
         jconn = open_db(path)
         jconn.execute("PRAGMA busy_timeout = 15000;")
         try:
@@ -1691,6 +1773,10 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             adapter = (chesscom_factory() if source == "chesscom"
                        else lichess_factory())
             payloads, games = adapter.fetch_recent(username, limit=limit)
+            if _subject_cancel_requested(job_id):
+                jobs.finish(job_id, "cancelled", None,
+                            {"cancelled": True, "fetched": len(games)})
+                return
             ing = Ingestor(jconn, {}, subject=username).ingest(payloads, games)
             # openings for the new games (book-exit marker for the decision
             # filter); idempotent blanket re-assign is cheap (~0.7 s / 500)
@@ -1703,21 +1789,36 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                     [source, *(g.source_game_id for g in games)])]
             else:
                 new_gids = []
+            # analyze in small chunks so a cancel request lands between them
+            # (the caches keep what is already done; a re-check resumes)
             analyzed = 0
             if new_gids:
-                Analyzer(jconn, get_pool()).full_pipeline(
-                    new_gids, ChessComLikeV2(), standard_params,
-                    brilliant_params)
-                lichess_acc.recompute(jconn, new_gids)
-                analyzed = len(new_gids)
+                analyzer = Analyzer(jconn, get_pool())
+                for i in range(0, len(new_gids), SUBJECT_ANALYSIS_CHUNK):
+                    if _subject_cancel_requested(job_id):
+                        break
+                    analyzer.full_pipeline(new_gids[i:i + SUBJECT_ANALYSIS_CHUNK],
+                                           ChessComLikeV2(), standard_params,
+                                           brilliant_params)
+                    analyzed += len(new_gids[i:i + SUBJECT_ANALYSIS_CHUNK])
+                if analyzed:
+                    lichess_acc.recompute(jconn, new_gids[:analyzed])
+            if _subject_cancel_requested(job_id):
+                jobs.finish(job_id, "cancelled", None,
+                            {"cancelled": True, "analyzed": analyzed})
+                return
             jobs.finish(job_id, "complete", None,
                         {"source": source, "username": username,
                          "fetched": len(games), "new_games": ing.games_new,
                          "analyzed": analyzed})
         except Exception as e:
-            jobs.finish(job_id, "failed", repr(e))
+            if _subject_cancel_requested(job_id):
+                jobs.finish(job_id, "cancelled", None, {"cancelled": True})
+            else:
+                jobs.finish(job_id, "failed", repr(e))
         finally:
             jconn.close()
+            _subject_clear_cancel(job_id)
             _SUBJECT_LOCK.release()
 
     @app.get("/fairplay/subject/report")

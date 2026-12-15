@@ -1,7 +1,10 @@
 """End-to-end subject check over the API: stub the public fetch (offline),
 run the check job, and verify the ingest isolation, the analysis, the
-aggregated report, and the 409/404 guards."""
+aggregated report, and the single-flight guards (reuse same player, replace
+another player, cancel, 404)."""
+from concurrent.futures import ThreadPoolExecutor
 import pathlib
+import threading
 import time
 
 import pytest
@@ -52,12 +55,17 @@ class StubAdapter(ChessComAdapter):
 
 class StubLichessAdapter(LichessAdapter):
     """Serves the fixture PGN stream; fetch_recent truncates it the way the
-    real API's max= does (the stream is 4 games; the check asks for 20)."""
+    real API's max= does (the stream is 4 games; the check asks for 20).
+    Set `gate` to hold the fetch inside a running job (single-flight tests)."""
+
+    gate: threading.Event | None = None
 
     def validate_account(self, account):
         pass
 
     def fetch_recent(self, account, limit=20):
+        if self.gate is not None:
+            self.gate.wait(15)
         text = (FIX / "lichess_stream.pgn").read_text()
         gs = []
         for block in _split_stream(text):
@@ -87,7 +95,7 @@ def _wait_job(c: TestClient, job_id: int, timeout=240) -> dict:
     t0 = time.time()
     while time.time() - t0 < timeout:
         j = c.get(f"/jobs/{job_id}").json()
-        if j["status"] in ("complete", "failed"):
+        if j["status"] in ("complete", "failed", "cancelled"):
             return j
         time.sleep(0.3)
     raise TimeoutError(f"job {job_id} not done")
@@ -146,8 +154,7 @@ def test_subject_check_end_to_end(client):
     if not rep["enough_data"]:
         assert rep["verdict"] == "insufficient_data"
 
-    # 409 while one runs is hard to hit deterministically offline; instead
-    # verify the guard shape: an unknown source is rejected
+    # an unknown source is rejected
     r2 = c.post("/fairplay/subject/check",
                 json={"source": "chess", "username": "x"})
     assert r2.status_code == 422
@@ -156,3 +163,74 @@ def test_subject_check_end_to_end(client):
     r3 = c.get("/fairplay/subject/report",
                params={"source": "lichess", "username": "no_such_player"})
     assert r3.status_code == 404
+
+
+def _wait_running(c: TestClient, job_id: int, timeout=10.0) -> None:
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if c.get(f"/jobs/{job_id}").json()["status"] == "running":
+            return
+        time.sleep(0.05)
+    raise TimeoutError(f"job {job_id} never started")
+
+
+def test_subject_check_reuse_replace_cancel(client):
+    """Single-flight without the 409 dead-end: same player reuses the
+    running job, another player cancels it and replaces it, and an explicit
+    cancel stops a running check."""
+    c, _ = client
+    gate = threading.Event()
+    StubLichessAdapter.gate = gate
+    try:
+        # 1. two simultaneous clicks (React StrictMode double-fires the
+        # effect in dev) while the stub fetch holds the job in `running`:
+        # ONE job is created, one caller launches and the other reuses it
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            rs = list(ex.map(lambda _: c.post(
+                "/fairplay/subject/check",
+                json={"source": "lichess", "username": "Ludi_KZ"}), range(2)))
+        assert all(r.status_code == 200 for r in rs), [r.text for r in rs]
+        ids = {r.json()["job_id"] for r in rs}
+        assert len(ids) == 1, [r.json() for r in rs]
+        j1 = ids.pop()
+        assert sum(1 for r in rs if not r.json()["reused"]) == 1
+        _wait_running(c, j1)
+
+        # 2. same player again (any case) → the same job, reused: no 409,
+        # no duplicate fetch
+        r2 = c.post("/fairplay/subject/check",
+                    json={"source": "lichess", "username": "ludi_kz"})
+        assert r2.status_code == 200
+        assert r2.json()["job_id"] == j1 and r2.json()["reused"] is True
+
+        # 3. another player → the running job is cancelled, a new one starts
+        r3 = c.post("/fairplay/subject/check",
+                    json={"source": "lichess", "username": "Other_Player"})
+        assert r3.status_code == 200
+        j2 = r3.json()["job_id"]
+        assert j2 != j1 and r3.json()["replaced"] == j1
+
+        # release the fetch: j1 sees the cancel flag after its fetch and
+        # finishes cancelled; j2 then takes the lock and completes
+        gate.set()
+        assert _wait_job(c, j1)["status"] == "cancelled"
+        job2 = _wait_job(c, j2)
+        assert job2["status"] == "complete", job2["error"]
+
+        # 4. explicit cancel of a running check
+        gate.clear()
+        r4 = c.post("/fairplay/subject/check",
+                    json={"source": "lichess", "username": "Third_Player"})
+        j3 = r4.json()["job_id"]
+        _wait_running(c, j3)
+        rc = c.post("/fairplay/subject/cancel", json={"job_id": j3})
+        assert rc.status_code == 200 and rc.json()["cancel_requested"] is True
+        gate.set()
+        assert _wait_job(c, j3)["status"] == "cancelled"
+
+        # 5. unknown job → 404
+        r404 = c.post("/fairplay/subject/cancel", json={"job_id": 999999})
+        assert r404.status_code == 404
+    finally:
+        StubLichessAdapter.gate = None
+        gate.set()

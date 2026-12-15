@@ -5,6 +5,8 @@ import { FairPlayDot, SIGNAL_NAME } from "@/components/viewer/FairPlayDot";
 import { SiteIcon } from "@/components/SiteIcon";
 import { registerFr, useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/date";
+import { cancelSubjectCheck, getSubjectCheck, trackSubjectCheck,
+         useSubjectCheck } from "@/lib/subjectCheck";
 import { X, Loader2, RefreshCw, Star, TriangleAlert } from "lucide-react";
 
 // FR entries for the subject-check overlay (page-local; shared keys live in
@@ -55,6 +57,10 @@ registerFr({
   "re-check": "re-vérifier",
   "check failed: {error}": "vérification échouée : {error}",
   "{n} game(s) fetched": "{n} partie(s) récupérée(s)",
+  "Stop": "Arrêter",
+  "Retry": "Réessayer",
+  "Check cancelled.": "Vérification annulée.",
+  "Check in progress…": "Vérification en cours…",
 });
 
 const VERDICT_STYLE: Record<string, string> = {
@@ -76,81 +82,106 @@ function verdictLabel(verdict: string): string {
 }
 
 /** The subject-check overlay: queue the background check (fetch + ingest +
- * engine analysis of the player's recent games), poll the job, then show the
- * aggregated report. Opened from the game page's player card or the
- * fair-play page. `onOpenGame` lets a per-game row jump to the game view. */
-export function SubjectCheckPanel({ source, username, rating, limit = 20,
+ * engine analysis of the player's recent games), follow the job through the
+ * shared subjectCheck store (which keeps polling after the dialog closes),
+ * then show the aggregated report. Opened from the game page's player card
+ * or the fair-play page. Reopening the shield of a player whose check is
+ * still running attaches to that job; a check that finished this session
+ * replays its report without a new fetch. `onOpenGame` lets a per-game row
+ * jump to the game view. */
+export function SubjectCheckPanel({ source, username, rating = null, limit = 20,
                                     onOpenGame, onClose }: {
   source: string; username: string; rating?: number | null;
   limit?: number; onOpenGame?: (id: number) => void; onClose: () => void;
 }) {
   const t = useT();
-  const [phase, setPhase] = useState<"starting" | "running" | "done" | "error">("starting");
+  const active = useSubjectCheck();
+  const mine = active && active.source === source
+    && active.username.toLowerCase() === username.toLowerCase() ? active : null;
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [cursor, setCursor] = useState<{ fetched?: number; new_games?: number; analyzed?: number } | null>(null);
   const [report, setReport] = useState<SubjectReport | null>(null);
-  const jobId = useRef<number | null>(null);
-  const stopped = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const alive = useRef(true);
+  const reportFor = useRef<number | null>(null);    // job whose report is loaded
+  const launchedKey = useRef<string | null>(null);  // StrictMode double-effect guard
 
-  // one flow, driven twice: on mount, and by the re-check button (which
-  // resets the state and calls start again)
-  const start = useCallback(() => {
-    stopped.current = false;
-    setPhase("starting"); setReport(null); setError(null);
-    setCursor(null); jobId.current = null;
-    const tick = async () => {
-      if (stopped.current || jobId.current == null) return;
-      try {
-        const job = await api.job(jobId.current);
-        if (stopped.current) return;
-        if (job.status === "complete") {
-          setCursor(job.cursor ? JSON.parse(job.cursor) : null);
-          try {
-            setReport(await api.subjectReport(source, username, limit));
-            setPhase("done");
-          } catch (e) {
-            // 404 = the player has no games in the DB (the profile was
-            // empty or everything was already there un-analyzable)
-            setError(e instanceof Error ? e.message : String(e));
-            setPhase("error");
-          }
-          return;
-        }
-        if (job.status === "failed") {
-          setError(job.error ?? "check failed");
-          setPhase("error");
-          return;
-        }
-        timer.current = setTimeout(tick, job.status === "running" ? 1500 : 800);
-      } catch {
-        timer.current = setTimeout(tick, 2500);   // transient poll failure
-      }
-    };
-    (async () => {
-      try {
-        const r = await api.subjectCheck(source, username, limit);
-        if (stopped.current) return;
-        jobId.current = r.job_id;
-        setPhase("running");
-        tick();
-      } catch (e) {
-        if (stopped.current) return;
-        setError(e instanceof Error ? e.message : String(e));
-        setPhase("error");
-      }
-    })();
+  const launch = useCallback(async () => {
+    setStarting(true); setError(null); setReport(null);
+    reportFor.current = null;
+    try {
+      const r = await api.subjectCheck(source, username, limit);
+      // track even after unmount: the job keeps running server-side and the
+      // page spinner reads the store
+      trackSubjectCheck({ jobId: r.job_id, source, username, rating, limit });
+      if (!alive.current) return;
+      setStarting(false);
+    } catch (e) {
+      if (!alive.current) return;
+      setStarting(false);
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [source, username, limit, rating]);
+
+  const loadReport = useCallback(async (jobId: number) => {
+    if (reportFor.current === jobId) return;
+    reportFor.current = jobId;
+    try {
+      const r = await api.subjectReport(source, username, limit);
+      if (!alive.current) return;
+      setReport(r);
+    } catch (e) {
+      if (!alive.current) return;
+      setError(e instanceof Error ? e.message : String(e));
+    }
   }, [source, username, limit]);
 
+  // on mount (or subject change): attach to an in-flight / just-finished
+  // check for this player; otherwise launch one (the server cancels any
+  // other running check and starts this one — no 409 dead-end). The key
+  // guard makes React StrictMode's mount→cleanup→mount in dev fire ONE
+  // launch, not two.
   useEffect(() => {
-    start();
-    return () => {
-      stopped.current = true;
-      clearTimeout(timer.current);
-    };
-  }, [start]);
+    alive.current = true;
+    const key = `${source}\u0000${username.toLowerCase()}\u0000${limit}`;
+    const fresh = launchedKey.current !== key;
+    launchedKey.current = key;
+    if (fresh) {
+      setStarting(false); setError(null); setReport(null);
+      reportFor.current = null;
+      const st = getSubjectCheck();
+      const same = !!st
+        && st.source === source
+        && st.username.toLowerCase() === username.toLowerCase()
+        && (st.status === "queued" || st.status === "running"
+            || st.status === "complete");
+      if (!same) void launch();
+    }
+    return () => { alive.current = false; };
+  }, [source, username, limit, launch]);
+
+  // a completed job → fetch its report (also when attaching to a finished
+  // check from this session)
+  useEffect(() => {
+    if (mine?.status === "complete") void loadReport(mine.jobId);
+  }, [mine, loadReport]);
+
+  const stop = useCallback(() => {
+    if (!mine) return;
+    cancelSubjectCheck(mine.jobId).catch(() => { /* next poll shows reality */ });
+  }, [mine]);
+
+  const running = starting
+    || (mine != null && (mine.status === "queued" || mine.status === "running"));
 
   const standoutIds = new Set((report?.standouts ?? []).map((s) => s.game_id));
+  const retry = (
+    <div className="mt-2">
+      <Button size="sm" variant="outline" className="h-7 px-2 text-xs"
+              onClick={() => void launch()}>
+        {t("Retry")}
+      </Button>
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 sm:p-8"
@@ -174,33 +205,57 @@ export function SubjectCheckPanel({ source, username, rating, limit = 20,
         </div>
 
         <div className="max-h-[70vh] overflow-y-auto px-4 py-3">
-          {phase === "starting" && (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-              {t("Checking {username} — fetching their last {limit} games…",
-                 { username, limit })}
-            </p>
-          )}
-          {phase === "running" && (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-              {cursor?.fetched != null
-                ? t("{n} game(s) fetched", { n: cursor.fetched })
-                : t("Fetching games…")}
-              {cursor?.analyzed != null && cursor.analyzed > 0 && (
-                <> · {t("Analyzing with the engine…")}</>
+          {running && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 shrink-0 animate-spin" />
+              <span className="min-w-0 flex-1">
+                {starting || !mine?.cursor
+                  ? t("Checking {username} — fetching their last {limit} games…",
+                      { username, limit })
+                  : <>
+                      {mine.cursor.fetched != null
+                        ? t("{n} game(s) fetched", { n: mine.cursor.fetched })
+                        : t("Fetching games…")}
+                      {mine.cursor.analyzed != null && mine.cursor.analyzed > 0 && (
+                        <> · {t("Analyzing with the engine…")}</>
+                      )}
+                    </>}
+              </span>
+              {mine && !starting && (
+                <Button size="sm" variant="outline" className="h-7 shrink-0 px-2 text-xs"
+                        onClick={stop}>
+                  {t("Stop")}
+                </Button>
               )}
-            </p>
-          )}
-          {phase === "error" && (
-            <div className="flex items-start gap-2 text-sm text-[var(--error)]">
-              <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-              <span>{t("check failed: {error}", { error: error ?? "?" })}</span>
             </div>
           )}
-          {phase === "done" && report && (
+          {!running && mine?.status === "cancelled" && (
+            <div className="text-sm text-muted-foreground">
+              <p>{t("Check cancelled.")}</p>
+              {retry}
+            </div>
+          )}
+          {!running && mine?.status === "failed" && (
+            <div className="text-sm text-[var(--error)]">
+              <p className="flex items-start gap-2">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                <span>{t("check failed: {error}", { error: mine.error ?? "?" })}</span>
+              </p>
+              {retry}
+            </div>
+          )}
+          {error && (
+            <div className="text-sm text-[var(--error)]">
+              <p className="flex items-start gap-2">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                <span>{t("check failed: {error}", { error })}</span>
+              </p>
+              {retry}
+            </div>
+          )}
+          {!running && report && (
             <ReportView report={report} standoutIds={standoutIds}
-                        onOpenGame={onOpenGame} onRecheck={start} />
+                        onOpenGame={onOpenGame} onRecheck={() => void launch()} />
           )}
         </div>
       </div>

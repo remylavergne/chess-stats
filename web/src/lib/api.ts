@@ -103,6 +103,10 @@ export interface FairPlayFlagged {
 
 export type SubjectVerdict = "clear" | "watch" | "elevated" | "strong"
   | "insufficient_data";
+export interface SubjectCheckStart {
+  job_id: number; status: string;
+  reused?: boolean; replaced?: number | null;
+}
 export interface SubjectGame {
   game_id: number; color: "white" | "black"; time_class: string;
   start_utc: number | null; rating: number | null;
@@ -408,7 +412,17 @@ export interface OpeningBook {
 
 const j = async <T,>(url: string, init?: RequestInit): Promise<T> => {
   const r = await fetch(url, init);
-  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  if (!r.ok) {
+    const text = await r.text();
+    // FastAPI errors carry {"detail": "..."} — surface the sentence, never
+    // the raw JSON body (fall back to the status text for non-JSON replies)
+    let message = text || r.statusText;
+    try {
+      const body = JSON.parse(text);
+      if (body && typeof body.detail === "string") message = body.detail;
+    } catch { /* not JSON: keep the raw text */ }
+    throw new Error(message);
+  }
   return r.json();
 };
 
@@ -584,10 +598,16 @@ export const api = {
       `/api/fairplay/flagged?${new URLSearchParams(
         { account, summary: summary ? "1" : "0" })}`),
   subjectCheck: (source: string, username: string, limit = 20) =>
-    j<{ job_id: number; status: string }>("/api/fairplay/subject/check", {
+    j<SubjectCheckStart>("/api/fairplay/subject/check", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ source, username, limit }),
     }),
+  subjectCancel: (jobId: number) =>
+    j<{ job_id: number; status: string; cancel_requested: boolean }>(
+      "/api/fairplay/subject/cancel", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ job_id: jobId }),
+      }),
   subjectReport: (source: string, username: string, limit = 20) =>
     j<SubjectReport>(`/api/fairplay/subject/report?${new URLSearchParams(
       { source, username, limit: String(limit) })}`),

@@ -19,7 +19,8 @@ import { resultGlyph } from "@/components/viewer/bits";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
 import { SubjectCheckPanel } from "@/components/viewer/SubjectCheckPanel";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
-import { ShieldCheck } from "lucide-react";
+import { Loader2, ShieldCheck } from "lucide-react";
+import { isCheckRunning, useSubjectCheck } from "@/lib/subjectCheck";
 import { gamePgn } from "@/lib/pgn";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/date";
@@ -111,11 +112,17 @@ function PlayerCard({ a, color, linked, onCheck }: {
   onCheck?: (source: string, username: string, rating: number | null) => void;
 }) {
   const t = useT();
+  // unconditional hook call (a card can switch between games, and pgn
+  // imports have no source handle — the hook count must not vary)
+  const activeCheck = useSubjectCheck();
   const p = a.players[color];
   const glyph = resultGlyph(a.result, color);
   // the subject-check button targets the OPPONENT side only, and only when
   // the site handle is known (pgn imports have none)
   const canCheck = !p?.is_self && !!p?.source && !!p?.handle && !!onCheck;
+  // a check for this player still running (kept alive in the shared store
+  // when the dialog closes) → the shield becomes a spinner
+  const checking = !!p?.source && isCheckRunning(activeCheck, p.source, p.handle);
   const clock = (() => {
     for (let i = a.moves.length - 1; i >= 0; i--) {
       if (a.moves[i].ply % 2 === (color === "white" ? 0 : 1) && a.moves[i].clock_ms != null)
@@ -148,9 +155,11 @@ function PlayerCard({ a, color, linked, onCheck }: {
           {canCheck && (
             <button className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                     onClick={() => onCheck!(p!.source!, p!.handle!, p!.rating ?? null)}
-                    aria-label={t("Check this player")}
-                    title={t("Check this player")}>
-              <ShieldCheck className="size-3.5" />
+                    aria-label={checking ? t("Check in progress…") : t("Check this player")}
+                    title={checking ? t("Check in progress…") : t("Check this player")}>
+              {checking
+                ? <Loader2 className="size-3.5 animate-spin" />
+                : <ShieldCheck className="size-3.5" />}
             </button>
           )}
         </div>
