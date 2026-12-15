@@ -314,12 +314,17 @@ def generate_moment(conn: sqlite3.Connection, game_id: int, ply: int,
                     "body_md": row["body_md"], "model": row["model"],
                     "updated_utc": row["updated_utc"], "cached": True}
     payload = moment_payload(conn, game_id, ply, kind, policy, merged=merged)
+    cfg = llm_config.resolve(conn, owner)
+    # 1600 was the local-model cap but a reasoning model spends tokens on
+    # chain-of-thought before writing: let a higher Settings max_tokens
+    # through (chat() also retries once when the budget ran out empty)
     reply = chat(
         [{"role": "system",
           "content": MOMENT_SYSTEM + llm_config.language_instruction(lang)},
          {"role": "user", "content": json.dumps(payload)}],
-        conn=conn, max_tokens=1600, self_player_id=owner)
-    model = llm_config.resolve(conn, owner)["llm_model"]
+        conn=conn, max_tokens=max(cfg["max_tokens"], 1600),
+        self_player_id=owner)
+    model = cfg["llm_model"]
     text = _strip_fences(reply or "")
     lines = text.split("\n", 1)
     title = lines[0].strip() if len(lines) == 2 else None
@@ -491,14 +496,16 @@ def generate_debrief(conn: sqlite3.Connection, game_id: int,
                     "body_md": row["body_md"], "model": row["model"],
                     "updated_utc": row["updated_utc"], "cached": True}
     facts = debrief_payload(conn, game_id, policy)
+    cfg = llm_config.resolve(conn, owner)
     # 3400: the reasoning model spends tokens on chain-of-thought; 2200
-    # truncated a live report mid-section
+    # truncated a live report mid-section. A higher Settings max_tokens wins.
     reply = chat(
         [{"role": "system",
           "content": COACH_SYSTEM + llm_config.language_instruction(lang)},
          {"role": "user", "content": json.dumps(facts)}],
-        conn=conn, max_tokens=3400, self_player_id=owner)
-    model = llm_config.resolve(conn, owner)["llm_model"]
+        conn=conn, max_tokens=max(cfg["max_tokens"], 3400),
+        self_player_id=owner)
+    model = cfg["llm_model"]
     text = _strip_fences(reply or "")
     lines = text.split("\n", 1)
     title = lines[0].strip() if len(lines) == 2 else None
