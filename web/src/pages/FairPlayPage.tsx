@@ -6,7 +6,8 @@ import { SubjectCheckPanel } from "@/components/viewer/SubjectCheckPanel";
 import { SiteIcon } from "@/components/SiteIcon";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/date";
-import { Shield, ShieldCheck, Eye, AlertTriangle, ShieldAlert, HelpCircle, type LucideIcon } from "lucide-react";
+import { Shield, ShieldCheck, Eye, AlertTriangle, ShieldAlert, HelpCircle, Loader2, type LucideIcon } from "lucide-react";
+import { isCheckRunning, useSubjectCheck } from "@/lib/subjectCheck";
 
 // Page-local FR entries. Signal NAMES are registered by FairPlayDot (shared
 // source); this page adds the plain-language glossary + section copy. The ask
@@ -108,6 +109,9 @@ export function FairPlayPage({ user, onOpen }:
   const [offenders, setOffenders] = useState<RepeatOffender[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [subject, setSubject] = useState<{ source: string; username: string; rating: number | null } | null>(null);
+  // the in-flight subject check (keeps running when the dialog closes): its
+  // shield shows a spinner so the background work stays visible
+  const activeCheck = useSubjectCheck();
 
   useEffect(() => {
     if (!user) return;
@@ -226,9 +230,13 @@ export function FairPlayPage({ user, onOpen }:
                 <FairPlayDot fp={g.dual.strict} fpLoose={g.dual.loose} />
                 <button className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                         onClick={() => setSubject({ source: g.source, username: g.opponent!, rating: g.rating })}
-                        aria-label={t("Check this player")}
-                        title={t("Check this player")}>
-                  <ShieldCheck className="size-3.5" />
+                        aria-label={isCheckRunning(activeCheck, g.source, g.opponent)
+                          ? t("Check in progress…") : t("Check this player")}
+                        title={isCheckRunning(activeCheck, g.source, g.opponent)
+                          ? t("Check in progress…") : t("Check this player")}>
+                  {isCheckRunning(activeCheck, g.source, g.opponent)
+                    ? <Loader2 className="size-3.5 animate-spin" />
+                    : <ShieldCheck className="size-3.5" />}
                 </button>
                 <span className="flex gap-1 flex-wrap">
                   {g.dual.strict.signals
@@ -272,9 +280,13 @@ export function FairPlayPage({ user, onOpen }:
                   <button className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                           onClick={(e) => { e.preventDefault(); e.stopPropagation();
                                            setSubject({ source: o.source, username: o.username, rating: o.rating }); }}
-                          aria-label={t("Check this player")}
-                          title={t("Check this player")}>
-                    <ShieldCheck className="size-3.5" />
+                          aria-label={isCheckRunning(activeCheck, o.source, o.username)
+                            ? t("Check in progress…") : t("Check this player")}
+                          title={isCheckRunning(activeCheck, o.source, o.username)
+                            ? t("Check in progress…") : t("Check this player")}>
+                    {isCheckRunning(activeCheck, o.source, o.username)
+                      ? <Loader2 className="size-3.5 animate-spin" />
+                      : <ShieldCheck className="size-3.5" />}
                   </button>
                 </summary>
                 <div className="mt-1 flex gap-2 flex-wrap pl-5">

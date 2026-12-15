@@ -258,7 +258,12 @@ Dates refer to when it shipped (see CHANGELOG.md).
   vary, assistance is steady), and a 120-counted-decisions guard — below it
   the report says "insufficient data" instead of concluding. Counted
   decisions are contested, non-forced, in-play moves past the opening book
-  (the games' book-exit ply). One check runs at a time; the report is a pure
+  (the games' book-exit ply). One check runs at a time: the check keeps
+  running when the dialog closes (a spinner replaces the shield on the
+  player's row/card until it ends); reopening the same shield re-attaches
+  to the running job, while starting another player cancels the previous
+  check and launches the new one; a Stop button in the dialog aborts the
+  running check (work already analyzed stays cached). The report is a pure
   read over the DB, recomputed on demand. *Use: when one game flags an
   opponent, check whether their whole recent play does — without touching
   your own stats.*

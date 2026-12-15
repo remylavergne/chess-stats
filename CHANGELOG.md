@@ -5,6 +5,30 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-15
+- **Subject check UX — no more 409 JSON dead-end; stop / replace / progress
+  feedback** — clicking a shield, closing the dialog and clicking another
+  shield showed a raw `409 {"detail":"a subject check … is already running"}`
+  inside the dialog (the job kept running in the background with no visible
+  trace). Now: `POST /fairplay/subject/check` never 409s — the same player
+  returns the running job (`reused`), another player cancels the running
+  one and starts the new one (`replaced`); `POST /fairplay/subject/cancel`
+  stops a queued/running check (worker reads the flag after the fetch and
+  between 4-game analysis chunks; work done stays cached); the select-active
+  → cancel → create sequence is serialized by a mutex so concurrent clicks
+  (React StrictMode double-fires the mount effect in dev) create one job,
+  and stale queued/running `subject_check` rows are failed at startup
+  ("interrupted by restart"). Frontend: a shared `subjectCheck` store keeps
+  polling the job after the dialog closes, the row's shield (fair-play
+  page) and the player card's shield (game page) turn into a spinner while
+  that player's check runs; the dialog attaches to a running/finished check
+  for the same player instead of re-fetching, has a **Stop** button, shows
+  "Check cancelled." + Retry, and the API client now surfaces FastAPI's
+  `detail` sentence instead of raw JSON (every endpoint benefits).
+  Tests: concurrent double-POST → one job; same player → reused; another
+  player → replaced + old cancelled; explicit cancel; 404. Verified in the
+  browser: guxtapix check → close dialog (spinner on row) → Haroldinio07
+  shield → clean dialog, guxtapix job `cancelled`, Haroldinio07 report
+  renders; enazlian → Stop → "Check cancelled." + Retry.
 - **Fair-play reference pool — Lichess open-database sample per Elo band** —
   the percentiles and "expected by chance" rate used to be computed from
   your own ~650 games (almost all below 400 Elo: bands above ~900 had next
