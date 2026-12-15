@@ -5,6 +5,20 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-15
+- **Landing page refresh — new screenshots, subject-check & fair-play cards,
+  quickstart, honest local claim** — the bento no longer reuses the hero
+  postcard crops: five fresh live captures (game list, moment card with the
+  clock + coach text, drill position, recurring mistake cluster, fair-play
+  flagged list) plus a subject-check dialog crop (`landing/assets/frag-
+  games/coach/drills/patterns/fairplay/subject.png`), rounded out with two
+  new feature cards (check any opponent's last 20 games against the Elo-band
+  reference pool; fair-play suspicion signals) replacing the old text-only
+  accent cell. "100 % local — nothing uploaded" became "your games stay
+  local / stay on disk" so the claim no longer contradicts the optional
+  remote LLM endpoint (the local band says it explicitly). New "Run it
+  locally" block with the `make setup` / `make dev` commands and a README
+  link. Hero copy tightened ("Your whole chess history, coached."), ribbon
+  gained the subject-check chip.
 - **Settings page — sticky section menu** — the page was one long scroll of
   12 cards; it now has a sticky navigation: a vertical menu on desktop
   (Account, Language, Explanations, Chat model, Embeddings, Automatic sync,
