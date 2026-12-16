@@ -61,8 +61,8 @@ registerFr({
   "A snapshot is a complete verified copy of everything (games, analysis, settings). Restore = stop the app, copy the snapshot over the live database file (the path on the Database card), start again.":
     "Une copie est un double complet et vérifié de tout (parties, analyses, réglages). Restaurer = arrêter l’application, remplacer le fichier de la base (chemin sur la carte Base) par la copie, puis redémarrer.",
   "{n} opponent account(s) on record": "{n} compte(s) adverse(s) enregistré(s)",
-  "Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted or renamed — the handle 404s), and last-seen timestamps. “unknown” = a network failure, never counted as closed.":
-    "Aucun site ne publie d’état « signalé comme tricheur » — ce qui est détectable : fermé (banni ou fermé à la main, chess.com l’indique), disparu (supprimé ou renommé — le pseudo renvoie un 404), et les dates de dernière connexion. « inconnu » = un échec réseau, jamais compté comme fermé.",
+  "Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted — a renamed chess.com handle is re-checked under its new name first), and last-seen timestamps. “unknown” = a network failure, never counted as closed.":
+    "Aucun site ne publie d’état « signalé comme tricheur » — ce qui est détectable : fermé (banni ou fermé à la main, chess.com l’indique), disparu (supprimé — un pseudo chess.com renommé est d’abord revérifié sous son nouveau nom), et les dates de dernière connexion. « inconnu » = un échec réseau, jamais compté comme fermé.",
   "Which model writes the coach debriefs, moment explanations and reports, and which model embeds positions for the Patterns page. Saved in the database and used on the next call — no restart. Resolution per field: saved value > environment variable (CHESSSTATS_LLM_URL / _LLM_MODEL / _EMBED_URL) > built-in default.":
     "Quel modèle écrit les bilans du coach, les explications de moment et les rapports, et quel modèle encode les positions pour la page Habitudes. Enregistré en base et utilisé au prochain appel — sans redémarrage. Résolution par champ : valeur enregistrée > variable d’environnement (CHESSSTATS_LLM_URL / _LLM_MODEL / _EMBED_URL) > valeur par défaut.",
   "Chat model": "Modèle de chat",
@@ -823,7 +823,7 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          {t("Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted or renamed — the handle 404s), and last-seen timestamps. “unknown” = a network failure, never counted as closed.")}
+          {t("Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted — a renamed chess.com handle is re-checked under its new name first), and last-seen timestamps. “unknown” = a network failure, never counted as closed.")}
         </p>
         {report && report.accounts.length > 0 && (
           <p className="text-xs text-muted-foreground">

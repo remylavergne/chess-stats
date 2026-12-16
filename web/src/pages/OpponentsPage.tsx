@@ -10,8 +10,8 @@ registerFr({
   opponents: "adversaires",
   opp: "adv.",
   "Opponents — account watch": "Adversaires — veille des comptes",
-  "The watch checks the account of every opponent you have played and records when it turns bad: closed (banned or hand-closed) or gone (deleted or renamed). This page lists the accounts that went bad and every game you played against them. Configure the sweep — on/off, interval, run now — in Settings.":
-    "La veille vérifie le compte de chaque adversaire rencontré et enregistre le moment où il tourne au mauvais statut : fermé (banni ou fermé à la main) ou disparu (supprimé ou renommé). Cette page liste les comptes devenus mauvais et toutes les parties jouées contre eux. Réglez la vérification — activation, intervalle, lancement manuel — dans Réglages.",
+  "The watch checks the account of every opponent you have played and records when it turns bad: closed (banned or hand-closed) or gone (deleted). This page lists the accounts that went bad and every game you played against them. Configure the sweep — on/off, interval, run now — in Settings.":
+    "La veille vérifie le compte de chaque adversaire rencontré et enregistre le moment où il tourne au mauvais statut : fermé (banni ou fermé à la main) ou disparu (supprimé). Un compte renommé est vérifié sous son nouveau nom avant d’être marqué disparu. Cette page liste les comptes devenus mauvais et toutes les parties jouées contre eux. Réglez la vérification — activation, intervalle, lancement manuel — dans Réglages.",
   "Closed / gone accounts — {n} game(s) you played against them":
     "Comptes fermés / disparus — {n} partie(s) jouée(s) contre eux",
   "{when}": "{when}",
@@ -44,7 +44,7 @@ export function OpponentsPage({ onOpen }: { onOpen: (id: number) => void }) {
       <div>
         <h1 className="text-lg font-semibold">{t("Opponents — account watch")}</h1>
         <p className="text-sm text-muted-foreground">
-          {t("The watch checks the account of every opponent you have played and records when it turns bad: closed (banned or hand-closed) or gone (deleted or renamed). This page lists the accounts that went bad and every game you played against them. Configure the sweep — on/off, interval, run now — in Settings.")}
+          {t("The watch checks the account of every opponent you have played and records when it turns bad: closed (banned or hand-closed) or gone (deleted). This page lists the accounts that went bad and every game you played against them. Configure the sweep — on/off, interval, run now — in Settings.")}
         </p>
       </div>
 

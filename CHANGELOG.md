@@ -5,6 +5,26 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-15
+- **Opponent account watch — chess.com renames detected before `gone`** —
+  a renamed chess.com handle 404s under its old name, so the sweep marked
+  a rename as `gone`. On a 404 the sweep now re-reads the archive month of
+  your latest game against that handle: the fresh archive carries the new
+  username; if it answers under the same `player_id`, the row records the
+  real status (`open` / `closed`) with `status_detail = "renamed:<new>"`
+  instead of `gone`. Unchanged name, game missing from the archive, HTTP
+  failure or a different `player_id` still mean `gone` (no false rename).
+  Terrifyy → tashfixx and ikii800 → fikrim90 re-checked live: both `open`,
+  out of the closed/gone report.
+- **Opponent account watch — reference games excluded, fair-play bans
+  detected** — the Lichess reference sample (1,903 games, 3,259 handles)
+  leaked into `opponents.opponents()`: a sweep would have polled every
+  sample player (~1 h of requests) instead of your 705 real opponents;
+  `is_reference = 0` now filters both the sweep queue and the
+  closed-account report's game lookup. Separately, chess.com reports
+  fair-play bans as `status: "closed:fair_play_violations"` with **no**
+  `isClosed` key — the probe only read `isClosed`, so a banned player
+  (blinow, game 631) was recorded as `open`; the probe now reads both.
+  A manual sweep (705 handles) found blinow plus 2 `gone` accounts.
 - **chess.com adapter — polite retry on throttling / transient errors** —
   after chess.com's origin threw a Cloudflare 520 + "Server cooldown in 44s"
   page on a browser hit (api.chess.com was fine: the refresh job completed),

@@ -24,11 +24,17 @@ class FakeResp:
 
 
 class FakeClient:
-    """Routes by the handle at the end of the request URL."""
-    def __init__(self, table):
+    """Routes by the handle at the end of the request URL; archive URLs
+    (/games/YYYY/MM) answer from the separate archives map."""
+    def __init__(self, table, archives=None):
         self._table = table
+        self._archives = archives or {}
 
     def get(self, url, headers=None):
+        if "/games/" in url:
+            if url not in self._archives:
+                return FakeResp(404, None)
+            return FakeResp(200, self._archives[url])
         username = url.rsplit("/", 1)[-1]
         if username not in self._table:
             return FakeResp(404, None)
@@ -36,12 +42,13 @@ class FakeClient:
 
 
 class FakeAdapter:
-    def __init__(self, table):
-        self._client = FakeClient(table)
+    def __init__(self, table, archives=None):
+        self._client = FakeClient(table, archives)
 
 
-def _adapters(cc, lc):
-    return {"chesscom": FakeAdapter(cc), "lichess": FakeAdapter(lc)}
+def _adapters(cc, lc, archives=None):
+    return {"chesscom": FakeAdapter(cc, archives),
+            "lichess": FakeAdapter(lc)}
 
 
 def _db(tmp_path):
@@ -138,3 +145,149 @@ def test_closed_report_only_bad_accounts_with_games(tmp_path):
     assert acc["win"] == 1  # opponent seat (black) lost to my 'white' win
     assert acc["games"][0]["game_id"] == 1
     assert all(a["status"] in ("closed", "gone") for a in rep["accounts"])
+
+
+def test_chesscom_status_string_closed_detected():
+    """chess.com reports fair-play bans as status='closed:fair_play_violations'
+    with NO isClosed key (verified live 2026-12-15 on blinow). The probe must
+    read the status string, not only isClosed."""
+    a = _adapters(
+        {"cheater": {"player_id": 606614338,
+                     "status": "closed:fair_play_violations",
+                     "username": "cheater"},
+         "normal": {"player_id": 1, "status": "basic", "username": "normal"}},
+        {})
+    st = opponents.check_one(a, "chesscom", "cheater")
+    assert st["status"] == "closed"
+    assert st["status_detail"] == "closed:fair_play_violations"
+    assert st["site_id"] == "606614338"
+    assert opponents.check_one(a, "chesscom", "normal")["status"] == "open"
+
+
+def test_reference_games_are_not_opponents(tmp_path):
+    """The Lichess reference sample (game.is_reference=1) is not an opponent
+    you faced: its handles never enter the sweep, and even a watched handle
+    must not gather reference games into the closed-account report."""
+    conn = _db(tmp_path)
+    conn.execute(
+        """INSERT INTO player(id,name,kind,account_id,source,source_username)
+           VALUES(9,'sampleguy','opponent',NULL,'chesscom','sampleguy')""")
+    conn.execute(
+        """INSERT INTO game(id,source,source_game_id,start_utc,result,
+                            is_reference)
+           VALUES(9,'chesscom','r1',?,'white',1)""", (NOW,))
+    conn.execute("INSERT INTO game_player(game_id,player_id,color)"
+                 "VALUES(9,9,'black')")
+    conn.commit()
+    a = _adapters(
+        {"closedguy": {"player_id": 900, "isClosed": True,
+                       "username": "closedguy"},
+         "shellguy": {"player_id": 111, "username": "shellguy"},
+         "sampleguy": {"player_id": 901, "isClosed": True,
+                       "username": "sampleguy"}},
+        {"renamedguy": {"id": "renamedguy", "username": "renamedguy"}})
+    assert ("chesscom", "sampleguy") not in opponents.opponents(conn)
+    opponents.sweep(conn, sleep_s={}, adapters=a)
+    assert "sampleguy" not in _rows(conn)
+    conn.execute(
+        """INSERT INTO opponent_watch(source,username,status,status_detail,
+                                      site_id,first_seen_utc,last_checked_utc,
+                                      last_status_utc)
+           VALUES('chesscom','sampleguy','closed',
+                  'closed:fair_play_violations','901',?,?,?)""",
+        (NOW, NOW, NOW))
+    conn.commit()
+    rep = opponents.closed_report(conn)
+    assert {a["username"] for a in rep["accounts"]} == {"closedguy"}
+
+
+def _archive_url(start_utc_ms, self_handle="me"):
+    from datetime import datetime, timezone
+    month = datetime.fromtimestamp(
+        start_utc_ms / 1000, timezone.utc).strftime("%Y/%m")
+    return f"https://api.chess.com/pub/player/{self_handle}/games/{month}"
+
+
+def _renamed_archives(new_name, uuid="u2"):
+    return {_archive_url(NOW - 3): {"games": [{
+        "uuid": uuid,
+        "white": {"username": "me"},
+        "black": {"username": new_name}}]}}
+
+
+def test_chesscom_rename_is_not_gone(tmp_path):
+    """chess.com 404s a renamed handle, but a fresh archive read of one of
+    your games shows the new username under the same player_id — the sweep
+    records open/closed + renamed:<new> instead of gone."""
+    conn = _db(tmp_path)
+    opponents.sweep(conn, sleep_s={}, adapters=_adapters(
+        {"closedguy": {"player_id": 900, "isClosed": True,
+                       "username": "closedguy"},
+         "shellguy": {"player_id": 111, "username": "shellguy"}},
+        {"renamedguy": {"id": "renamedguy", "username": "renamedguy"}}))
+    assert _rows(conn)["shellguy"]["site_id"] == "111"
+
+    a = _adapters(
+        {"closedguy": {"player_id": 900, "isClosed": True,
+                       "username": "closedguy"},
+         "newshell": {"player_id": 111, "status": "basic",
+                      "username": "newshell"}},
+        {"renamedguy": {"id": "renamedguy", "username": "renamedguy"}},
+        archives=_renamed_archives("newshell"))
+    r = opponents.sweep(conn, sleep_s={}, adapters=a)
+    assert r["gone"] == 0
+    row = conn.execute(
+        "SELECT status, status_detail FROM opponent_watch"
+        " WHERE username='shellguy'").fetchone()
+    assert row["status"] == "open"
+    assert row["status_detail"] == "renamed:newshell"
+
+    # the renamed account turned closed: rename detail + closed status
+    a2 = _adapters(
+        {"closedguy": {"player_id": 900, "isClosed": True,
+                       "username": "closedguy"},
+         "newshell": {"player_id": 111, "isClosed": True,
+                      "username": "newshell"}},
+        {"renamedguy": {"id": "renamedguy", "username": "renamedguy"}},
+        archives=_renamed_archives("newshell"))
+    opponents.sweep(conn, sleep_s={}, adapters=a2)
+    row = conn.execute(
+        "SELECT status, status_detail FROM opponent_watch"
+        " WHERE username='shellguy'").fetchone()
+    assert row["status"] == "closed"
+    assert row["status_detail"] == "renamed:newshell"
+
+
+def test_chesscom_gone_stays_gone_when_rename_unprovable(tmp_path):
+    """No archive, game missing from it, or a new handle pointing at a
+    different player_id → still gone (never a false rename)."""
+    conn = _db(tmp_path)
+    base = {"closedguy": {"player_id": 900, "isClosed": True,
+                          "username": "closedguy"},
+            "shellguy": {"player_id": 111, "username": "shellguy"}}
+    lc = {"renamedguy": {"id": "renamedguy", "username": "renamedguy"}}
+    opponents.sweep(conn, sleep_s={}, adapters=_adapters(base, lc))
+
+    # archive has no game with that uuid → gone
+    a1 = _adapters(
+        {"closedguy": base["closedguy"],
+         "newshell": {"player_id": 111, "username": "newshell"}},
+        lc, archives=_renamed_archives("newshell", uuid="other"))
+    opponents.sweep(conn, sleep_s={}, adapters=a1)
+    assert conn.execute(
+        "SELECT status FROM opponent_watch WHERE username='shellguy'"
+    ).fetchone()["status"] == "gone"
+
+    # new handle answers under a DIFFERENT player_id (name recycled, not
+    # a rename of our opponent) → gone
+    (tmp_path / "second").mkdir()
+    conn2 = _db(tmp_path / "second")
+    opponents.sweep(conn2, sleep_s={}, adapters=_adapters(base, lc))
+    a2 = _adapters(
+        {"closedguy": base["closedguy"],
+         "newshell": {"player_id": 222, "username": "newshell"}},
+        lc, archives=_renamed_archives("newshell"))
+    opponents.sweep(conn2, sleep_s={}, adapters=a2)
+    assert conn2.execute(
+        "SELECT status FROM opponent_watch WHERE username='shellguy'"
+    ).fetchone()["status"] == "gone"
