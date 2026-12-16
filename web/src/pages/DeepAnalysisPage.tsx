@@ -228,8 +228,8 @@ export function DeepAnalysisPage({ user, onOpen }: {
                     <button key={`${d.game_id}-${d.ply}`} onClick={() => onOpen(d.game_id)}
                             title={t("click to open the game and its eval curve")}
                             className="flex items-center gap-2 w-full text-left px-2 py-1 rounded-md hover:bg-muted/60 transition-colors cursor-pointer text-sm">
-                      <span className="font-mono text-xs text-muted-foreground w-14">
-                        {t("move {n}", { n: d.move_no })}
+                      <span className="font-mono text-xs text-muted-foreground shrink-0">
+                        {t("move {n}", { n: d.move_no })} {d.san}
                       </span>
                       <span className="flex-1 text-muted-foreground">{t(d.phase)}</span>
                       <span className="font-mono font-semibold" style={{ color: "var(--error)" }}>

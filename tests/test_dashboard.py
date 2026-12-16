@@ -99,7 +99,29 @@ def test_overview_shape_and_ranges(client):
     for side in ("white", "black"):
         assert 0.0 <= o["accuracy"].get(side, 0.0) <= 100.0
     assert sum(o["label_counts"].values()) == sum(o["plies"].values())
+    # errors/game is total big errors over ALL analyzed games (not the mean
+    # over error-bearing games only): clean games count in the denominator
+    big = o["label_counts"].get("blunder", 0) + o["label_counts"].get("mistake", 0)
+    analyzed = conn_games_with_labels(client[1])
+    assert o["big_errors_per_game"] == pytest.approx(round(big / analyzed, 2))
     assert c.get("/dashboard/overview", params={"account": "nobody"}).status_code == 404
+
+
+def conn_games_with_labels(db):
+    """Games that have at least one labeled move for SELF (analyzed games)."""
+    from chessstats.db import open_db
+    conn = open_db(db)
+    try:
+        return conn.execute(
+            "SELECT COUNT(DISTINCT g.id) FROM game g JOIN game_player gp"
+            " ON gp.game_id=g.id JOIN player p ON p.id=gp.player_id"
+            " JOIN move m ON m.game_id=g.id JOIN move_label ml"
+            " ON ml.move_id=m.id AND ml.policy_id=(SELECT id FROM label_policy"
+            " WHERE name='chesscom_like_v2')"
+            " AND gp.color=(CASE WHEN m.ply%2=0 THEN 'white' ELSE 'black' END)"
+            " WHERE p.kind='self' AND p.source_username=?", (USERNAME,)).fetchone()[0]
+    finally:
+        conn.close()
 
 
 def test_accuracy_trend_matches_python_model(client):
