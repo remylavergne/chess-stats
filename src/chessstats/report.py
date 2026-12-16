@@ -389,7 +389,18 @@ def history(conn: sqlite3.Connection,
             f"SELECT {cols} FROM coach_report WHERE lang=?"
             " ORDER BY id DESC", (lang,)).fetchall()
     out = []
+    seen_periods: set[tuple[int, int]] = set()
+    DAY_MS = 86_400_000
     for r in rows:
+        # rows are newest-first: keep the latest report per period so
+        # regenerated duplicates don't stack identical buttons / chart points.
+        # Regenerating a day later shifts the bounds by seconds, so key on
+        # the end calendar day + the window span instead of exact timestamps.
+        period = (r["period_end_utc"] // DAY_MS,
+                  r["period_end_utc"] - r["period_start_utc"])
+        if period in seen_periods:
+            continue
+        seen_periods.add(period)
         d = {k: r[k] for k in ("id", "period_start_utc",
                                "period_end_utc", "model", "title",
                                "created_utc")}

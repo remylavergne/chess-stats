@@ -110,6 +110,35 @@ def _row(db, q, *args):
         conn.close()
 
 
+def test_history_dedupes_regenerated_periods(client):
+    c, db = client
+    conn = open_db(db)
+    try:
+        row = conn.execute(
+            "SELECT * FROM coach_report ORDER BY id DESC LIMIT 1").fetchone()
+        assert row is not None
+        # regenerated a moment later: same calendar end day and window span,
+        # bounds shifted by a couple of seconds
+        shift = 2000
+        cur = conn.execute(
+            "INSERT INTO coach_report(period_start_utc, period_end_utc, model,"
+            " title, stats_payload, report_md, lang, player_id, created_utc)"
+            " VALUES(?,?,?,?,?,?,?,?,?)",
+            (row["period_start_utc"] + shift, row["period_end_utc"] + shift,
+             "dup-model", "DUP TITLE", row["stats_payload"], "DUP MD",
+             row["lang"], row["player_id"], row["created_utc"] + 1))
+        dup_id = cur.lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+    hist = c.get("/report/history", params={"account": USERNAME}).json()
+    days = [(h["period_end_utc"] // 86_400_000,
+             h["period_end_utc"] - h["period_start_utc"]) for h in hist]
+    assert len(days) == len(set(days))
+    # newest report of the period wins (the duplicate just inserted)
+    assert hist[0]["id"] == dup_id and hist[0]["title"] == "DUP TITLE"
+
+
 def test_report_no_games_404(client, monkeypatch):
     c, _ = client
     monkeypatch.setattr(report, "chat", lambda msgs, **kw: "x")

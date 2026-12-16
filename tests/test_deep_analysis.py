@@ -130,6 +130,11 @@ def test_material_trajectory_structure(conn):
         assert set(ph) == {"phase", "plies", "avg_balance", "ahead_pct", "down_pct"}
         assert 0 <= ph["ahead_pct"] <= 100 and 0 <= ph["down_pct"] <= 100
     assert isinstance(out["worst_drops"], list)
+    for d in out["worst_drops"]:
+        # only drops caused by MY own error move, never a clean move followed
+        # by the opponent's reply (promotion etc.)
+        assert d["label"] in ("inaccuracy", "mistake", "blunder")
+        assert d["san"]
 
 
 def test_eval_curve_structure(conn):

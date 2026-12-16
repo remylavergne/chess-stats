@@ -115,7 +115,7 @@ def material_trajectory(conn: sqlite3.Connection, account: str,
     me, pol = _self_player(conn, account), _policy(conn, policy)
     where, params = _window(months, time_class)
     rows = conn.execute(
-        f"""SELECT m.game_id, m.ply, gp.color AS color, g.result,
+        f"""SELECT m.game_id, m.ply, m.san AS san, gp.color AS color, g.result,
                    pp.fen AS fen_before, np.fen AS fen_after,
                    pos.piece_count AS piece_count, ml.label AS label
             FROM move m
@@ -140,16 +140,21 @@ def material_trajectory(conn: sqlite3.Connection, account: str,
         bal = _balance(r["fen_before"], color)
         phase_bal[_phase(r["piece_count"])].append(bal)
         games.setdefault(r["game_id"], []).append(
-            (r["ply"], bal, _phase(r["piece_count"]), r["label"]))
+            (r["ply"], bal, _phase(r["piece_count"]), r["label"], r["san"]))
     drops: list[dict] = []
     closing: list[int] = []
     for gid, seq in games.items():
         closing.append(seq[-1][1])
-        for (ply0, bal0, ph0, _lab0), (ply1, bal1, _ph1, _lab1) in zip(seq, seq[1:]):
+        for (ply0, bal0, ph0, lab0, san0), (ply1, bal1, _ph1, _lab1, _san1) in \
+                zip(seq, seq[1:]):
             delta = bal1 - bal0
-            if delta <= -2:
+            # the balance delta spans my move + the opponent's reply, so only
+            # attribute it when MY move was the error (a clean Best/Good move
+            # followed by an opponent promotion is not my drop)
+            if delta <= -2 and lab0 in ("blunder", "mistake", "inaccuracy"):
                 drops.append({"game_id": gid, "ply": ply0, "move_no": ply0 // 2 + 1,
-                              "phase": ph0, "drop": delta, "label": _lab0})
+                              "san": san0, "phase": ph0, "drop": delta,
+                              "label": lab0})
     drops.sort(key=lambda d: d["drop"])
     return {
         "policy": policy,

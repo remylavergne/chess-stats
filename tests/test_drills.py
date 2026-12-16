@@ -183,6 +183,13 @@ def test_stats_track_deck_and_due(client):
     with open_db(db) as conn:
         rows = conn.execute("SELECT due_utc FROM drill_state").fetchall()
         drilled = len(rows)
+        tot = conn.execute(
+            "SELECT COALESCE(SUM(drills),0) AS a, COALESCE(SUM(hits),0) AS h"
+            " FROM drill_day").fetchone()
+    # all-time hits/misses are the drill_day totals, not the last result of
+    # each card (drill_state only keeps the cards, not every attempt)
+    assert s["hits"] == tot["h"]
+    assert s["hits"] + s["misses"] == tot["a"]
     # each test pulled a fresh item: the first gets scheduled out of the
     # fresh tier, so the next queue head is a different move
     # (practice attempts grade but create no drill_state rows)

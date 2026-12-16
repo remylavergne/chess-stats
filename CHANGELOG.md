@@ -4,7 +4,20 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
-## 2026-12-15
+## 2026-12-16
+- **App tour — four data bugs fixed** —
+  (1) Dashboard *errors / game* averaged big errors only over games that
+  HAD an error (5.36 instead of 4.87/4.9): now total big errors over all
+  analyzed games, matching the games strip. (2) Drills header showed
+  "drilled all-time 15 · hits/misses 10/5" — those were the last result
+  per card in `drill_state`; all-time now sums `drill_day` (49 attempts,
+  24 hits / 25 misses). (3) Deep analysis *worst material drops* labelled
+  the user's move while the balance delta spans the opponent's reply
+  ("Best −13" when the opponent promoted): drops now only kept when the
+  user's own move was inaccuracy/mistake/blunder, and the played SAN is
+  shown. (4) Coach *past reports* stacked regenerated duplicates for the
+  same period (3× 01/12/2026): history now keeps the newest report per
+  period.
 - **Opponent account watch — chess.com renames detected before `gone`** —
   a renamed chess.com handle 404s under its old name, so the sweep marked
   a rename as `gone`. On a 404 the sweep now re-reads the archive month of

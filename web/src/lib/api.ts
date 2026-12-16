@@ -254,7 +254,7 @@ export interface PatternReport {
 }
 
 export interface MaterialDrop {
-  game_id: number; ply: number; move_no: number;
+  game_id: number; ply: number; move_no: number; san: string;
   phase: string; drop: number; label: Label;
 }
 export interface EngineBest {

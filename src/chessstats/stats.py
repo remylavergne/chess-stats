@@ -77,17 +77,19 @@ def overview(conn: sqlite3.Connection, account: str,
            JOIN game_player gp ON gp.game_id=g.id AND gp.color =
                 (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
            WHERE gp.player_id=? GROUP BY ml.label""", (pol, me)).fetchall()
-    per_game_errors = conn.execute(
-        """SELECT AVG(errs) AS avg_big_errors FROM (
-             SELECT COUNT(*) AS errs FROM move m
-             JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+    # total big errors over ALL analyzed games (clean games count in the
+    # denominator; averaging per error-bearing game inflated the tile)
+    big_errors = conn.execute(
+        """SELECT SUM(ml.label IN ('blunder','mistake')) AS errs,
+                  COUNT(DISTINCT g.id) AS analyzed
+           FROM move m
+           JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
             AND ml.eval_run_id=(SELECT eval_run_id FROM analysis_state
                                  WHERE game_id=m.game_id AND status='complete')
-             JOIN game g ON g.id=m.game_id
-             JOIN game_player gp ON gp.game_id=g.id AND gp.color =
-                  (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
-             WHERE gp.player_id=? AND ml.label IN ('blunder','mistake')
-             GROUP BY g.id)""", (pol, me)).fetchone()
+           JOIN game g ON g.id=m.game_id
+           JOIN game_player gp ON gp.game_id=g.id AND gp.color =
+                (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
+           WHERE gp.player_id=?""", (pol, me)).fetchone()
     # lichess-scale accuracy (game_lichess_accuracy: one row per analyzed
     # game; AVG over the games where this account played that color)
     lacc = conn.execute(
@@ -109,8 +111,8 @@ def overview(conn: sqlite3.Connection, account: str,
         "lichess_accuracy": {r["color"]: round(r["acc"], 1)
                              for r in lacc if r["acc"] is not None},
         "plies": {r["color"]: r["plies"] for r in acc},
-        "big_errors_per_game": round(per_game_errors["avg_big_errors"], 2)
-        if per_game_errors["avg_big_errors"] is not None else 0.0,
+        "big_errors_per_game": round(big_errors["errs"] / big_errors["analyzed"], 2)
+        if big_errors["analyzed"] else 0.0,
         "label_counts": {r["label"]: r["n"] for r in labels},
     }
 

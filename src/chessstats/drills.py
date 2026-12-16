@@ -352,9 +352,7 @@ def stats(conn, account: str, policy: str = "chesscom_like_v2") -> dict:
         """SELECT COUNT(*) AS candidates,
                   SUM(CASE WHEN ds.move_id IS NULL THEN 1 ELSE 0 END) AS fresh,
                   SUM(CASE WHEN ds.due_utc <= ? THEN 1 ELSE 0 END) AS due,
-                  SUM(CASE WHEN ds.interval_min >= ? THEN 1 ELSE 0 END) AS mastered,
-                  SUM(CASE WHEN ds.last_result='hit' THEN 1 ELSE 0 END) AS hits,
-                  SUM(CASE WHEN ds.last_result='miss' THEN 1 ELSE 0 END) AS misses
+                  SUM(CASE WHEN ds.interval_min >= ? THEN 1 ELSE 0 END) AS mastered
            FROM move_label ml
            JOIN move m ON m.id=ml.move_id
            JOIN game g ON g.id=m.game_id AND g.rules='chess'
@@ -366,9 +364,15 @@ def stats(conn, account: str, policy: str = "chesscom_like_v2") -> dict:
                                  WHERE game_id=g.id AND status='complete')
              AND json_extract(ml.reason,'$.engine_best_uci') IS NOT NULL""",
         (now, MASTERED_MIN, me, pol)).fetchone()
+    # all-time graded attempts come from drill_day, not the last result per
+    # card: drill_state only keeps 15 cards, drill_day keeps every attempt
+    alltime = conn.execute(
+        "SELECT COALESCE(SUM(drills),0) AS attempts,"
+        " COALESCE(SUM(hits),0) AS hits FROM drill_day").fetchone()
     out = {"candidates": counts["candidates"], "fresh": counts["fresh"] or 0,
            "due": counts["due"] or 0, "mastered": counts["mastered"] or 0,
-           "hits": counts["hits"] or 0, "misses": counts["misses"] or 0}
+           "hits": alltime["hits"],
+           "misses": alltime["attempts"] - alltime["hits"]}
     # depth-1 share of the deck: best move was ONE ply deep — pure blindness
     out["depth1"] = conn.execute(
         """SELECT COUNT(*) FROM move_label ml
