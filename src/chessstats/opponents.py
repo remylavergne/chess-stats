@@ -10,7 +10,10 @@ under a new handle (the row itself keeps the old handle: it is the join
 key for the archived games); a chess.com handle that 200s with a
 different id is a recycled/renamed-away shell, so the tracked account
 keeps its last known status rather than being judged by the stranger
-living at the old name now.
+living at the old name now. A 404 is not trusted as 'gone' at once for
+chess.com: a fresh read of an archive month from one of your games shows
+the renamed handle under its new username (same player_id), so a rename
+lands as open/closed with status_detail 'renamed:<new>' instead of gone.
 
 One sweep is cheap on purpose: ~550 handles, ~1.3 kB each. The job re-checks
 handles it has never resolved (or that failed) first; already-good handles
@@ -48,6 +51,7 @@ def opponents(conn: sqlite3.Connection) -> list[tuple[str, str]]:
            JOIN game_player gp ON gp.game_id = g.id
            JOIN player p ON p.id = gp.player_id
            WHERE p.account_id IS NULL AND p.source_username IS NOT NULL
+             AND g.is_reference = 0
              AND NOT (g.source = 'lichess'
                       AND p.source_username LIKE 'lichess AI level%')
            ORDER BY g.source, p.source_username"""
@@ -82,8 +86,12 @@ def check_one(adapters: dict, source: str, username: str,
         if site_id and pid and pid != site_id:
             return {"status": "unresolved", "status_detail": None,
                     "last_online": j.get("last_online"), "site_id": None}
-        return {"status": "closed" if j.get("isClosed") else "open",
-                "status_detail": j.get("status"),
+        # chess.com fair-play bans answer status="closed:fair_play_violations"
+        # with NO isClosed key (verified live 2026-12-15); read both.
+        raw_status = j.get("status") or ""
+        is_closed = bool(j.get("isClosed")) or raw_status.startswith("closed")
+        return {"status": "closed" if is_closed else "open",
+                "status_detail": raw_status or None,
                 "last_online": j.get("last_online"), "site_id": pid}
     if source == "lichess":
         r = adapters["lichess"]._client.get(
@@ -111,6 +119,49 @@ def check_one(adapters: dict, source: str, username: str,
             "last_online": None, "site_id": None}
 
 
+def _chesscom_renamed_handle(conn, adapter, username, archive_cache):
+    """chess.com has no id lookup: a renamed account 404s under its old
+    handle, but its archived games now carry the new username. Re-read the
+    archive month of the latest game played against this handle and return
+    the new name when it differs from the old one; None when unchanged,
+    absent from the archive, or unprovable (missing self account, HTTP
+    failure)."""
+    from datetime import datetime, timezone
+    from .sources.chesscom import UA as CC_UA
+    row = conn.execute(
+        """SELECT g.source_game_id, g.start_utc, a.username AS self_handle
+           FROM game g
+           JOIN game_player gp ON gp.game_id = g.id
+           JOIN player p ON p.id = gp.player_id
+           JOIN game_player sp ON sp.game_id = g.id AND sp.color != gp.color
+           JOIN player self_p ON self_p.id = sp.player_id
+           JOIN account a ON a.self_player_id = self_p.id
+                          AND a.source = 'chesscom'
+           WHERE g.source = 'chesscom' AND g.is_reference = 0
+             AND p.account_id IS NULL
+             AND lower(p.source_username) = lower(?)
+           ORDER BY g.start_utc DESC LIMIT 1""", (username,)).fetchone()
+    if not row or not row["source_game_id"]:
+        return None
+    month = datetime.fromtimestamp(
+        row["start_utc"] / 1000, timezone.utc).strftime("%Y/%m")
+    url = (f"https://api.chess.com/pub/player/{row['self_handle']}"
+           f"/games/{month}")
+    if url not in archive_cache:
+        r = adapter._client.get(url, headers=CC_UA)
+        archive_cache[url] = (
+            r.json().get("games", []) if r.status_code == 200 else [])
+    for g in archive_cache[url]:
+        if g.get("uuid") != row["source_game_id"]:
+            continue
+        for side in ("white", "black"):
+            name = (g.get(side) or {}).get("username")
+            if name and name.lower() != row["self_handle"].lower():
+                return name if name.lower() != username.lower() else None
+        return None
+    return None
+
+
 def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
           now_ms: int | None = None, sleep_s=None,
           adapters=None) -> dict:
@@ -131,6 +182,7 @@ def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
     counts = {"open": 0, "closed": 0, "gone": 0, "unresolved": 0, "unknown": 0}
     changed: list[str] = []
     checked = 0
+    archive_cache: dict[str, list] = {}
     for source, username in queue[:max_new]:
         prev = known.get((source, username))
         # lichess ids are rename-proof lookup keys: ask the site by the
@@ -143,6 +195,25 @@ def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
         except Exception:
             st = {"status": "unknown", "status_detail": None,
                   "last_online": None, "site_id": None}
+        if source == "chesscom" and st["status"] == "gone":
+            # a renamed chess.com account 404s under its old handle: check
+            # the fresh archive of one game against it before saying gone
+            try:
+                new_name = _chesscom_renamed_handle(
+                    conn, adapters["chesscom"], username, archive_cache)
+            except Exception:
+                new_name = None
+            if new_name:
+                try:
+                    nst = check_one(adapters, "chesscom", new_name)
+                except Exception:
+                    nst = {"status": "unknown", "status_detail": None,
+                           "last_online": None, "site_id": None}
+                same_id = (not prev or not prev["site_id"]
+                           or not nst["site_id"]
+                           or nst["site_id"] == prev["site_id"])
+                if nst["status"] in ("open", "closed") and same_id:
+                    st = {**nst, "status_detail": f"renamed:{new_name}"}
         counts[st["status"]] += 1
         if st["status"] == "unresolved":
             # the handle now answers for a DIFFERENT account: the tracked
@@ -238,7 +309,7 @@ def closed_report(conn: sqlite3.Connection) -> dict:
                JOIN game_player gp ON gp.game_id = g.id
                JOIN player p ON p.id = gp.player_id
                WHERE g.source = ? AND p.source_username = ?
-                 AND p.account_id IS NULL
+                 AND p.account_id IS NULL AND g.is_reference = 0
                ORDER BY g.start_utc""",
             (h["source"], h["username"])).fetchall()
         if not rows:

@@ -8,8 +8,8 @@ registerFr({
   unknown: "inconnu",
   "opponent account watch: this handle is closed on {site}":
     "veille des comptes adverses : ce pseudo est fermé sur {site}",
-  "opponent account watch: this handle no longer exists on {site} (deleted or renamed)":
-    "veille des comptes adverses : ce pseudo n’existe plus sur {site} (supprimé ou renommé)",
+  "opponent account watch: this handle no longer exists on {site} (deleted)":
+    "veille des comptes adverses : ce pseudo n’existe plus sur {site} (supprimé)",
 });
 
 /** Small pill next to an opponent name when the account watch saw the
@@ -25,7 +25,7 @@ export function OpponentWatchBadge({ status, site }: {
     <span
       title={status === "closed"
         ? t("opponent account watch: this handle is closed on {site}", { site: siteName })
-        : t("opponent account watch: this handle no longer exists on {site} (deleted or renamed)", { site: siteName })}
+        : t("opponent account watch: this handle no longer exists on {site} (deleted)", { site: siteName })}
       className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
       style={{
         background: `color-mix(in oklab, ${
