@@ -5,6 +5,12 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-17
+- **Skill profile ignores tiny games** — `stats.skill_axes` now skips games
+  with fewer than 8 of your moves (`MIN_GAME_MOVES`): a 1-move "best" game
+  used to anchor the engine-vision best at 100 %, squashing the radar
+  score to 29/100 for a normal 29 % best-move rate. Live: 635 games,
+  vision best 63.6 %, radar 45/100 (other axes 74–85); subtitle notes the
+  exclusion.
 - **Rating trend and real-Elo card: rated games of the main platform only** —
   `stats.rating_trend` (posted vs Elo replay chart, estimates, all-time
   peaks) now filters on `rated=1` and on the account's main rated platform.

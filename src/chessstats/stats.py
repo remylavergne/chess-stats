@@ -316,6 +316,9 @@ def turning_points(conn: sqlite3.Connection, account: str, months: int = 0,
             for r in rows]
 
 
+MIN_GAME_MOVES = 8
+
+
 def skill_axes(conn: sqlite3.Connection, account: str,
                policy: str = "chesscom_like_v2") -> dict:
     """Per-game skill axes (a game is a unit you can improve in one sitting).
@@ -392,6 +395,11 @@ def skill_axes(conn: sqlite3.Connection, account: str,
     eg = {r["game_id"]: r["err_per_100"] for r in endgame}
     op = {r["game_id"]: r["err_per_100"] for r in opening}
     for r in per_game:
+        # a game with fewer than MIN_GAME_MOVES of your moves gives a
+        # meaningless rate (e.g. 1 move, 1 best -> vision 100%) and would
+        # anchor the radar's best/worst endpoints on an outlier
+        if r["plies"] < MIN_GAME_MOVES:
+            continue
         a = axes_of(r)
         a["openings"] = op.get(r["game_id"])
         a["endgame"] = eg.get(r["game_id"])

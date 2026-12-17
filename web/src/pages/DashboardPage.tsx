@@ -153,8 +153,8 @@ registerFr({
 
   // skill profile card
   "skill profile — {n} games": "profil de jeu — {n} parties",
-  "your average game, each axis rescaled between your own worst (0) and best (100) game":
-    "votre partie moyenne, chaque axe réétalonné entre votre pire partie (0) et votre meilleure (100)",
+  "your average game, each axis rescaled between your own worst (0) and best (100) game; games with fewer than 8 of your moves are ignored":
+    "votre partie moyenne, chaque axe réétalonné entre votre pire partie (0) et votre meilleure (100) ; les parties de moins de 8 de vos coups sont ignorées",
   "is it improving? monthly averages per skill": "progressez-vous ? moyennes mensuelles par axe",
   "lower = better for these; a line bending down = the weakness is shrinking":
     "plus bas vaut mieux ici ; une courbe qui plonge = la faiblesse se réduit",
@@ -707,7 +707,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
               <CardHeader className="py-3">
                 <CardTitle className="text-base">{t("skill profile — {n} games", { n: axes.games })}</CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  {t("your average game, each axis rescaled between your own worst (0) and best (100) game")}
+                  {t("your average game, each axis rescaled between your own worst (0) and best (100) game; games with fewer than 8 of your moves are ignored")}
                 </p>
               </CardHeader>
               <CardContent className="h-64">
