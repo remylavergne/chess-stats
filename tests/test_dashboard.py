@@ -225,6 +225,51 @@ def test_skill_axes(client):
     assert sum(h["games"] for h in hist) == p["games"]
 
 
+def test_skill_axes_ignore_tiny_games(client, tmp_path):
+    """Games with fewer than MIN_GAME_MOVES of your moves must not join the
+    skill profile (a 1-move 'best' game would peg vision's best at 100%)."""
+    import shutil
+    _, db = client
+    copy = tmp_path / "axes.db"
+    shutil.copy(db, copy)
+    conn = open_db(copy)
+    base = stats.skill_axes(conn, USERNAME)
+    me = stats._self_player(conn, USERNAME)
+    pol = stats._policy(conn, "chesscom_like_v2")
+    run_id = conn.execute(
+        "SELECT eval_run_id FROM analysis_state WHERE status='complete' LIMIT 1"
+    ).fetchone()["eval_run_id"]
+    gid = conn.execute(
+        "INSERT INTO game(source, source_game_id, start_utc, result, "
+        "time_class, rules, moves_ply) VALUES "
+        "('chesscom','tiny-1', 1760000000000, 'white', 'rapid', 'chess', 1)"
+    ).lastrowid
+    p1 = conn.execute(
+        "INSERT INTO position(fen, hash64, piece_count) VALUES "
+        "('tiny-fen-a', 1, 32)").lastrowid
+    p2 = conn.execute(
+        "INSERT INTO position(fen, hash64, piece_count) VALUES "
+        "('tiny-fen-b', 2, 32)").lastrowid
+    mid = conn.execute(
+        "INSERT INTO move(game_id, ply, san, uci, piece, from_sq, to_sq, "
+        "played_position_id, next_position_id, clock_ms) VALUES "
+        "(?, 0, 'e4', 'e2e4', 'p', 'e2', 'e4', ?, ?, 60000)",
+        (gid, p1, p2)).lastrowid
+    conn.execute(
+        "INSERT INTO game_player(game_id, player_id, color) VALUES (?,?,'white')",
+        (gid, me))
+    conn.execute(
+        "INSERT INTO move_label(move_id, eval_run_id, policy_id, label, "
+        "cp_loss, wc_before, wc_after, wc_loss) VALUES (?,?,?,'best',0,0.5,0.5,0)",
+        (mid, run_id, pol))
+    conn.execute(
+        "INSERT INTO analysis_state(game_id, eval_run_id, status, plies_done, "
+        "updated_utc) VALUES (?,?,'complete',1,0)", (gid, run_id))
+    conn.commit()
+    after = stats.skill_axes(conn, USERNAME)
+    assert after == base
+
+
 def test_rating_trend_estimates(client):
     c, db = client
     p = c.get("/dashboard/rating", params={"account": USERNAME}).json()
