@@ -32,6 +32,7 @@ from .ingest import Ingestor
 from .labeling import ChessComLikeV2, accuracy_from_losses
 from .opening import assign_openings
 from . import coach
+from . import countries
 from . import backups
 from . import drills
 from . import book as bookmod
@@ -315,6 +316,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     _job_lock = threading.Lock()
     _pool_lock = threading.Lock()
     _OPPONENT_SWEEP_LOCK = threading.Lock()
+    _COUNTRY_SWEEP_LOCK = threading.Lock()
     _pool: Optional[StockfishPool] = None
 
     def pool() -> StockfishPool:
@@ -617,6 +619,13 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             extra[r["gid"]]["opponent_watch_status"] = r["status"]
         for g in games:
             g.update(extra.get(g["id"], {}))
+            # opponent side flag: the side opposite my_color
+            mc = g.get("my_color")
+            g["opp_country"] = (g.get("black_country") if mc == "white"
+                                else g.get("white_country") if mc == "black"
+                                else None)
+            g.pop("white_country", None)
+            g.pop("black_country", None)
         return games
 
     @app.get("/games/count")
@@ -1327,6 +1336,13 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         """Fun all-time journey stats over the player's real-time games."""
         return _stats_call(journey.journey, conn, account, "chesscom_like_v2")
 
+    @app.get("/countries")
+    def countries_stats(account: str,
+                        conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Flags met: games per opponent country (unknown bucket included)."""
+        return _stats_call(countries.summary, conn, account,
+                           "chesscom_like_v2")
+
     @app.get("/dashboard/pattern-report")
     def dashboard_pattern_report(account: str,
                                  conn: sqlite3.Connection = Depends(get_conn)) -> dict | None:
@@ -1868,6 +1884,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 "last_job": ({"id": r["id"], "status": r["status"],
                               "result": json.loads(r["cursor"]) if r["cursor"] else None}
                              if r else None),
+                **opponents.countries_coverage(conn),
                 **opponents.summary(conn)}
 
     @app.get("/settings/opponents/report")
@@ -1917,6 +1934,44 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         finally:
             jconn.close()
             _OPPONENT_SWEEP_LOCK.release()
+
+    @app.post("/settings/opponents/countries/run")
+    def opponents_countries_run(
+            body: OpponentSweepBody = OpponentSweepBody(),
+            conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Read public profiles to fill opponent country flags, in the
+        background (one polite request per never-checked opponent)."""
+        running = conn.execute(
+            "SELECT id FROM job WHERE kind='country_sweep' "
+            "AND status IN ('queued','running') ORDER BY id DESC "
+            "LIMIT 1").fetchone()
+        if running:
+            raise HTTPException(409, f"a country sweep (#{running['id']}) "
+                                     "is already running")
+        job_id = jobs.create("country_sweep", {"max_new": body.max_new})
+        threading.Thread(target=_run_country_sweep,
+                         args=(job_id, body.max_new, current_db()),
+                         daemon=True).start()
+        return {"job_id": job_id, "status": "queued"}
+
+    def _run_country_sweep(job_id: int, max_new: int,
+                           path: str | Path) -> None:
+        if not _COUNTRY_SWEEP_LOCK.acquire(blocking=False):
+            jobs.finish(job_id, "complete", None,
+                        {"skipped": True,
+                         "reason": "another country sweep is already running"})
+            return
+        jconn = open_db(path)
+        jconn.execute("PRAGMA busy_timeout = 15000;")
+        try:
+            jobs.start(job_id)
+            res = opponents.refresh_countries(jconn, max_new=max_new)
+            jobs.finish(job_id, "complete", cursor=res)
+        except Exception as e:
+            jobs.finish(job_id, "failed", repr(e))
+        finally:
+            jconn.close()
+            _COUNTRY_SWEEP_LOCK.release()
 
     # ------------------------------------------------------------- backups
 
@@ -2382,6 +2437,7 @@ def _game_players(conn: sqlite3.Connection, game_id: int) -> dict:
                            a.username, p.source_username) AS name,
                   p.source AS source, p.source_username AS handle,
                   p.account_id IS NOT NULL AS is_self,
+                  p.country AS country,
                   ow.status AS watch_status
            FROM game_player gp
            JOIN player p ON p.id=gp.player_id
@@ -2393,6 +2449,7 @@ def _game_players(conn: sqlite3.Connection, game_id: int) -> dict:
     return {r["color"]: {"name": r["name"], "rating": r["rating"],
                          "source": r["source"], "handle": r["handle"],
                          "is_self": bool(r["is_self"]),
+                         "country": r["country"],
                          "watch_status": r["watch_status"]} for r in rows}
 
 
@@ -2418,6 +2475,7 @@ _GN_COLS = (f"g.id, g.source, g.source_game_id, g.rules, g.time_class,"
             f" g.time_control, g.start_utc, g.end_utc, g.result,"
             f" g.moves_ply AS plies, g.rated, g.termination,"
             f" gpw.rating AS white_rating, gpb.rating AS black_rating,"
+            f" pw.country AS white_country, pb.country AS black_country,"
             f" {_GN_WHITE} AS white, {_GN_BLACK} AS black,"
             f" op.eco AS opening_eco, op.name AS opening_name,"
             f" EXISTS(SELECT 1 FROM analysis_state s"

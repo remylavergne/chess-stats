@@ -64,6 +64,22 @@ def opponents(conn: sqlite3.Connection) -> list[tuple[str, str]]:
     return [(r["source"], r["username"]) for r in rows]
 
 
+def _cc_country(j: dict) -> str | None:
+    """chess.com profile: country is a URL ending in the ISO-2 code
+    (https://api.chess.com/pub/country/FR)."""
+    url = j.get("country") or ""
+    if "/country/" not in url:
+        return None
+    code = url.rsplit("/", 1)[-1].strip().upper()
+    return code if len(code) == 2 and code.isalpha() else None
+
+
+def _lc_country(j: dict) -> str | None:
+    """lichess profile: profile.flag is the ISO-2 code (often missing)."""
+    code = ((j.get("profile") or {}).get("flag") or "").strip().upper()
+    return code if len(code) == 2 and code.isalpha() else None
+
+
 def check_one(adapters: dict, source: str, username: str,
               site_id: str | None = None) -> dict:
     """One handle's live state: {"status": open|closed|gone|unresolved,
@@ -84,27 +100,31 @@ def check_one(adapters: dict, source: str, username: str,
             f"https://api.chess.com/pub/player/{username}", headers=CC_UA)
         if r.status_code == 404:
             return {"status": "gone", "status_detail": None,
-                    "last_online": None, "site_id": None}
+                    "last_online": None, "site_id": None,
+                    "country": None, "profile": False}
         r.raise_for_status()
         j = r.json()
         pid = str(j["player_id"]) if j.get("player_id") else None
         if site_id and pid and pid != site_id:
             return {"status": "unresolved", "status_detail": None,
-                    "last_online": j.get("last_online"), "site_id": None}
+                    "last_online": j.get("last_online"), "site_id": None,
+                    "country": None, "profile": False}
         # chess.com fair-play bans answer status="closed:fair_play_violations"
         # with NO isClosed key (verified live 2026-12-15); read both.
         raw_status = j.get("status") or ""
         is_closed = bool(j.get("isClosed")) or raw_status.startswith("closed")
         return {"status": "closed" if is_closed else "open",
                 "status_detail": raw_status or None,
-                "last_online": j.get("last_online"), "site_id": pid}
+                "last_online": j.get("last_online"), "site_id": pid,
+                "country": _cc_country(j), "profile": True}
     if source == "lichess":
         r = adapters["lichess"]._client.get(
             f"https://lichess.org/api/user/{username}", headers=LC_UA)
         if r.status_code == 404:
             # lichess answers 404 for closed and for missing alike
             return {"status": "gone", "status_detail": None,
-                    "last_online": None, "site_id": None}
+                    "last_online": None, "site_id": None,
+                    "country": None, "profile": False}
         r.raise_for_status()
         j = r.json()
         rid = j.get("id")
@@ -113,15 +133,18 @@ def check_one(adapters: dict, source: str, username: str,
             # was recycled: the stranger's state says nothing about the
             # tracked account
             return {"status": "unresolved", "status_detail": None,
-                    "last_online": j.get("seenAt"), "site_id": None}
+                    "last_online": j.get("seenAt"), "site_id": None,
+                    "country": None, "profile": False}
         # lichess keeps the account id across renames (lookups go by id),
         # so the same id under a changed username is a plain rename: the
         # status stands
         return {"status": "closed" if j.get("disabled") else "open",
                 "status_detail": "disabled" if j.get("disabled") else None,
-                "last_online": j.get("seenAt"), "site_id": rid}
+                "last_online": j.get("seenAt"), "site_id": rid,
+                "country": _lc_country(j), "profile": True}
     return {"status": "unknown", "status_detail": None,
-            "last_online": None, "site_id": None}
+            "last_online": None, "site_id": None,
+            "country": None, "profile": False}
 
 
 def _chesscom_renamed_handle(conn, adapter, username, archive_cache):
@@ -261,6 +284,14 @@ def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
             (source, username, st["status"], st["status_detail"],
              new_site_id,
              st["last_online"], now_ms, now_ms, new_status_utc))
+        if st.get("profile"):
+            # the same profile JSON carries the country flag — store it for
+            # free (the country backfill only visits players never read)
+            conn.execute(
+                """UPDATE player SET country=?, country_checked_utc=?
+                   WHERE source=? AND source_username=?
+                     AND account_id IS NULL""",
+                (st.get("country"), now_ms, source, username))
         conn.commit()
         checked += 1
         time.sleep(slp.get(source, 0.5))
@@ -269,6 +300,80 @@ def sweep(conn: sqlite3.Connection, *, max_new: int = 600,
             "known": n_known, **counts,
             "status_changed": changed[:50],
             "remaining": max(0, len(queue) - checked)}
+
+
+def fetch_country(adapters: dict, source: str,
+                  username: str) -> tuple[str | None, bool]:
+    """(country_code | None, profile_read). profile_read is True when the
+    site answered a 200 profile: a profile without a country is a definitive
+    'unknown' (mark checked), while 404/network failures are retried later."""
+    st = check_one(adapters, source, username)
+    return st.get("country"), bool(st.get("profile"))
+
+
+def refresh_countries(conn: sqlite3.Connection, *,
+                      max_new: int | None = None,
+                      now_ms: int | None = None, sleep_s=None,
+                      adapters=None) -> dict:
+    """Read the public profile of every real opponent whose country was
+    never checked (country_checked_utc IS NULL) and store its ISO-2 flag
+    code. Same polite per-source delays as the status sweep; a player is
+    marked checked only when the site answered a profile."""
+    now_ms = now_ms if now_ms is not None else int(time.time() * 1000)
+    adapters = adapters or _clients()
+    slp = sleep_s if sleep_s is not None else _SLEEP
+    targets = set(opponents(conn))
+    rows = conn.execute(
+        """SELECT id, source, source_username FROM player
+           WHERE account_id IS NULL AND source_username IS NOT NULL
+             AND country_checked_utc IS NULL
+           ORDER BY id""").fetchall()
+    all_todo = [r for r in rows
+                if (r["source"], r["source_username"]) in targets]
+    todo = all_todo[:max_new] if max_new is not None else all_todo
+    checked = with_country = failed = 0
+    for r in todo:
+        try:
+            country, profile = fetch_country(adapters, r["source"],
+                                             r["source_username"])
+        except Exception:
+            failed += 1
+            continue
+        if not profile:
+            # 404 / unresolved: no profile read, retry on a later pass
+            failed += 1
+            continue
+        conn.execute(
+            "UPDATE player SET country=?, country_checked_utc=? WHERE id=?",
+            (country, now_ms, r["id"]))
+        conn.commit()
+        checked += 1
+        if country:
+            with_country += 1
+        time.sleep(slp.get(r["source"], 0.5))
+    return {"checked": checked, "with_country": with_country,
+            "without_country": checked - with_country, "failed": failed,
+            "remaining": max(0, len(all_todo) - checked)}
+
+
+def countries_coverage(conn: sqlite3.Connection) -> dict:
+    """How many of your real opponents carry a flag (and how many have
+    never had their profile read)."""
+    targets = set(opponents(conn))
+    rows = conn.execute(
+        """SELECT source, source_username, country, country_checked_utc
+           FROM player
+           WHERE account_id IS NULL AND source_username IS NOT NULL""")
+    known = unchecked = 0
+    for r in rows:
+        if (r["source"], r["source_username"]) not in targets:
+            continue
+        if r["country"]:
+            known += 1
+        elif r["country_checked_utc"] is None:
+            unchecked += 1
+    return {"countries_known": known, "countries_unchecked": unchecked,
+            "opponents_total": len(targets)}
 
 
 def last_sweep(conn: sqlite3.Connection) -> "int | None":
@@ -298,12 +403,15 @@ def closed_report(conn: sqlite3.Connection) -> dict:
     Handles with zero games against you are left out — the report is about
     accounts you met."""
     handles = conn.execute(
-        """SELECT source, username, status, status_detail, site_id,
-                  last_status_utc, last_checked_utc
-           FROM opponent_watch
-           WHERE status IN ('closed','gone')
-           ORDER BY COALESCE(last_status_utc, last_checked_utc) DESC,
-                    username""").fetchall()
+        """SELECT ow.source, ow.username, ow.status, ow.status_detail,
+                  ow.site_id, ow.last_status_utc, ow.last_checked_utc,
+                  (SELECT p.country FROM player p
+                   WHERE p.source=ow.source AND p.source_username=ow.username
+                     AND p.account_id IS NULL LIMIT 1) AS country
+           FROM opponent_watch ow
+           WHERE ow.status IN ('closed','gone')
+           ORDER BY COALESCE(ow.last_status_utc, ow.last_checked_utc) DESC,
+                    ow.username""").fetchall()
     out = []
     for h in handles:
         rows = conn.execute(

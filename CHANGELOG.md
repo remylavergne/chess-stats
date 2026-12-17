@@ -4,7 +4,24 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
-## 2026-12-16
+## 2026-12-17
+- **Opponent country flags + countries met stats** — opponents now carry
+  the ISO 3166-1 alpha-2 country from their public site profile (chess.com
+  `country` URL, lichess `profile.flag`), stored on `player.country` with
+  `country_checked_utc` so a no-country profile is not refetched.
+  `opponents.refresh_countries` (job `country_sweep`, polite per-source
+  delays, Settings → Opponent accounts → **Fetch flags**) backfills the
+  never-checked opponents in the background; the existing account sweep
+  also stores the country for free from the profile it already fetches.
+  Flags (bundled flag-icons SVGs, so Windows shows real flags too) render
+  next to the opponent name on game cards, the game page player card, the
+  Opponents report, and a new **Countries met** card on Journey lists the
+  top countries by games played (90 countries / 592 games over 662, 70
+  games against opponents without a country). Non-ISO chess.com codes
+  handled: XW→Wales flag, XG (Galicia) and XX (International) get a text
+  badge.
+  Live backfill: 589 opponents, 555 flags, 32 profiles without a country,
+  2 unresolved retried later.
 - **App tour round 2 — subject-check contamination, copy and Journey** —
   (1) Coach and Patterns help text said "Qwen Flash" regardless of the
   configured model: now "the configured chat model". (2) Subject-check

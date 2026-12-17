@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, type Journey } from "@/lib/api";
+import { api, type CountriesSummary, type Journey } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Swords, Plus, ChessRook, ChessQueen, Clock, Trophy, ThumbsDown, Equal, Crown, Flame, TrendingDown, Footprints, Activity, type LucideIcon } from "lucide-react";
-import { registerFr, useT } from "@/lib/i18n";
+import { registerFr, useLocale, useT } from "@/lib/i18n";
+import { Flag, countryName } from "@/components/Flag";
 
 // page-local FR entries (shared glossary keys reused verbatim)
 registerFr({
@@ -34,6 +35,9 @@ registerFr({
   "{m} months": "{m} mois",
   "{d} days": "{d} jours",
   "{m} months and {d} days": "{m} mois et {d} jours",
+  "countries met — {n} countries": "pays rencontrés — {n} pays",
+  "{n} games against opponents with no country on their profile":
+    "{n} parties contre des adversaires sans pays sur leur profil",
 });
 
 function Stat({ label, value, sub, Icon, chartVar }: {
@@ -179,7 +183,9 @@ function journeyParts(firstUtc: number, lastUtc: number): { months: number; days
 
 export function JourneyPage({ user }: { user: string }) {
   const t = useT();
+  const locale = useLocale();
   const [j, setJ] = useState<Journey | null>(null);
+  const [countries, setCountries] = useState<CountriesSummary | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
@@ -187,6 +193,9 @@ export function JourneyPage({ user }: { user: string }) {
     api.journey(user)
       .then((d) => { if (!stop) { setJ(d); setErr(null); } })
       .catch((e) => { if (!stop) setErr(String(e)); });
+    api.countries(user)
+      .then((d) => { if (!stop) setCountries(d); })
+      .catch(() => { /* flags are a nice-to-have, not a page blocker */ });
     return () => { stop = true; };
   }, [user]);
 
@@ -219,6 +228,11 @@ export function JourneyPage({ user }: { user: string }) {
     : jp.months > 0 ? t("{m} months", { m: jp.months })
     : jp.days > 0 ? t("{d} days", { d: jp.days })
     : "—";
+  // country leaderboard: top 12, split into two columns read top-down
+  const topCountries = countries?.countries.slice(0, 12) ?? [];
+  const maxCountryGames = Math.max(1, topCountries[0]?.games ?? 1);
+  const countryHalf = Math.ceil(topCountries.length / 2);
+  const countryCols = [topCountries.slice(0, countryHalf), topCountries.slice(countryHalf)];
 
   return (
     <div className="max-w-6xl mx-auto p-4 flex flex-col gap-4">
@@ -270,6 +284,51 @@ export function JourneyPage({ user }: { user: string }) {
           </ol>
         </CardContent>
       </Card>
+
+      {/* countries met — games per opponent country, most played first */}
+      {countries && countries.total_countries > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">
+              {t("countries met — {n} countries", { n: countries.total_countries })}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <div className="grid grid-cols-1 gap-x-10 gap-y-1.5 text-sm sm:grid-cols-2">
+              {countryCols.map((col, ci) => (
+                <ol key={ci} className="flex flex-col gap-1.5">
+                  {col.map((c, i) => {
+                    const rank = ci * countryHalf + i + 1;
+                    const name = countryName(c.code, locale);
+                    return (
+                      <li key={c.code} className="flex items-center gap-2">
+                        <span className="w-4 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+                          {rank}
+                        </span>
+                        <Flag code={c.code} className="h-3.5 w-[18px]" />
+                        <span className="w-28 shrink-0 truncate sm:w-32" title={name}>{name}</span>
+                        <div aria-hidden className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+                          <div className="h-full rounded-full bg-primary"
+                               style={{ width: `${Math.max((c.games / maxCountryGames) * 100, 3)}%` }} />
+                        </div>
+                        <span className="shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">
+                          {t("{n} games", { n: c.games })}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ))}
+            </div>
+            {countries.unknown_games > 0 && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {t("{n} games against opponents with no country on their profile",
+                   { n: countries.unknown_games })}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* by the numbers — bento grid */}
       <div className="flex flex-col gap-2">

@@ -99,6 +99,10 @@ def resolve_db_location(start: str | Path) -> Path:
 
 ADDITIVE_V1 = {  # column -> table; safe in-place additions under schema v1
     "game": ["start_fen TEXT", "is_reference INTEGER NOT NULL DEFAULT 0"],
+    # opponent country flags: ISO 3166-1 alpha-2 read from the public profile
+    # (chess.com "country" URL / lichess profile.flag); checked_utc marks a
+    # profile read so a no-country answer is not refetched every pass
+    "player": ["country TEXT", "country_checked_utc INTEGER"],
     "coach_report": ["title TEXT", "lang TEXT NOT NULL DEFAULT 'en'",
                      "player_id INTEGER REFERENCES player(id)"],
     # generated coach text is keyed by language: a row written for one
@@ -352,13 +356,13 @@ def _ensure_coach_pk(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-# job.kind grew over time ('opponent_sweep', then 'subject_check'). SQLite
-# cannot edit a CHECK, so existing DBs rebuild job in place (same
-# rename/copy pattern as _ensure_coach_pk; nothing references job, so no FK
-# clauses get rewritten). _JOB_KINDS is the single source of truth: the
-# rebuild fires whenever the live CHECK is missing any known kind.
+# job.kind grew over time ('opponent_sweep', 'subject_check',
+# 'country_sweep'). SQLite cannot edit a CHECK, so existing DBs rebuild job
+# in place (same rename/copy pattern as _ensure_coach_pk; nothing references
+# job, so no FK clauses get rewritten). _JOB_KINDS is the single source of
+# truth: the rebuild fires whenever the live CHECK is missing any known kind.
 _JOB_KINDS = ("fetch", "ingest", "analyze", "embed", "cluster", "report",
-              "opponent_sweep", "subject_check")
+              "opponent_sweep", "subject_check", "country_sweep")
 
 
 def _job_ddl() -> str:

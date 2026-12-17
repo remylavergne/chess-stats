@@ -8,6 +8,7 @@ import { Separator } from "@/components/ui/separator";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
 import { useSync } from "@/components/SyncIndicator";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
+import { Flag } from "@/components/Flag";
 import { TimeClassBadge, TimeClassIcon } from "@/components/TimeClassBadge";
 import { SiteIcon } from "@/components/SiteIcon";
 import { StarIcon } from "@/components/StarToggle";
@@ -221,6 +222,7 @@ function GameCard({ g, onOpen, onFav }: {
             <span className={`h-3.5 w-3.5 shrink-0 rounded-full border shadow-sm ${
               g.my_color === "white" ? "bg-white border-slate-400" : "bg-slate-900 border-slate-700"}`}
               title={t("you played {color}", { color: t(g.my_color ?? "?") })} />
+            <Flag code={g.opp_country} className="h-3.5 w-[18px]" />
             <span className="min-w-0 truncate text-[15px] font-semibold leading-tight">
               {oppName ?? t("opponent")}
             </span>

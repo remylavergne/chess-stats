@@ -33,6 +33,7 @@ export interface Analysis {
   players: Partial<Record<"white" | "black", {
     name: string | null; rating: number | null; watch_status?: string | null;
     source?: string | null; handle?: string | null; is_self?: boolean;
+    country?: string | null;
   }>>;
   result: string | null; termination: string | null;
   owner_color: "white" | "black" | null;
@@ -164,6 +165,7 @@ export interface GameRow {
   fair_play_level: FairPlayLevel | null;
   fair_play_level_loose?: FairPlayLevel | null;
   opponent_watch_status?: string | null;
+  opp_country?: string | null;
 }
 
 export interface GamesStats {
@@ -520,6 +522,15 @@ export interface OpponentWatchStatus {
   last_sweep_utc: number | null;
   last_job: { id: number; status: string; result: Record<string, unknown> | null } | null;
   n: number; open: number; closed: number; gone: number; unknown: number;
+  countries_known?: number; countries_unchecked?: number; opponents_total?: number;
+}
+export interface CountryStat {
+  code: string; games: number; opponents: number;
+  wins: number; losses: number; draws: number;
+}
+export interface CountriesSummary {
+  countries: CountryStat[]; total_countries: number;
+  known_games: number; unknown_games: number; unknown_opponents: number;
 }
 export interface ClosedGame {
   game_id: number; start_utc: number | null; time_class: string | null;
@@ -528,7 +539,7 @@ export interface ClosedGame {
 export interface ClosedAccount {
   source: string; username: string; status: "closed" | "gone";
   status_detail: string | null; last_status_utc: number | null;
-  last_checked_utc: number | null;
+  last_checked_utc: number | null; country?: string | null;
   games: ClosedGame[]; win: number; loss: number; draw: number;
 }
 export interface OpponentClosedReport {
@@ -668,6 +679,8 @@ export const api = {
       ...(timeClass ? { time_class: timeClass } : {}) })}`),
   journey: (account: string) =>
     j<Journey>(`/api/journey?${new URLSearchParams({ account })}`),
+  countries: (account: string) =>
+    j<CountriesSummary>(`/api/countries?${new URLSearchParams({ account })}`),
   skillAxes: (account: string) =>
     j<SkillAxes>(`/api/dashboard/skill-axes?account=${encodeURIComponent(account)}`),
   habits: (account: string) =>
@@ -755,6 +768,8 @@ export const api = {
     j<OpponentClosedReport>("/api/settings/opponents/report"),
   opponentsWatchRun: () => j<{ job_id: number; status: string }>(
     "/api/settings/opponents/run", { method: "POST" }),
+  opponentsCountriesRun: () => j<{ job_id: number; status: string }>(
+    "/api/settings/opponents/countries/run", { method: "POST" }),
   backups: () => j<{ backups: BackupFile[] }>("/api/settings/backups"),
   backupRun: () => j<BackupRunResult>("/api/settings/backups/run",
     { method: "POST" }),
