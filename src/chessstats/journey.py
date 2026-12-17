@@ -42,6 +42,11 @@ def journey(conn: sqlite3.Connection, account: str,
     parity but unused: every number here reads the game/move tables directly,
     never engine labels."""
     me = _self_player(conn, account)
+    daily_games = conn.execute(
+        """SELECT COUNT(*) AS n
+           FROM game g JOIN game_player gp ON gp.game_id = g.id
+           WHERE gp.player_id = ? AND g.time_class = 'daily'""",
+        (me,)).fetchone()["n"]
     games = conn.execute(
         """SELECT g.id, g.start_utc, g.end_utc, g.result, gp.color, gp.rating
            FROM game g JOIN game_player gp ON gp.game_id = g.id
@@ -134,6 +139,7 @@ def journey(conn: sqlite3.Connection, account: str,
 
     return {
         "games": len(games),
+        "daily_games": daily_games,
         "time": {
             "total_ms": total_ms,
             "games_timed": timed,

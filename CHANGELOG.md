@@ -5,6 +5,21 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-16
+- **App tour round 2 — subject-check contamination, copy and Journey** —
+  (1) Coach and Patterns help text said "Qwen Flash" regardless of the
+  configured model: now "the configured chat model". (2) Subject-check
+  games (third-party samples with no self player) leaked into the
+  fair-play reference pool and the opponent watch: the pool showed 2,682
+  analyzed games instead of 2,561 (658 library + 1,903 Lichess), and the
+  watch tracked 126 strangers from those games. Pool queries
+  (`fairplay._slots`, `reference.pool_bands`) now keep only self games or
+  `is_reference=1`; `opponents.opponents()` / `closed_report()` keep only
+  games with a self player. 122 stale watch rows removed (now 585).
+  (3) Settings title was still "Settings — LLM" with a model-only intro:
+  now "Settings" with a generic intro (model note moved to the Chat model
+  card). (4) Journey excludes the 40 daily games silently: the hero now
+  says "40 daily games are excluded". (5) Removed an orphan game row
+  (id 2, zero players, zero moves, `analysis_state=skipped_variant`).
 - **App tour — four data bugs fixed** —
   (1) Dashboard *errors / game* averaged big errors only over games that
   HAD an error (5.36 instead of 4.87/4.9): now total big errors over all

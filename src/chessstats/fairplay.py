@@ -58,6 +58,15 @@ QUALITY_GATE_P = 95     # strict engine-level quality tail that unlocks bot-shap
 DECISIVE_DIFF = 0.10     # contested window: 0.1 <= wc_before <= 0.9
 BAND_ELO = 300            # +/- Elo window for the rating-banded reference
 MIN_BAND_SLOTS = 40       # a thinner band => no band-quality signal (guard)
+# A game belongs to the fair-play reference pool only when it is the
+# session's own (a kind='self' player sits in it) or part of the Lichess
+# reference sample (is_reference=1). Subject-check games are third-party
+# samples: they carry neither and must never dilute the baseline.
+POOL_GAME_COND = (
+    "(g.is_reference = 1 OR EXISTS ("
+    "SELECT 1 FROM game_player _sx JOIN player _sy ON _sy.id = _sx.player_id "
+    "WHERE _sx.game_id = g.id AND _sy.kind = 'self'))"
+)
 
 # scoring profiles: (mild_pct, strong_pct) per signal, the quality gate that
 # unlocks the bot-shape pair, and the level point thresholds (high,
@@ -205,7 +214,7 @@ def _slots(conn: sqlite3.Connection, policy: str) -> dict[tuple[int, str], list[
         ev[(r["position_id"], r["eval_run_id"], r["multipv"])] = (
             r["cp"], r["mate_in"], r["pv"])
     for r in conn.execute(
-            """SELECT m.game_id AS gid,
+            f"""SELECT m.game_id AS gid,
                       (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
                           AS color,
                       pp.piece_count, m.clock_ms, ml.wc_loss, ml.is_only_move,
@@ -214,6 +223,7 @@ def _slots(conn: sqlite3.Connection, policy: str) -> dict[tuple[int, str], list[
                FROM move m
                JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
                JOIN game g ON g.id=m.game_id AND g.rules='chess'
+                    AND {POOL_GAME_COND}
                JOIN position pp ON pp.id=m.played_position_id
                ORDER BY m.game_id, m.ply""", (pol["id"],)):
         d = dict(r)

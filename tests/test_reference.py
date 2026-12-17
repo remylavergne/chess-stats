@@ -2,7 +2,7 @@
 mode (is_reference + self-handle exclusion), and the per-band pool summary."""
 import pytest
 
-from chessstats import reference
+from chessstats import fairplay, reference
 from chessstats.core.contracts import RawPayload
 from chessstats.db import open_db
 from chessstats.ingest import Ingestor
@@ -141,10 +141,15 @@ def test_pool_bands_counts_library_and_reference(tmp_path):
     try:
         a = LichessAdapter()
         # one library game (450 / 1250) + one reference game (1400 / 2400)
+        # + one third-party subject-check game (700 / 900) that must NOT
+        # enter the pool
         lib = a.parse_pgn_game(_block("l1", 450, 1250))
         ref = a.parse_pgn_game(_block("l2", 1400, 2400))
-        Ingestor(db, {"lichess": "nobody"}).ingest([], [lib])
+        sub = a.parse_pgn_game(_block("s1", 700, 900,
+                                      white="carol", black="dave"))
+        Ingestor(db, {"lichess": "alice"}).ingest([], [lib])
         Ingestor(db, {}, reference=True).ingest([], [ref])
+        Ingestor(db, {}, subject="carol").ingest([], [sub])
         # label policy + eval run + a move_label on every move of the games
         db.execute("INSERT INTO label_policy(name,definition,definition_hash,"
                    "created_utc) VALUES ('chesscom_like_v2','{}','h1',0)")
@@ -165,9 +170,42 @@ def test_pool_bands_counts_library_and_reference(tmp_path):
         assert pool["reference_slots"] == 2
         bands = {b["lo"]: (b["slots"], b["reference_slots"]) for b in pool["bands"]}
         assert bands[400] == (1, 0)         # library 450
+        assert bands[600] == (0, 0)         # subject game 700 excluded
         assert bands[1200] == (1, 0)        # library 1250
         assert bands[1400] == (1, 1)        # reference 1400
         assert bands[2400] == (1, 1)        # reference 2400 -> top band
+    finally:
+        db.close()
+
+
+def test_fairplay_slots_exclude_subject_games(tmp_path):
+    db = open_db(tmp_path / "slots.db")
+    try:
+        a = LichessAdapter()
+        lib = a.parse_pgn_game(_block("l1", 450, 1250))
+        ref = a.parse_pgn_game(_block("l2", 1400, 2400))
+        sub = a.parse_pgn_game(_block("s1", 700, 900,
+                                      white="carol", black="dave"))
+        Ingestor(db, {"lichess": "alice"}).ingest([], [lib])
+        Ingestor(db, {}, reference=True).ingest([], [ref])
+        Ingestor(db, {}, subject="carol").ingest([], [sub])
+        db.execute("INSERT INTO label_policy(name,definition,definition_hash,"
+                   "created_utc) VALUES ('chesscom_like_v2','{}','h1',0)")
+        pol = db.execute("SELECT id FROM label_policy").fetchone()["id"]
+        db.execute("INSERT INTO eval_run(provider,engine_name,engine_version,params,"
+                   "params_hash,started_utc,status) VALUES "
+                   "('stockfish','sf','sf','{}','ph',0,'complete')")
+        run = db.execute("SELECT id FROM eval_run").fetchone()["id"]
+        for m in db.execute("SELECT id FROM move"):
+            db.execute("INSERT INTO move_label(move_id,eval_run_id,policy_id,label,"
+                       "cp_loss,wc_before,wc_after,wc_loss) VALUES (?,?,?,?,?,?,?,?)",
+                       (m["id"], run, pol, "good", 0.0, 0.5, 0.5, 0.0))
+        db.commit()
+        slots = fairplay._slots(db, "chesscom_like_v2")
+        gids = {gid for gid, _ in slots}
+        sub_id = db.execute("SELECT id FROM game WHERE source_game_id='s1'"
+                            ).fetchone()["id"]
+        assert len(gids) == 2 and sub_id not in gids
     finally:
         db.close()
 

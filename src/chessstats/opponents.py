@@ -42,9 +42,11 @@ def _clients():
 
 
 def opponents(conn: sqlite3.Connection) -> list[tuple[str, str]]:
-    """Every (source, username) ever faced in an ingested game, excluding
-    your own accounts and lichess's closed AI bots (they 404 on /api/user
-    and always will — checking them would just churn 'gone' rows)."""
+    """Every (source, username) ever faced in one of your own games,
+    excluding your own accounts, lichess's closed AI bots (they 404 on
+    /api/user and always will — checking them would just churn 'gone' rows),
+    and third-party subject-check games (a kind='self' player must sit in
+    the game: those samples are not opponents of yours)."""
     rows = conn.execute(
         """SELECT DISTINCT g.source AS source, p.source_username AS username
            FROM game g
@@ -52,6 +54,9 @@ def opponents(conn: sqlite3.Connection) -> list[tuple[str, str]]:
            JOIN player p ON p.id = gp.player_id
            WHERE p.account_id IS NULL AND p.source_username IS NOT NULL
              AND g.is_reference = 0
+             AND EXISTS (SELECT 1 FROM game_player sg
+                         JOIN player sp ON sp.id = sg.player_id
+                         WHERE sg.game_id = g.id AND sp.kind = 'self')
              AND NOT (g.source = 'lichess'
                       AND p.source_username LIKE 'lichess AI level%')
            ORDER BY g.source, p.source_username"""
@@ -310,6 +315,9 @@ def closed_report(conn: sqlite3.Connection) -> dict:
                JOIN player p ON p.id = gp.player_id
                WHERE g.source = ? AND p.source_username = ?
                  AND p.account_id IS NULL AND g.is_reference = 0
+                 AND EXISTS (SELECT 1 FROM game_player sg
+                             JOIN player sp ON sp.id = sg.player_id
+                             WHERE sg.game_id = g.id AND sp.kind = 'self')
                ORDER BY g.start_utc""",
             (h["source"], h["username"])).fetchall()
         if not rows:
