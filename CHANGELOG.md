@@ -5,6 +5,17 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-17
+- **One stat tile everywhere** — new canonical `web/src/components/StatTile.tsx`
+  (micro-label row, 32 px tinted icon circle, bold tabular value, optional
+  sub-line) replaces the four duplicated tile implementations on Dashboard,
+  Journey, Fair Play and Deep analysis; the Subject-check dialog uses its
+  compact `size="sm"` variant. Deep analysis' 14 icon-less tiles now have
+  icons + semantic colors (Gauge/Scale/Target/trend arrows, Lock,
+  ArrowLeftRight, Flame, CircleCheck/Equal/Activity, HeartCrack/HeartPulse,
+  Zap; success/error/warning tokens). New `docs/ui-guidelines.md` charter
+  (tokens, tile + icon/color mapping, page layout, controls, How/Def,
+  charts, flags, i18n, states, landing rules, checklist) referenced from
+  `AGENTS.md`.
 - **Landing page: three new feature cards** — *An Elo estimate from your
   results* (posted vs Elo replay chart + ML estimate with 95 % interval and
   all-time peaks), *Opponent accounts under watch* (closed/banned/renamed

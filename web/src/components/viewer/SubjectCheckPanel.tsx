@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type SubjectReport } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { StatTile } from "@/components/StatTile";
 import { FairPlayDot, SIGNAL_NAME } from "@/components/viewer/FairPlayDot";
 import { SiteIcon } from "@/components/SiteIcon";
 import { registerFr, useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/date";
 import { acknowledgeSubjectCheck, cancelSubjectCheck, getSubjectCheck,
          trackSubjectCheck, useSubjectCheck } from "@/lib/subjectCheck";
-import { X, Loader2, RefreshCw, Star, TriangleAlert } from "lucide-react";
+import { ClipboardCheck, ListChecks, Percent, TriangleAlert, X, Loader2, RefreshCw, Star } from "lucide-react";
 
 // FR entries for the subject-check overlay (page-local; shared keys live in
 // FairPlayDot / the fair-play page).
@@ -305,14 +306,14 @@ function ReportView({ report, standoutIds, onOpenGame, onRecheck }: {
 
       {/* stats grid */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat label={t("Recent games checked")}
+        <StatTile size="sm" label={t("Recent games checked")} Icon={ClipboardCheck} color="var(--chart-1)"
               value={`${r.games_analyzed}/${r.games_found}`} />
-        <Stat label={t("Counted decisions")}
+        <StatTile size="sm" label={t("Counted decisions")} Icon={ListChecks} color="var(--chart-2)"
               value={`${r.decisions}`}
               sub={r.decisions === 1 ? t("decision") : t("decisions")} />
-        <Stat label={t("Flagged games")}
+        <StatTile size="sm" label={t("Flagged games")} Icon={TriangleAlert} color="var(--warning)"
               value={`${r.flagged}`} sub={`${t("expected by chance")} ${r.expected_by_chance}`} />
-        <Stat label={t("Base flag rate")}
+        <StatTile size="sm" label={t("Base flag rate")} Icon={Percent} color="var(--chart-4)"
               value={`${Math.round(r.base_rate * 100)}%`}
               sub={t("of the reference pool's judged games reach watch+ under the same profile")} />
       </div>
@@ -408,12 +409,3 @@ function ReportView({ report, standoutIds, onOpenGame, onRecheck }: {
   );
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="rounded-lg border px-2.5 py-1.5">
-      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</div>
-      <div className="text-base font-semibold tabular-nums">{value}</div>
-      {sub && <div className="text-[10px] leading-tight text-muted-foreground">{sub}</div>}
-    </div>
-  );
-}

@@ -10,13 +10,14 @@ import { KIND_COLOR } from "@/components/viewer/chart";
 import { TimeClassIcon } from "@/components/TimeClassBadge";
 import { Segmented, ToggleSet, type SegOpt } from "@/components/Segmented";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatTile } from "@/components/StatTile";
 import { Def, How } from "@/components/How";
 import { Button } from "@/components/ui/button";
 import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Table, TableBody, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { Swords, Trophy, Crown, Target, Gauge, AlertTriangle, Sparkles, type LucideIcon } from "lucide-react";
+import { Swords, Trophy, Crown, Target, Gauge, AlertTriangle, Sparkles } from "lucide-react";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/date";
 
@@ -332,31 +333,6 @@ function Term({ label, tip, value }: { label: string; tip: string; value: ReactN
   );
 }
 
-// journey "by the numbers" tile language, stacked: label on its own
-// full-width row (uppercase micro-label, two-line reservation so every
-// tile's value row starts at the same height), then icon in a chart-tinted
-// circle + bold tabular value, then the optional sub-line
-function StatTile({ label, value, sub, Icon, chartVar }: {
-  label: string; value: string; sub?: string; Icon: LucideIcon; chartVar: string;
-}) {
-  return (
-    <div className="flex flex-col gap-2 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 shadow-clay">
-      <span className="flex min-h-[2.5em] items-center text-xs font-semibold uppercase leading-tight tracking-wide text-muted-foreground">
-        <span className="min-w-0 break-words">{label}</span>
-      </span>
-      <div className="flex items-center gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full"
-              style={{ background: `color-mix(in oklab, var(${chartVar}) 15%, transparent)`,
-                       color: `var(${chartVar})` }}>
-          <Icon className="size-4" strokeWidth={2.25} />
-        </span>
-        <span className="min-w-0 text-2xl font-bold leading-none tracking-tight tabular-nums">{value}</span>
-      </div>
-      {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
-    </div>
-  );
-}
-
 // week-over-week: current 7-day window vs the previous one, anchored on the
 // newest game. errors_per_game is lower-is-better (hence the sign flip).
 const DELTA_SPEC: { k: string; label: string; unit: string; higherBetter: boolean }[] = [
@@ -493,7 +469,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
     <div className="max-w-6xl mx-auto p-4 flex flex-col gap-4">
       {/* headline stats */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-3">
-        <StatTile label={t("games")} value={String(ov?.games ?? "—")} Icon={Swords} chartVar="--chart-1"
+        <StatTile label={t("games")} value={String(ov?.games ?? "—")} Icon={Swords} color="var(--chart-1)"
               sub={ov ? t("{w}W {d}D {l}L · {p}%", { w: ov.wins, d: ov.draws, l: ov.losses, p: ov.score_pct }) : undefined} />
         {(["chesscom", "lichess"] as const).map((src) => {
           const p = plat?.find((x) => x.source === src);
@@ -501,18 +477,18 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
             <StatTile key={src} label={t(src === "chesscom" ? "chess.com rating" : "lichess rating")}
                   value={p ? String(p.rating) : "—"}
                   Icon={src === "chesscom" ? Trophy : Crown}
-                  chartVar={src === "chesscom" ? "--chart-2" : "--chart-3"}
+                  color={src === "chesscom" ? "var(--chart-2)" : "var(--chart-3)"}
                   sub={p ? t("{tc} · {n} games", { tc: p.time_class, n: p.games }) : undefined} />
           );
         })}
-        <StatTile label={t("accuracy")} Icon={Target} chartVar="--chart-4" value={ov
+        <StatTile label={t("accuracy")} Icon={Target} color="var(--chart-4)" value={ov
               ? (((ov.accuracy.white ?? 0) + (ov.accuracy.black ?? 0)) / 2).toFixed(1) : "—"}
               sub={ov ? t("white {w} · black {b}", { w: ov.accuracy.white, b: ov.accuracy.black }) : undefined} />
-        <StatTile label={t("accuracy (lichess)")} Icon={Gauge} chartVar="--chart-5" value={ov?.lichess_accuracy
+        <StatTile label={t("accuracy (lichess)")} Icon={Gauge} color="var(--chart-5)" value={ov?.lichess_accuracy
               ? (((ov.lichess_accuracy.white ?? 0) + (ov.lichess_accuracy.black ?? 0)) / 2).toFixed(1) : "—"}
               sub={ov?.lichess_accuracy ? t("white {w} · black {b}", { w: ov.lichess_accuracy.white, b: ov.lichess_accuracy.black }) : t("not computed")} />
-        <StatTile label={t("errors / game")} Icon={AlertTriangle} chartVar="--chart-1" value={ov ? String(ov.big_errors_per_game) : "—"} />
-        <StatTile label={t("best move %")} Icon={Sparkles} chartVar="--chart-2" value={ov ? `${(100 * ((ov.label_counts.best ?? 0) + (ov.label_counts.brilliant ?? 0)) / Object.values(ov.label_counts).reduce((a, b) => a + b, 0)).toFixed(1)}%` : "—"} />
+        <StatTile label={t("errors / game")} Icon={AlertTriangle} color="var(--chart-1)" value={ov ? String(ov.big_errors_per_game) : "—"} />
+        <StatTile label={t("best move %")} Icon={Sparkles} color="var(--chart-2)" value={ov ? `${(100 * ((ov.label_counts.best ?? 0) + (ov.label_counts.brilliant ?? 0)) / Object.values(ov.label_counts).reduce((a, b) => a + b, 0)).toFixed(1)}%` : "—"} />
       </div>
 
       <How storeKey="chessstats.how.head">
