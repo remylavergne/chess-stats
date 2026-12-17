@@ -312,6 +312,19 @@ Dates refer to when it shipped (see CHANGELOG.md).
   chess.com/lichess. Neither site publishes a "flagged as cheater" state
   — this is the detectable part. *Use: see whether a suspicious
   opponent's account later closed, and find the games against them.*
+- **Opponent country flags** (2026-12-17) — every opponent's flag (ISO-2
+  country read from the site profile: chess.com country URL, lichess
+  profile.flag) shows next to their name on game cards, the game page
+  player card and the Opponents report. Bundled SVG flags (flag-icons) so
+  Windows sees real flags, not emoji letters; codes with no flag (XG
+  Galicia, XX International) get a tiny text badge. Settings → Opponent
+  accounts → **Fetch flags** backfills opponents never checked, politely
+  in the background; the account sweep also stores it for free. *Use: see
+  where your opponents play from at a glance.*
+- **Countries met** (2026-12-17) — a Journey card listing the countries
+  you played most (flag + localized name + games, top 12, sorted by games
+  played), with the count of games against opponents whose profile has no
+  country. *Use: see which chess nations you actually face.*
 - **Site logo** (2026-12-04) — every game card and the game page header show
   where the game came from: green pawn = chess.com, knight = lichess. The
   site filter chips carry the same logos (2026-12-06). *Use: know a game's
@@ -480,7 +493,10 @@ every number, so they're excluded everywhere.
 - **By the numbers** — a bento grid over your moves: a hero tile with your
   total moves played (≈ per game), then captures, checks, castles and
   promotions — each tile carries its own "1 every N moves" rate and a
-  share bar. *Use: a fun snapshot of your chess journey.*
+   share bar. *Use: a fun snapshot of your chess journey.*
+- **Countries met** (2026-12-17) — top countries you faced by games played
+  (flag + name + games, sorted by games; unknown-country games counted
+  separately). *Use: see the map of your opponents.*
 
 ## Deep analysis — the engine's full verdict (2026-12-09)
 A dedicated "Analyse" tab: one pre-computed aggregate over your whole

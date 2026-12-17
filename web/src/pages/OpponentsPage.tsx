@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type OpponentClosedReport, type OpponentWatchStatus } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
+import { Flag } from "@/components/Flag";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/date";
 
@@ -83,6 +84,7 @@ export function OpponentsPage({ onOpen }: { onOpen: (id: number) => void }) {
         <Card key={`${a.source}:${a.username}`}>
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-base flex-wrap">
+              <Flag code={a.country} className="h-4 w-5" />
               {a.username}
               <OpponentWatchBadge status={a.status} site={a.source} />
               {a.last_status_utc && (

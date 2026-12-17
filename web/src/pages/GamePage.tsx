@@ -19,6 +19,7 @@ import { resultGlyph } from "@/components/viewer/bits";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
 import { SubjectCheckPanel } from "@/components/viewer/SubjectCheckPanel";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
+import { Flag } from "@/components/Flag";
 import { ArrowUp, Loader2, ShieldCheck } from "lucide-react";
 import { isCheckReady, isCheckRunning, useSubjectCheck } from "@/lib/subjectCheck";
 import { gamePgn } from "@/lib/pgn";
@@ -138,6 +139,7 @@ function PlayerCard({ a, color, linked, onCheck }: {
       <span className={`inline-block size-4 rounded-sm ring-1 ring-black/20 ${color === "white" ? "bg-white" : "bg-zinc-900"}`} />
       <div className="min-w-0">
         <div className="flex items-center gap-1.5 text-sm font-semibold">
+          <Flag code={p?.country} className="h-3.5 w-[18px]" />
           <span className="min-w-0 truncate">
             {p?.name && linked && profileUrl(a.source, p.name) ? (
               <a href={profileUrl(a.source, p.name)!} target="_blank" rel="noopener noreferrer"

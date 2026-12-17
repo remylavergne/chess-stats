@@ -48,6 +48,8 @@ CREATE TABLE player (
     account_id      INTEGER REFERENCES account(id),  -- NULL for pure opponents
     source          TEXT,                        -- provenance of the *name*
     source_username TEXT,                        -- site login of any player (incl. opponents)
+    country         TEXT,                        -- ISO 3166-1 alpha-2 from the site profile (NULL = unknown)
+    country_checked_utc INTEGER,                 -- epoch ms of the last profile read for country
     UNIQUE (source, source_username)             -- same human across sources merges later
 );
 
@@ -388,7 +390,7 @@ CREATE TABLE IF NOT EXISTS account_config (
 -- needs the rename-copy migration in db.py._ensure_job_kinds.)
 CREATE TABLE job (
     id          INTEGER PRIMARY KEY,
-    kind        TEXT NOT NULL CHECK (kind IN ('fetch','ingest','analyze','embed','cluster','report','opponent_sweep','subject_check')),
+    kind        TEXT NOT NULL CHECK (kind IN ('fetch','ingest','analyze','embed','cluster','report','opponent_sweep','subject_check','country_sweep')),
     status      TEXT NOT NULL DEFAULT 'queued'
                 CHECK (status IN ('queued','running','complete','failed','cancelled')),
     params      TEXT,                        -- JSON

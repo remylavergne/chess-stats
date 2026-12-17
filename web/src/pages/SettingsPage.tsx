@@ -37,6 +37,12 @@ registerFr({
     "1–720. 168 = une fois par semaine. Le minuteur repart à chaque vérification, y compris le déclenchement manuel.",
   "Check accounts now": "Vérifier les comptes maintenant",
   "checking every opponent account… a few minutes": "vérification de chaque compte adverse… quelques minutes",
+  "Fetch flags": "Récupérer les drapeaux",
+  "fetching flags…": "récupération des drapeaux…",
+  "fetching country flags — one profile read per opponent…":
+    "récupération des drapeaux — une lecture de profil par adversaire…",
+  "{known} of {total} opponents have a country flag":
+    "{known} sur {total} adversaires ont un drapeau de pays",
   "sweep failed: {error}": "vérification échouée : {error}",
   "last check {when}": "dernière vérification {when}",
   "the full report — closed/gone accounts and the games you played against them — is on the opponents tab":
@@ -746,6 +752,7 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
   const [st, setSt] = useState<OpponentWatchStatus | null>(null);
   const [report, setReport] = useState<OpponentClosedReport | null>(null);
   const [busy, setBusy] = useState(false);
+  const [busyFlags, setBusyFlags] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -784,6 +791,32 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
     }
   }
 
+  async function runFlags() {
+    setBusyFlags(true); setErr(null);
+    setMsg(t("fetching country flags — one profile read per opponent…"));
+    try {
+      const { job_id } = await api.opponentsCountriesRun();
+      const timer = setInterval(async () => {
+        try {
+          const j = await api.job(job_id);
+          if (j.status === "complete" || j.status === "failed") {
+            clearInterval(timer);
+            setBusyFlags(false);
+            refresh();
+            setMsg(j.status === "failed"
+              ? t("sweep failed: {error}", { error: j.error ?? "unknown error" })
+              : null);
+          }
+        } catch {
+          /* a lost poll just retries */
+        }
+      }, 3000);
+    } catch (e) {
+      setBusyFlags(false); setMsg(null);
+      setErr(String(e instanceof Error ? e.message : e));
+    }
+  }
+
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -811,6 +844,19 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
           {st?.last_sweep_utc && (
             <span className="text-xs text-muted-foreground">
               {t("last check {when}", { when: formatDateTime(st.last_sweep_utc, locale) })}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button variant="outline" size="sm" onClick={runFlags} disabled={busyFlags}>
+            {busyFlags ? t("fetching flags…") : t("Fetch flags")}
+          </Button>
+          {st && (st.opponents_total ?? 0) > 0 && (
+            <span className="text-xs text-muted-foreground">
+              {t("{known} of {total} opponents have a country flag", {
+                known: st.countries_known ?? 0,
+                total: st.opponents_total ?? 0,
+              })}
             </span>
           )}
         </div>
