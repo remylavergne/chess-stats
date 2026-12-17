@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type CountriesSummary, type Journey } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatTile } from "@/components/StatTile";
 import { Swords, Plus, ChessRook, ChessQueen, Clock, Trophy, ThumbsDown, Equal, Crown, Flame, TrendingDown, Footprints, Activity, type LucideIcon } from "lucide-react";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { Flag, countryName } from "@/components/Flag";
@@ -39,31 +40,6 @@ registerFr({
   "{n} games against opponents with no country on their profile":
     "{n} parties contre des adversaires sans pays sur leur profil",
 });
-
-function Stat({ label, value, sub, Icon, chartVar }: {
-  label: string; value: string; sub?: string; Icon?: LucideIcon; chartVar?: string;
-}) {
-  return (
-    <Card>
-      <CardContent className="pt-4 pb-4 flex flex-col gap-1.5">
-        <span className="text-xs uppercase tracking-wide text-muted-foreground">
-          {label}
-        </span>
-        <div className="flex items-center gap-3">
-          {Icon && chartVar && (
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full"
-                  style={{ background: `color-mix(in oklab, var(${chartVar}) 15%, transparent)`,
-                           color: `var(${chartVar})` }}>
-              <Icon className="size-4" strokeWidth={2.25} />
-            </span>
-          )}
-          <span className="min-w-0 text-2xl font-semibold leading-none tracking-tight tabular-nums">{value}</span>
-        </div>
-        {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
-      </CardContent>
-    </Card>
-  );
-}
 
 function FlavorTile({ chartVar, Icon, count, total, label }: {
   chartVar: string; Icon: LucideIcon; count: number; total: number; label: string;
@@ -249,19 +225,19 @@ export function JourneyPage({ user }: { user: string }) {
 
       {/* fun stats grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat label={t("wins")} Icon={Trophy} chartVar="--success" value={String(j.record.wins)}
+        <StatTile label={t("wins")} Icon={Trophy} color="var(--success)" value={String(j.record.wins)}
                sub={j.record.win_rate != null ? t("{p}% win rate", { p: j.record.win_rate }) : undefined} />
-        <Stat label={t("losses")} Icon={ThumbsDown} chartVar="--destructive" value={String(j.record.losses)} />
-        <Stat label={t("draws")} Icon={Equal} chartVar="--chart-3" value={String(j.record.draws)}
+        <StatTile label={t("losses")} Icon={ThumbsDown} color="var(--destructive)" value={String(j.record.losses)} />
+        <StatTile label={t("draws")} Icon={Equal} color="var(--chart-3)" value={String(j.record.draws)}
                sub={t("+{n} no result", { n: j.record.unknown })} />
-        <Stat label={t("peak rating")} Icon={Crown} chartVar="--chart-4"
+        <StatTile label={t("peak rating")} Icon={Crown} color="var(--chart-4)"
                value={j.peak_rating != null ? String(j.peak_rating) : "—"} />
-        <Stat label={t("best win streak")} Icon={Flame} chartVar="--warning" value={String(j.streaks.best_win)} />
-        <Stat label={t("worst loss streak")} Icon={TrendingDown} chartVar="--chart-5" value={String(j.streaks.worst_loss)} />
-        <Stat label={t("journey")} Icon={Footprints} chartVar="--chart-2"
+        <StatTile label={t("best win streak")} Icon={Flame} color="var(--warning)" value={String(j.streaks.best_win)} />
+        <StatTile label={t("worst loss streak")} Icon={TrendingDown} color="var(--chart-5)" value={String(j.streaks.worst_loss)} />
+        <StatTile label={t("journey")} Icon={Footprints} color="var(--chart-2)"
                value={journeyLabel}
                sub={t("since {date}", { date: since })} />
-        <Stat label={t("most active")} Icon={Activity} chartVar="--chart-1"
+        <StatTile label={t("most active")} Icon={Activity} color="var(--chart-1)"
                value={j.active.weekday ? t(j.active.weekday) : "—"}
                sub={j.active.hour_utc != null ? `${j.active.hour_utc}:00 UTC` : undefined} />
       </div>

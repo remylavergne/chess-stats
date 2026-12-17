@@ -1,12 +1,13 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { api, type FairPlayFlagged, type RepeatOffender } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatTile } from "@/components/StatTile";
 import { FairPlayDot, SIGNAL_NAME } from "@/components/viewer/FairPlayDot";
 import { SubjectCheckPanel } from "@/components/viewer/SubjectCheckPanel";
 import { SiteIcon } from "@/components/SiteIcon";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/date";
-import { Shield, ShieldCheck, Eye, AlertTriangle, ShieldAlert, HelpCircle, Loader2, type LucideIcon } from "lucide-react";
+import { Shield, ShieldCheck, Eye, AlertTriangle, ShieldAlert, HelpCircle, Loader2 } from "lucide-react";
 import { isCheckReady, isCheckRunning, useSubjectCheck,
          type ActiveSubjectCheck } from "@/lib/subjectCheck";
 
@@ -77,25 +78,6 @@ const GLOSSARY: { key: string; desc: string }[] = [
 
 function signalName(t: (k: string) => string, key: string): string {
   return key in SIGNAL_NAME ? t(SIGNAL_NAME[key]) : key;
-}
-
-function LevelTile({ label, value, Icon, color }: {
-  label: string; value: string; Icon: LucideIcon; color: string;
-}) {
-  return (
-    <div className="flex h-full flex-col gap-2 rounded-xl bg-card p-4 text-card-foreground ring-1 ring-foreground/10 shadow-clay">
-      <span className="flex min-h-[2.5em] items-center text-xs font-semibold uppercase leading-tight tracking-wide text-muted-foreground">
-        <span className="min-w-0 break-words">{label}</span>
-      </span>
-      <div className="mt-auto flex items-center gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full"
-              style={{ background: `color-mix(in oklab, ${color} 15%, transparent)`, color }}>
-          <Icon className="size-4" strokeWidth={2.25} />
-        </span>
-        <span className="min-w-0 text-2xl font-bold leading-none tracking-tight tabular-nums">{value}</span>
-      </div>
-    </div>
-  );
 }
 
 /** Shield button beside a flagged opponent: shield → spinner while a check
@@ -172,17 +154,17 @@ export function FairPlayPage({ user, onOpen }:
 
       {counts && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <LevelTile label={t("game(s) analyzed")} value={total.toLocaleString(locale)}
+          <StatTile label={t("game(s) analyzed")} value={total.toLocaleString(locale)}
                      Icon={Shield} color="var(--primary)" />
-          <LevelTile label={t("no flags")} value={counts.clear.toLocaleString(locale)}
+          <StatTile label={t("no flags")} value={counts.clear.toLocaleString(locale)}
                      Icon={ShieldCheck} color="var(--success)" />
-          <LevelTile label={t("worth a second look")} value={counts.watch.toLocaleString(locale)}
+          <StatTile label={t("worth a second look")} value={counts.watch.toLocaleString(locale)}
                      Icon={Eye} color="var(--warning)" />
-          <LevelTile label={t("suspicious")} value={counts.suspicious.toLocaleString(locale)}
+          <StatTile label={t("suspicious")} value={counts.suspicious.toLocaleString(locale)}
                      Icon={AlertTriangle} color="var(--error)" />
-          <LevelTile label={t("highly suspicious")} value={counts.highly_suspicious.toLocaleString(locale)}
+          <StatTile label={t("highly suspicious")} value={counts.highly_suspicious.toLocaleString(locale)}
                      Icon={ShieldAlert} color="var(--error)" />
-          <LevelTile label={t("not enough data")} value={counts.unknown.toLocaleString(locale)}
+          <StatTile label={t("not enough data")} value={counts.unknown.toLocaleString(locale)}
                      Icon={HelpCircle} color="var(--muted-foreground)" />
         </div>
       )}

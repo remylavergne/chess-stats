@@ -8,8 +8,13 @@ import { api, LABELS, type DeepAnalysis, type Label } from "@/lib/api";
 import { TimeClassIcon } from "@/components/TimeClassBadge";
 import { Segmented, type SegOpt } from "@/components/Segmented";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatTile } from "@/components/StatTile";
 import { Def, How } from "@/components/How";
 import { registerFr, useT } from "@/lib/i18n";
+import {
+  Activity, ArrowLeftRight, CircleCheck, Equal, Flame, Gauge, HeartCrack,
+  HeartPulse, Lock, Minus, Scale, Target, TrendingDown, TrendingUp, Zap,
+} from "lucide-react";
 
 // the t() callback, for module-level option builders called from a component
 type Tx = (en: string, vars?: Record<string, string | number>) => string;
@@ -85,22 +90,6 @@ const speedOpts = (t: Tx): SegOpt[] => TC.map((c) => ({
 const LABEL_ORDER: Label[] =
   ["brilliant", "best", "excellent", "good", "inaccuracy", "mistake", "blunder"];
 
-function Stat({ label, value, sub, tone }: {
-  label: string; value: string; sub?: string; tone?: string;
-}) {
-  return (
-    <Card>
-      <CardContent className="pt-4 pb-4 flex flex-col gap-0.5">
-        <span className="text-xs uppercase tracking-wide text-muted-foreground">{label}</span>
-        <span className="text-2xl font-semibold" style={tone ? { color: tone } : undefined}>
-          {value}
-        </span>
-        {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
-      </CardContent>
-    </Card>
-  );
-}
-
 const tooltipStyle = {
   background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8,
 } as const;
@@ -157,11 +146,11 @@ export function DeepAnalysisPage({ user, onOpen }: {
         <>
           {/* ── summary strip ── */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <Stat label={t("avg win chance")}
+            <StatTile label={t("avg win chance")} Icon={Gauge} color="var(--chart-1)"
                   value={da.eval_curve.avg_wc != null ? `${Math.round(da.eval_curve.avg_wc * 100)} %` : "—"}
                   sub={da.eval_curve.volatility != null
                     ? t("volatility") + " " + da.eval_curve.volatility.toFixed(3) : undefined} />
-            <Stat label={t("material at close")}
+            <StatTile label={t("material at close")} Icon={Scale} color="var(--chart-2)"
                   value={da.material.avg_closing_balance != null
                     ? `${da.material.avg_closing_balance > 0 ? "+" : ""}${da.material.avg_closing_balance.toFixed(2)}`
                     : "—"}
@@ -170,11 +159,15 @@ export function DeepAnalysisPage({ user, onOpen }: {
                   sub={da.material.avg_closing_balance != null
                     ? t(da.material.avg_closing_balance >= 0
                         ? "pawns ahead on average" : "pawns behind on average") : undefined} />
-            <Stat label={t("engine agreement")}
+            <StatTile label={t("engine agreement")} Icon={Target} color="var(--chart-4)"
                   value={da.alternatives.engine_top_rate != null ? `${da.alternatives.engine_top_rate.toFixed(1)} %` : "—"}
                   sub={da.alternatives.forced_pct != null
                     ? t("forced") + " " + da.alternatives.forced_pct.toFixed(1) + " %" : undefined} />
-            <Stat label={t("recent form")}
+            <StatTile label={t("recent form")}
+                  Icon={da.form.trend.direction === "improving" ? TrendingUp
+                    : da.form.trend.direction === "declining" ? TrendingDown : Minus}
+                  color={da.form.trend.direction === "improving" ? "var(--success)"
+                    : da.form.trend.direction === "declining" ? "var(--error)" : "var(--muted-foreground)"}
                   value={da.form.trend.direction === "improving" ? "↗ " + t("improving")
                     : da.form.trend.direction === "declining" ? "↘ " + t("declining")
                     : "→ " + t("flat")}
@@ -280,14 +273,14 @@ export function DeepAnalysisPage({ user, onOpen }: {
                   })}
                 </div>
               </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-                <Stat label={t("engine top choice")}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <StatTile label={t("engine top choice")} Icon={Target} color="var(--chart-1)"
                       value={da.alternatives.engine_top_rate != null ? `${da.alternatives.engine_top_rate.toFixed(1)} %` : "—"} />
-                <Stat label={t("forced")}
+                <StatTile label={t("forced")} Icon={Lock} color="var(--chart-3)"
                       value={da.alternatives.forced_pct != null ? `${da.alternatives.forced_pct.toFixed(1)} %` : "—"} />
-                <Stat label={t("avg gap to 2nd best")}
+                <StatTile label={t("avg gap to 2nd best")} Icon={ArrowLeftRight} color="var(--chart-2)"
                       value={da.alternatives.alt_gap_avg_cp != null ? `${da.alternatives.alt_gap_avg_cp.toFixed(0)} cp` : "—"} />
-                <Stat label={t("cost of a") + " " + t("blunder").toLowerCase()}
+                <StatTile label={t("cost of a") + " " + t("blunder").toLowerCase()} Icon={Flame} color="var(--error)"
                       value={da.alternatives.error_cost.blunder
                         ? `−${da.alternatives.error_cost.blunder.avg_wc_loss.toFixed(3)} pv` : "—"}
                       sub={da.alternatives.error_cost.blunder
@@ -365,23 +358,23 @@ export function DeepAnalysisPage({ user, onOpen }: {
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                <Stat label={t("clear positions")}
+                <StatTile label={t("clear positions")} Icon={CircleCheck} color="var(--chart-1)"
                       value={da.eval_curve.clear_pct != null ? `${da.eval_curve.clear_pct.toFixed(0)} %` : "—"} />
-                <Stat label={t("balanced")}
+                <StatTile label={t("balanced")} Icon={Equal} color="var(--chart-2)"
                       value={da.eval_curve.balanced_pct != null ? `${da.eval_curve.balanced_pct.toFixed(0)} %` : "—"} />
-                <Stat label={t("volatility")}
+                <StatTile label={t("volatility")} Icon={Activity} color="var(--chart-4)"
                       value={da.eval_curve.volatility != null ? da.eval_curve.volatility.toFixed(3) : "—"} />
-                <Stat label={t("chokes")}
+                <StatTile label={t("chokes")} Icon={HeartCrack} color="var(--error)"
                       value={String(da.eval_curve.chokes)}
                       sub={da.eval_curve.chokes_per_loss != null
                         ? t("{n} per loss", { n: da.eval_curve.chokes_per_loss.toFixed(2) }) : undefined}
                       tone="var(--error)" />
-                <Stat label={t("comebacks")}
+                <StatTile label={t("comebacks")} Icon={HeartPulse} color="var(--success)"
                       value={String(da.eval_curve.comebacks)}
                       sub={da.eval_curve.comebacks_per_win != null
                         ? t("{n} per win", { n: da.eval_curve.comebacks_per_win.toFixed(2) }) : undefined}
                       tone="var(--success)" />
-                <Stat label={t("big swings / game")}
+                <StatTile label={t("big swings / game")} Icon={Zap} color="var(--chart-5)"
                       value={da.eval_curve.big_swings_per_game != null
                         ? da.eval_curve.big_swings_per_game.toFixed(2) : "—"} />
               </div>

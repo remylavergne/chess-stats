@@ -28,6 +28,11 @@
   reformatting or renames in unrelated code are off-limits. (User,
   2026-12-04, after a board-orientation regression found in code touched
   only for i18n.)
+- **UI changes follow `docs/ui-guidelines.md`** — clay card shell, the
+  canonical `StatTile` (`web/src/components/StatTile.tsx`: tinted icon circle
+  + semantic color, no local stat-tile copies), `How`/`Def` explanations for
+  every derived number, EN+FR strings in the same edit, `npx tsc -b`, and a
+  real-browser check at desktop + mobile widths. (User, 2026-12-17.)
 
 ## Git rules
 
