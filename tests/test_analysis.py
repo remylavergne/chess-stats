@@ -162,6 +162,31 @@ def test_campaign_runs_marked_complete(analyzed):
                conn.execute("SELECT finished_utc FROM eval_run"))
 
 
+def test_zero_move_game_marked_skipped(tmp_path):
+    """An aborted game with no move has nothing to analyse: it must be
+    skipped, not marked complete (it would count as analyzed in aggregates)."""
+    conn = open_db(tmp_path / "empty.db")
+    pool = StockfishPool(1, hash_mb=16)
+    try:
+        conn.execute(
+            "INSERT INTO game(source, source_game_id, start_utc, result, "
+            "time_class) VALUES ('chesscom','empty-1', 1700000000000, "
+            "'white', 'rapid')")
+        conn.commit()
+        gid = conn.execute("SELECT id FROM game WHERE source_game_id='empty-1'"
+                           ).fetchone()["id"]
+        an = Analyzer(conn, pool)
+        out = an.full_pipeline([gid], ChessComLikeV1(),
+                               standard_params=FAST_STANDARD,
+                               brilliant_params=FAST_BRILLIANT)
+        st = conn.execute("SELECT status FROM analysis_state WHERE game_id=?",
+                          (gid,)).fetchone()
+        assert st["status"] == "skipped_variant"
+        assert out["games_skipped"] == 1
+    finally:
+        pool.close()
+
+
 def test_is_sacrifice_offered_rule():
     """D-11 redefinition (2026-12-09): the opponent's best reply must
     capture the very piece the mover just moved; the deficit must be

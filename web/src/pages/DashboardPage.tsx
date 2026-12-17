@@ -143,8 +143,8 @@ registerFr({
     "notre rejeu Elo : à partir de votre première note publiée, chaque partie est renotée (K=20) contre les notes des adversaires des mêmes parties. Elle devrait épouser la courbe publiée — là où elles divergent, le site a ajusté quelque chose hors de vos parties, ou une partie a été notée bizarrement.",
   "the rating chess.com posted after each of your games.":
     "le Elo que chess.com a publié après chacune de vos parties.",
-  "the rating your accuracy level typically corresponds to at this field of opponents — fitted over all your games, not just the window.":
-    "le Elo correspondant normalement à votre niveau de précision face à ce plateau d’adversaires — ajusté sur toutes vos parties, pas seulement la période.",
+  "the rating your accuracy level typically corresponds to at this field of opponents — fitted over their rated games on your main platform, not just the window; shown only when accuracy actually tracks rating.":
+    "le Elo correspondant normalement à votre niveau de précision face à ce plateau d’adversaires — ajusté sur leurs parties classées sur votre plateforme principale, pas seulement la période ; affiché seulement quand la précision suit vraiment le Elo.",
   "same games, two scoring formulas (chess.com-style vs lichess-style); they move together — a trend you see in both is real.":
     "mêmes parties, deux formules de notation (type chess.com vs type lichess) ; elles bougent ensemble — une tendance visible sur les deux est réelle.",
   "grey line": "courbe grise",
@@ -684,7 +684,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
             <Def term={t("grey line")}>{t("the rating chess.com posted after each of your games.")}</Def>
             <Def term={t("coloured line")}>{t("our Elo replay: starting from your first posted rating, every game is re-scored (K=20) against the opponent ratings from the same games. It should hug the posted line — where they split, the site adjusted something outside your games, or a game was rated oddly.")}</Def>
             <Def term={t("dashed band")}>{t("the range your true strength probably sits in given only these games; it narrows as you play more.")}</Def>
-            <Def term={t("accuracy-implied")}>{t("the rating your accuracy level typically corresponds to at this field of opponents — fitted over all your games, not just the window.")}</Def>
+            <Def term={t("accuracy-implied")}>{t("the rating your accuracy level typically corresponds to at this field of opponents — fitted over their rated games on your main platform, not just the window; shown only when accuracy actually tracks rating.")}</Def>
           </How>
         </CardContent>
       </Card>

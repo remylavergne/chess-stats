@@ -485,6 +485,9 @@ def _bootstrap_ci(opp: list[float], score: list[float], iters: int = 300):
     return [round(est[int(0.025 * iters)]), round(est[int(0.975 * iters) - 1])]
 
 
+ACC_FIT_MIN_R2 = 0.05
+
+
 def _acc_fit(pairs: list[tuple[float, float]]) -> dict:
     """Least squares rating ~ intercept + slope*accuracy on the whole rated
     field (both colors), so we can ask: what rating does MY raw move accuracy
@@ -548,8 +551,21 @@ def _rating_trend_compute(conn: sqlite3.Connection, account: str, months: int = 
     `exclude` drops whole time classes (points, estimates, peaks)."""
     me, pol = _self_player(conn, account), _policy(conn, policy)
     excl = [c for c in (exclude or []) if c]
+    # Rated games of the account's main platform only: unrated/casual games
+    # carry placeholder ratings (1500) and chess.com/lichess run separate
+    # rating pools, so mixing them destroys the posted-rating line and the
+    # all-time peaks.
+    src_row = conn.execute(
+        """SELECT g.source FROM game g JOIN game_player gp ON gp.game_id=g.id
+           WHERE gp.player_id=? AND g.rated=1
+           GROUP BY g.source ORDER BY COUNT(*) DESC, g.source LIMIT 1""",
+        (me,)).fetchone()
+    main_source = src_row["source"] if src_row else None
     params = [pol, me]
-    where = "WHERE gp.player_id=?"
+    where = "WHERE gp.player_id=? AND g.rated=1"
+    if main_source:
+        where += " AND g.source=?"
+        params.append(main_source)
     if excl:
         where += f" AND COALESCE(g.time_class,'unknown') NOT IN ({','.join('?' * len(excl))})"
         params += excl
@@ -623,6 +639,10 @@ def _rating_trend_compute(conn: sqlite3.Connection, account: str, months: int = 
     # the fit at MY accuracy. Only MY OWN color-pairs are excluded, so the
     # estimate stays independent of my posted rating even in a single-account
     # DB (the field is my opponents' games, played against me).
+    # the field excludes the Lichess reference pool (its accuracy->rating
+    # mix would dominate the fit), unrated games, and other platforms.
+    field_src = " AND g.source=?" if main_source else ""
+    field_params = [pol] + ([main_source] if main_source else []) + [me]
     field = conn.execute(
         f"""SELECT gp.rating AS rating, {ACC_SQL} AS accuracy,
                    COUNT(*) AS plies
@@ -630,22 +650,27 @@ def _rating_trend_compute(conn: sqlite3.Connection, account: str, months: int = 
             JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
             AND ml.eval_run_id=(SELECT eval_run_id FROM analysis_state
                                  WHERE game_id=m.game_id AND status='complete')
+            JOIN game g ON g.id=m.game_id
             JOIN game_player gp ON gp.game_id=m.game_id AND gp.color =
                  (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
             WHERE gp.rating IS NOT NULL
+              AND g.is_reference=0 AND g.rated=1{field_src}
               AND NOT EXISTS (SELECT 1 FROM game_player gpm
                               WHERE gpm.game_id=m.game_id
                                 AND gpm.player_id=?
                                 AND gpm.color=gp.color)
-            GROUP BY m.game_id, gp.color""", (pol, me)).fetchall()
+            GROUP BY m.game_id, gp.color""", field_params).fetchall()
     acc_pairs = [(r["accuracy"], float(r["rating"])) for r in field
                  if r["plies"] >= 10]
     fit = _acc_fit(acc_pairs)
     my_accs = [p["accuracy"] for p in points if p["plies"] >= 10]
     if my_accs and "slope" in fit:
         fit["my_avg_accuracy"] = round(sum(my_accs) / len(my_accs), 1)
-        fit["implied_elo"] = round(fit["intercept"]
-                                   + fit["slope"] * fit["my_avg_accuracy"])
+        # a flat/weak fit cannot infer a rating: leave implied_elo unset so
+        # the UI hides the chip instead of showing a misleading number
+        if fit.get("r2", 0.0) >= ACC_FIT_MIN_R2:
+            fit["implied_elo"] = round(fit["intercept"]
+                                       + fit["slope"] * fit["my_avg_accuracy"])
         # field games whose accuracy is within 10 pts of mine = opponents my
         # move quality actually trades blows with; their mean rating is the
         # "comparable strength" estimate, fully independent of my rating.
@@ -660,13 +685,15 @@ def _rating_trend_compute(conn: sqlite3.Connection, account: str, months: int = 
     # all-time peak posted rating per class (independent of the months window)
     peak_excl = (f" AND COALESCE(g.time_class,'unknown') NOT IN ({','.join('?' * len(excl))})"
                  if excl else "")
+    peak_src = " AND g.rated=1" + (" AND g.source=?" if main_source else "")
+    peak_params = [me] + ([main_source] if main_source else []) + excl
     peak_rows = conn.execute(
         f"""SELECT COALESCE(g.time_class, 'unknown') AS time_class,
                   gp.rating AS rating, g.start_utc
            FROM game g JOIN game_player gp ON gp.game_id=g.id
-           WHERE gp.player_id=? AND gp.rating IS NOT NULL{peak_excl}
+           WHERE gp.player_id=? AND gp.rating IS NOT NULL{peak_src}{peak_excl}
            ORDER BY gp.rating DESC, g.start_utc DESC""",
-        (me, *excl)).fetchall()
+        peak_params).fetchall()
     peaks: dict[str, dict] = {}
     for r in peak_rows:
         peaks.setdefault(r["time_class"],

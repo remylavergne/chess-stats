@@ -282,6 +282,80 @@ def test_rating_trend_exclude_class(client):
                 if x["time_class"] == cl and x["my_rating"])
 
 
+def test_rating_trend_rated_main_source_only(client):
+    """Points and peaks use rated games of the account's main platform only:
+    unrated games carry placeholder ratings, other platforms other pools."""
+    c, db = client
+    p = c.get("/dashboard/rating", params={"account": USERNAME}).json()
+    pts = p["points"]
+    assert pts
+    conn = open_db(db)
+    ids = [x["game_id"] for x in pts]
+    q = ",".join("?" * len(ids))
+    rows = conn.execute(
+        f"SELECT id, source, rated FROM game WHERE id IN ({q})", ids).fetchall()
+    assert all(r["rated"] == 1 and r["source"] == "chesscom" for r in rows)
+    expected = conn.execute(
+        """SELECT COUNT(DISTINCT g.id) c FROM game g
+           JOIN game_player gp ON gp.game_id=g.id
+           JOIN move m ON m.game_id=g.id
+           JOIN analysis_state s ON s.game_id=g.id AND s.status='complete'
+           WHERE g.source='chesscom' AND g.rated=1""").fetchone()["c"]
+    assert len(pts) == expected
+    # peaks must equal the max rated rating per class, ignoring unrated games
+    for cl, pk in p["peaks"].items():
+        if cl == "all":
+            exp = conn.execute(
+                """SELECT MAX(gp.rating) r FROM game g
+                   JOIN game_player gp ON gp.game_id=g.id
+                   WHERE gp.player_id=(SELECT id FROM player
+                       WHERE account_id=(SELECT id FROM account WHERE name=?)
+                         AND kind='self')
+                     AND g.rated=1 AND g.source='chesscom'""",
+                (USERNAME,)).fetchone()["r"]
+        else:
+            exp = conn.execute(
+                """SELECT MAX(gp.rating) r FROM game g
+                   JOIN game_player gp ON gp.game_id=g.id
+                   WHERE gp.player_id=(SELECT id FROM player
+                       WHERE account_id=(SELECT id FROM account WHERE name=?)
+                         AND kind='self')
+                     AND g.rated=1 AND g.source='chesscom' AND g.time_class=?""",
+                (USERNAME, cl)).fetchone()["r"]
+        assert pk["rating"] == exp, (cl, pk, exp)
+
+
+def test_rating_accuracy_fit_excludes_reference_and_gates_implied(
+        client, tmp_path, monkeypatch):
+    """The accuracy->rating field fit ignores the reference pool, and a weak
+    fit (low r2) must not emit a misleading implied_elo."""
+    import shutil
+    _, db = client
+    copy = tmp_path / "fit.db"
+    shutil.copy(db, copy)
+    conn = open_db(copy)
+    base = stats._rating_trend_compute(conn, USERNAME)
+    assert base["accuracy_fit"]["n"] > 0
+    conn.execute("UPDATE game SET is_reference=1")
+    conn.commit()
+    gone = stats._rating_trend_compute(conn, USERNAME)
+    assert gone["accuracy_fit"]["n"] == 0
+    assert "implied_elo" not in gone["accuracy_fit"]
+    conn.execute("UPDATE game SET is_reference=0")
+    conn.commit()
+    # weak fit -> no chip; strong fit -> chip present
+    monkeypatch.setattr(stats, "_acc_fit", lambda pairs: {
+        "n": len(pairs), "slope": 10.0, "intercept": 0.0, "r2": 0.01,
+        "field_avg_accuracy": 60.0})
+    weak = stats._rating_trend_compute(conn, USERNAME)
+    assert "implied_elo" not in weak["accuracy_fit"]
+    monkeypatch.setattr(stats, "_acc_fit", lambda pairs: {
+        "n": len(pairs), "slope": 10.0, "intercept": 100.0, "r2": 0.6,
+        "field_avg_accuracy": 60.0})
+    strong = stats._rating_trend_compute(conn, USERNAME)
+    assert "implied_elo" in strong["accuracy_fit"]
+
+
 def test_rating_trend_matches_python_model(client):
     """Running Elo must equal a pure-python K=20 pass over the same points."""
     c, _ = client
