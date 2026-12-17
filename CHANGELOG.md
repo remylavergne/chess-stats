@@ -5,6 +5,22 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-17
+- **Rating trend and real-Elo card: rated games of the main platform only** —
+  `stats.rating_trend` (posted vs Elo replay chart, estimates, all-time
+  peaks) now filters on `rated=1` and on the account's main rated platform.
+  The merged chess.com+lichess account used to mix the chess.com pool
+  (100→476) with lichess provisional ratings and casual/bot placeholder
+  ratings (1500), which blew the chart's axis to 25–1525, reported fake
+  peaks (rapid 1500 Dec 2025, blitz 1500 Dec 2026) and skewed the Elo
+  replay. Live now: 464 rapid points, 100→476, peaks rapid 476 (Dec 17,
+  2026) / blitz 289 (Dec 4, 2026), ML 311.2 (280–344), replay 484.9.
+  The accuracy→rating field fit excludes the Lichess reference pool and
+  unrated games (it used to include 1,903 reference games → slope 25.8 →
+  "accuracy-implied 1098"); when the fit's r² < 0.05 (here 0.036) the
+  accuracy-implied chip is hidden instead of showing a misleading number.
+  Zero-move aborted games are marked `skipped_variant` instead of
+  `complete`, so every "analyzed" count agrees (660, was 662 in fair-play
+  vs 660 in skill profile).
 - **Opponent country flags + countries met stats** — opponents now carry
   the ISO 3166-1 alpha-2 country from their public site profile (chess.com
   `country` URL, lichess `profile.flag`), stored on `player.country` with

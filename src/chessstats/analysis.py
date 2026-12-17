@@ -436,10 +436,13 @@ class Analyzer:
         Non-chess games get 'skipped_variant' state. Returns per-stage
         counters (each stage is idempotent via the cache)."""
         q = ",".join("?" * len(game_ids)) if game_ids else None
-        chess_ids, variant_ids, unsearchable_ids = [], [], []
+        chess_ids, variant_ids, unsearchable_ids, empty_ids = [], [], [], []
         if q:
             for r in self.conn.execute(
-                    f"SELECT id, rules, start_fen FROM game WHERE id IN ({q})",
+                    f"""SELECT g.id, g.rules, g.start_fen,
+                               (SELECT COUNT(*) FROM move m
+                                 WHERE m.game_id=g.id) AS plies
+                        FROM game g WHERE g.id IN ({q})""",
                     game_ids):
                 if r["rules"] != "chess":
                     variant_ids.append(r["id"])
@@ -447,6 +450,11 @@ class Analyzer:
                     # legal-chess rules but a fairy start FEN (lichess "From
                     # Position"): no engine on earth will touch it
                     unsearchable_ids.append(r["id"])
+                elif r["plies"] == 0:
+                    # aborted game with no move at all: nothing to analyse,
+                    # marking it 'complete' would count it as an analyzed
+                    # game in every aggregate
+                    empty_ids.append(r["id"])
                 else:
                     chess_ids.append(r["id"])
         std = self.analyze(standard_params, game_ids=chess_ids)
@@ -456,10 +464,9 @@ class Analyzer:
         labels = self.label_games(chess_ids, std.eval_run_id, policy,
                                   brilliant_run_id=br.eval_run_id)
         self.mark_done(chess_ids, std.eval_run_id)
-        if variant_ids:
-            self.mark_skipped_variants(variant_ids, std.eval_run_id)
-        if unsearchable_ids:
-            self.mark_skipped_variants(unsearchable_ids, std.eval_run_id)
+        for skipped in (variant_ids, unsearchable_ids, empty_ids):
+            if skipped:
+                self.mark_skipped_variants(skipped, std.eval_run_id)
         # This campaign wrote labels/evaluations: every cached fair-play
         # level, rating-trend result and deep-analysis report are stale now
         # (the global reference moved).
@@ -475,7 +482,8 @@ class Analyzer:
             pass
         return {"standard": std, "brilliant_candidates": len(cands),
                 "brilliant": br, "labels_written": labels,
-                "games_skipped": len(variant_ids) + len(unsearchable_ids)}
+                "games_skipped": len(variant_ids) + len(unsearchable_ids)
+                + len(empty_ids)}
 
 
 def _is_checkmate(fen: str) -> bool:
