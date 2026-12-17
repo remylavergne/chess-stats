@@ -215,6 +215,39 @@ def _renamed_archives(new_name, uuid="u2"):
         "black": {"username": new_name}}]}}
 
 
+def test_subject_games_are_not_opponents(tmp_path):
+    """Games fetched by a fair-play subject check are third-party samples
+    (no kind='self' player in the game): their players never enter the
+    opponent sweep nor the closed-account report."""
+    conn = _db(tmp_path)
+    conn.execute(
+        """INSERT INTO player(id,name,kind,account_id,source,source_username)
+           VALUES(10,'subj','opponent',NULL,'chesscom','subj')""")
+    conn.execute(
+        """INSERT INTO player(id,name,kind,account_id,source,source_username)
+           VALUES(11,'stranger','opponent',NULL,'chesscom','stranger')""")
+    conn.execute(
+        """INSERT INTO game(id,source,source_game_id,start_utc,result)
+           VALUES(10,'chesscom','s1',?,'white')""", (NOW,))
+    conn.execute("INSERT INTO game_player(game_id,player_id,color)"
+                 "VALUES(10,10,'white')")
+    conn.execute("INSERT INTO game_player(game_id,player_id,color)"
+                 "VALUES(10,11,'black')")
+    conn.commit()
+    names = {u for _, u in opponents.opponents(conn)}
+    assert "subj" not in names and "stranger" not in names
+    assert {"closedguy", "renamedguy", "shellguy"} <= names
+    conn.execute(
+        """INSERT INTO opponent_watch(source,username,status,status_detail,
+                                      site_id,first_seen_utc,last_checked_utc,
+                                      last_status_utc)
+           VALUES('chesscom','stranger','closed','closed',NULL,?,?,?)""",
+        (NOW, NOW, NOW))
+    conn.commit()
+    rep = opponents.closed_report(conn)
+    assert "stranger" not in {a["username"] for a in rep["accounts"]}
+
+
 def test_chesscom_rename_is_not_gone(tmp_path):
     """chess.com 404s a renamed handle, but a fresh archive read of one of
     your games shows the new username under the same player_id — the sweep

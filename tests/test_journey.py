@@ -125,6 +125,7 @@ def test_outcome_maps_result_to_my_side():
 def test_daily_and_overlong_games_excluded_from_time(conn):
     j = journey(conn, "tester")
     assert j["games"] == 8                       # daily gid 9 dropped entirely
+    assert j["daily_games"] == 1                 # and reported as such
     assert j["time"]["excluded_long"] == 1       # the 30 h game
     assert j["time"]["games_timed"] == 7
     # 10+8+12+9+6+11+7 minutes; the 30 h game contributes nothing

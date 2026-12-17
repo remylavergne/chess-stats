@@ -21,8 +21,8 @@ registerFr({
   "{label}: {n}": "{label} : {n}",
   // coach pattern report — empty state
   "Coach's pattern diagnosis": "Le diagnostic du coach sur vos habitudes",
-  "Qwen Flash reads the stats below — every cluster's accuracy, error rate and the engine alternatives to your worst moves — and writes where your mistakes come from and how to drill them. One analysis over all your analyzed games; takes about a minute.":
-    "Qwen Flash lit les statistiques ci-dessous — pour chaque groupe, la précision, le taux d’erreur et les alternatives du moteur à vos pires coups — puis écrit d’où viennent vos erreurs et comment les travailler. Une seule analyse sur toutes vos parties analysées ; environ une minute.",
+  "The configured chat model reads the stats below — every cluster's accuracy, error rate and the engine alternatives to your worst moves — and writes where your mistakes come from and how to drill them. One analysis over all your analyzed games; takes about a minute.":
+    "Le modèle de chat configuré lit les statistiques ci-dessous — pour chaque groupe, la précision, le taux d’erreur et les alternatives du moteur à vos pires coups — puis écrit d’où viennent vos erreurs et comment les travailler. Une seule analyse sur toutes vos parties analysées ; environ une minute.",
   "analyzing patterns…": "analyse des habitudes…",
   "Generate deep analysis": "Lancer l’analyse approfondie",
   // coach pattern report — stored report
@@ -32,8 +32,8 @@ registerFr({
   "↻ redo": "↻ refaire",
   // page header
   "Patterns — where your mistakes live": "Habitudes — où vivent vos erreurs",
-  "Every position you reached is fingerprinted (material, hanging pieces, pins, forks, pawn structure, king safety, phase) and grouped into recurring situation types by a deterministic clustering pass. The numbers below come straight from the engine labels; only the prose diagnosis is written by Qwen Flash.":
-    "Chaque position que vous avez atteinte est encodée (matériel, pièces en prise, clouages, fourchettes, structure de pions, sécurité du roi, phase) puis regroupée en types de situation récurrents par un passage de regroupement déterministe. Les chiffres ci-dessous viennent directement des étiquettes du moteur ; seul le diagnostic en prose est écrit par Qwen Flash.",
+  "Every position you reached is fingerprinted (material, hanging pieces, pins, forks, pawn structure, king safety, phase) and grouped into recurring situation types by a deterministic clustering pass. The numbers below come straight from the engine labels; only the prose diagnosis is written by the configured chat model.":
+    "Chaque position que vous avez atteinte est encodée (matériel, pièces en prise, clouages, fourchettes, structure de pions, sécurité du roi, phase) puis regroupée en types de situation récurrents par un passage de regroupement déterministe. Les chiffres ci-dessous viennent directement des étiquettes du moteur ; seul le diagnostic en prose est écrit par le modèle de chat configuré.",
   " · {n} situation types over {p} of your positions · {b}% of moves end in a blunder or mistake overall":
     " · {n} types de situation sur {p} de vos positions · {b} % de vos coups finissent en gaffe ou erreur, en moyenne",
   "loading patterns…": "chargement des habitudes…",
@@ -113,7 +113,7 @@ function PatternReportCard({ user, report, onGenerated }: {
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
           <p className="text-sm text-muted-foreground">
-            {t("Qwen Flash reads the stats below — every cluster's accuracy, error rate and the engine alternatives to your worst moves — and writes where your mistakes come from and how to drill them. One analysis over all your analyzed games; takes about a minute.")}
+            {t("The configured chat model reads the stats below — every cluster's accuracy, error rate and the engine alternatives to your worst moves — and writes where your mistakes come from and how to drill them. One analysis over all your analyzed games; takes about a minute.")}
           </p>
           {err && <p className="text-sm" style={{ color: "var(--error)" }}>{err}</p>}
           <div><Button size="sm" onClick={() => generate(false)} disabled={busy}>
@@ -212,7 +212,7 @@ export function HabitsPage({ user, onOpen }: { user: string; onOpen: (id: number
       <div>
         <h1 className="text-lg font-semibold">{t("Patterns — where your mistakes live")}</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          {t("Every position you reached is fingerprinted (material, hanging pieces, pins, forks, pawn structure, king safety, phase) and grouped into recurring situation types by a deterministic clustering pass. The numbers below come straight from the engine labels; only the prose diagnosis is written by Qwen Flash.")}
+          {t("Every position you reached is fingerprinted (material, hanging pieces, pins, forks, pawn structure, king safety, phase) and grouped into recurring situation types by a deterministic clustering pass. The numbers below come straight from the engine labels; only the prose diagnosis is written by the configured chat model.")}
           {clusters && t(" · {n} situation types over {p} of your positions · {b}% of moves end in a blunder or mistake overall", {
             n: clusters.length,
             p: clusters.reduce((s, c) => s + c.positions, 0),

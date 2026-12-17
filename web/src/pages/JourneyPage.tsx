@@ -12,6 +12,7 @@ registerFr({
   "≈ {d} days": "≈ {d} jours",
   "{n} games": "{n} parties",
   "{n} games spanning days are excluded": "{n} parties étalées sur plusieurs jours sont exclues",
+  "{n} daily games are excluded": "{n} parties en cadence daily sont exclues",
   wins: "victoires", losses: "défaites", draws: "nuls",
   "{p}% win rate": "{p} % de victoires",
   "+{n} no result": "+{n} sans résultat",
@@ -119,8 +120,8 @@ function useCountUp(target: number, durationMs = 700) {
 
 /** The page's main card: total time on the board, gradient hero in the
  * clay theme's primary→accent tokens. */
-function HeroTime({ hours, days, games, excluded }: {
-  hours: number; days: number; games: number; excluded: number;
+function HeroTime({ hours, days, games, excluded, daily }: {
+  hours: number; days: number; games: number; excluded: number; daily: number;
 }) {
   const t = useT();
   const animated = useCountUp(hours);
@@ -150,6 +151,11 @@ function HeroTime({ hours, days, games, excluded }: {
         {excluded > 0 && (
           <span className="text-[11px] text-white/60">
             {t("{n} games spanning days are excluded", { n: excluded })}
+          </span>
+        )}
+        {daily > 0 && (
+          <span className="text-[11px] text-white/60">
+            {t("{n} daily games are excluded", { n: daily })}
           </span>
         )}
       </div>
@@ -225,7 +231,7 @@ export function JourneyPage({ user }: { user: string }) {
 
       {/* hero: total time on the board — the page's main card */}
       <HeroTime hours={hours} days={days} games={j.time.games_timed}
-                excluded={j.time.excluded_long} />
+                excluded={j.time.excluded_long} daily={j.daily_games} />
 
       {/* fun stats grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

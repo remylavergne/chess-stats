@@ -358,17 +358,19 @@ def pool_bands(conn: sqlite3.Connection,
                        (policy,)).fetchone()
     if not pol:
         return empty
+    from .fairplay import POOL_GAME_COND
     rows = conn.execute(
-        """SELECT g.id AS gid, g.is_reference AS is_ref,
-                  MAX(CASE WHEN gp.color='white' THEN gp.rating END) AS wr,
-                  MAX(CASE WHEN gp.color='black' THEN gp.rating END) AS br
-           FROM game g
-           JOIN game_player gp ON gp.game_id = g.id
-           WHERE g.rules='chess'
-             AND EXISTS (SELECT 1 FROM move m
-                         JOIN move_label ml ON ml.move_id = m.id
-                         WHERE m.game_id = g.id AND ml.policy_id = ?)
-           GROUP BY g.id""",
+        f"""SELECT g.id AS gid, g.is_reference AS is_ref,
+                   MAX(CASE WHEN gp.color='white' THEN gp.rating END) AS wr,
+                   MAX(CASE WHEN gp.color='black' THEN gp.rating END) AS br
+            FROM game g
+            JOIN game_player gp ON gp.game_id = g.id
+            WHERE g.rules='chess'
+              AND {POOL_GAME_COND}
+              AND EXISTS (SELECT 1 FROM move m
+                          JOIN move_label ml ON ml.move_id = m.id
+                          WHERE m.game_id = g.id AND ml.policy_id = ?)
+            GROUP BY g.id""",
         (pol["id"],)).fetchall()
     bands = [{"lo": lo, "hi": hi, "slots": 0, "reference_slots": 0}
              for lo, hi in DISPLAY_BANDS]

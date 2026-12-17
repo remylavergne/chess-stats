@@ -271,6 +271,7 @@ export interface FormWindow {
 }
 export interface Journey {
   games: number;
+  daily_games: number;
   time: { total_ms: number; games_timed: number; excluded_long: number;
           max_span_hours: number };
   record: { wins: number; draws: number; losses: number; unknown: number;

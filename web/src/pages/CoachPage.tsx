@@ -19,8 +19,8 @@ registerFr({
   "A periodic form report: results, rating, accuracy and your worst moves":
     "Un rapport régulier sur votre forme : résultats, Elo, précision et vos pires coups",
   " in the selected window": " sur la période choisie",
-  ", judged by the engine and narrated by Qwen Flash. This is the time axis — the Patterns page covers the timeless one (which situation types hurt you across all games). Every claim traces to the stored stats snapshot fed to the model.":
-    ", jugés par le moteur et racontés par Qwen Flash. C’est l’axe temporel — la page Habitudes couvre l’axe intemporel (quels types de situation vous pénalisent sur toutes vos parties). Chaque affirmation renvoie à l’instantané de stats stocké transmis au modèle.",
+  ", judged by the engine and narrated by the configured chat model. This is the time axis — the Patterns page covers the timeless one (which situation types hurt you across all games). Every claim traces to the stored stats snapshot fed to the model.":
+    ", jugés par le moteur et racontés par le modèle de chat configuré. C’est l’axe temporel — la page Habitudes couvre l’axe intemporel (quels types de situation vous pénalisent sur toutes vos parties). Chaque affirmation renvoie à l’instantané de stats stocké transmis au modèle.",
   window: "période",
   "analyzing…": "analyse…",
   "↻ regenerate": "↻ régénérer",
@@ -123,7 +123,7 @@ export function CoachPage({ user, onOpen }: {
         <h1 className="text-lg font-semibold">{t("Coach — your last {days} days", { days })}</h1>
         <p className="text-sm text-muted-foreground mt-1">
           {t("A periodic form report: results, rating, accuracy and your worst moves")}
-          <em>{t(" in the selected window")}</em>{t(", judged by the engine and narrated by Qwen Flash. This is the time axis — the Patterns page covers the timeless one (which situation types hurt you across all games). Every claim traces to the stored stats snapshot fed to the model.")}
+          <em>{t(" in the selected window")}</em>{t(", judged by the engine and narrated by the configured chat model. This is the time axis — the Patterns page covers the timeless one (which situation types hurt you across all games). Every claim traces to the stored stats snapshot fed to the model.")}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-3">

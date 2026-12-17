@@ -17,7 +17,9 @@ import { formatDateTime } from "@/lib/date";
 import { usePersistentState } from "@/lib/store";
 
 registerFr({
-  "Settings — LLM": "Réglages — LLM",
+  "Settings": "Réglages",
+  "Everything about the app and your data — account, language, explanations, coach model, storage, fair-play reference pool, opponent accounts, backups and the database. Each section is one card; jump straight to it from the menu.":
+    "Tout ce qui concerne l’application et vos données — compte, langue, explications, modèle du coach, stockage, pool de référence fair-play, comptes adverses, sauvegardes et base de données. Chaque rubrique est une carte ; le menu y amène directement.",
   "Reference pool — fair-play baseline": "Pool de référence — base fair-play",
   "The fair-play verdicts compare every game against a reference pool: your own analyzed games plus a Lichess open-database sample (200 games per 200-Elo band from 400 up, rapid/blitz, bots excluded). It is additive — removing the sample never touches your games.":
     "Les verdicts fair-play comparent chaque partie à un pool de référence : tes propres parties analysées plus un échantillon de la base ouverte Lichess (200 parties par bande de 200 Elo dès 400, rapides/blitz, bots exclus). C’est additif — retirer l’échantillon ne touche jamais à tes parties.",
@@ -63,8 +65,8 @@ registerFr({
   "{n} opponent account(s) on record": "{n} compte(s) adverse(s) enregistré(s)",
   "Neither site publishes a “flagged as cheater” state — what is detectable: closed (banned or closed by hand, chess.com says so), gone (deleted — a renamed chess.com handle is re-checked under its new name first), and last-seen timestamps. “unknown” = a network failure, never counted as closed.":
     "Aucun site ne publie d’état « signalé comme tricheur » — ce qui est détectable : fermé (banni ou fermé à la main, chess.com l’indique), disparu (supprimé — un pseudo chess.com renommé est d’abord revérifié sous son nouveau nom), et les dates de dernière connexion. « inconnu » = un échec réseau, jamais compté comme fermé.",
-  "Which model writes the coach debriefs, moment explanations and reports, and which model embeds positions for the Patterns page. Saved in the database and used on the next call — no restart. Resolution per field: saved value > environment variable (CHESSSTATS_LLM_URL / _LLM_MODEL / _EMBED_URL) > built-in default.":
-    "Quel modèle écrit les bilans du coach, les explications de moment et les rapports, et quel modèle encode les positions pour la page Habitudes. Enregistré en base et utilisé au prochain appel — sans redémarrage. Résolution par champ : valeur enregistrée > variable d’environnement (CHESSSTATS_LLM_URL / _LLM_MODEL / _EMBED_URL) > valeur par défaut.",
+  "Which model writes the coach debriefs, moment explanations and reports. Saved in the database and used on the next call — no restart. Resolution per field: saved value > environment variable (CHESSSTATS_LLM_URL / _LLM_MODEL) > built-in default.":
+    "Quel modèle écrit les bilans du coach, les explications de moment et les rapports. Enregistré en base et utilisé au prochain appel — sans redémarrage. Résolution par champ : valeur enregistrée > variable d’environnement (CHESSSTATS_LLM_URL / _LLM_MODEL) > valeur par défaut.",
   "Chat model": "Modèle de chat",
   "Base URL": "URL de base",
   "No trailing slash needed. Ollama: http://localhost:11434/v1 (OpenAI format) or http://localhost:11434 (ollama format). LM Studio: http://localhost:1234/v1.":
@@ -1126,9 +1128,9 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
   return (
     <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col gap-4">
       <div>
-        <h1 className="text-lg font-semibold">{t("Settings — LLM")}</h1>
+        <h1 className="text-lg font-semibold">{t("Settings")}</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          {t("Which model writes the coach debriefs, moment explanations and reports, and which model embeds positions for the Patterns page. Saved in the database and used on the next call — no restart. Resolution per field: saved value > environment variable (CHESSSTATS_LLM_URL / _LLM_MODEL / _EMBED_URL) > built-in default.")}
+          {t("Everything about the app and your data — account, language, explanations, coach model, storage, fair-play reference pool, opponent accounts, backups and the database. Each section is one card; jump straight to it from the menu.")}
         </p>
         <p className="text-sm text-muted-foreground mt-1">
           {t("Model, language and sync settings below belong to the signed-in account — each session has its own. Embeddings and storage are server-wide (one shared model and database).")}
@@ -1196,6 +1198,9 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
           <CardTitle className="text-base">{t("Chat model")}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
+          <p className="text-xs text-muted-foreground">
+            {t("Which model writes the coach debriefs, moment explanations and reports. Saved in the database and used on the next call — no restart. Resolution per field: saved value > environment variable (CHESSSTATS_LLM_URL / _LLM_MODEL) > built-in default.")}
+          </p>
           <Field label={t("Base URL")} value={s.llm_url} placeholder={defaults?.llm_url}
                  onChange={(v) => set("llm_url", v)}
                  hint={t("No trailing slash needed. Ollama: http://localhost:11434/v1 (OpenAI format) or http://localhost:11434 (ollama format). LM Studio: http://localhost:1234/v1.") + envHint("llm_url")} />
