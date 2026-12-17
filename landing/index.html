@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>chess-stats — your local chess coach</title>
-<meta name="description" content="A local personal chess coach: pulls your full archives from chess.com and lichess, re-analyzes every move with Stockfish, drills your mistakes and explains them — habits, weaknesses, fair-play signals. Your games stay on your machine.">
+<meta name="description" content="A local personal chess coach: pulls your full archives from chess.com and lichess, re-analyzes every move with Stockfish, drills your mistakes and explains them — habits, weaknesses, opponent flags &amp; country stats, opponent account watch, fair-play signals. Your games stay on your machine.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://remylavergne.github.io/chess-stats/">
 <meta property="og:title" content="chess-stats — your local chess coach">
-<meta property="og:description" content="Full-archive engine analysis, AI coach, drills on your own mistakes, habit patterns, fair-play signals and a one-click check of any opponent's last 20 games — your games stay on your machine.">
+<meta property="og:description" content="Full-archive engine analysis, AI coach, drills on your own mistakes, habit patterns, opponent flags &amp; countries met, opponent account watch, fair-play signals and a one-click check of any opponent's last 20 games — your games stay on your machine.">
 <meta property="og:image" content="https://remylavergne.github.io/chess-stats/assets/dashboard.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
@@ -267,6 +267,12 @@ h2 { font-size: 1.65rem; font-weight: 800; letter-spacing: -0.025em; margin: 0 0
 }
 .cell.feature-row h3 { font-size: 1.12rem; }
 
+/* full-width card — screenshot keeps its natural aspect on top, text below */
+.cell.full-shot { grid-column: span 6; }
+.cell.full-shot .shot { height: auto; }
+.cell.full-shot .shot img { height: auto; object-fit: fill; }
+.cell.full-shot .txt p { max-width: 92ch; }
+
 /* fair-play accent band — gradient, signal rings */
 .cell.accent-cell {
   grid-column: span 6; position: relative; overflow: hidden;
@@ -465,6 +471,8 @@ footer a:hover { text-decoration: underline; }
         <span class="rchip"><b>Leitner</b> ladder · 10 min → 30 days</span>
         <span class="rchip"><b>6</b> skill dimensions</span>
         <span class="rchip"><b>FR · EN</b> interface &amp; coach</span>
+        <span class="rchip"><b>Flags</b> &amp; countries met</span>
+        <span class="rchip"><b>Opponent</b> account watch</span>
         <span class="rchip"><b>Check any opponent</b> · 20 games vs Elo peers</span>
         <span class="rchip"><b>100 % local</b> — your games stay on disk</span>
       </div>
@@ -478,6 +486,8 @@ footer a:hover { text-decoration: underline; }
         <span class="rchip"><b>Leitner</b> ladder · 10 min → 30 days</span>
         <span class="rchip"><b>6</b> skill dimensions</span>
         <span class="rchip"><b>FR · EN</b> interface &amp; coach</span>
+        <span class="rchip"><b>Flags</b> &amp; countries met</span>
+        <span class="rchip"><b>Opponent</b> account watch</span>
         <span class="rchip"><b>Check any opponent</b> · 20 games vs Elo peers</span>
         <span class="rchip"><b>100 % local</b> — your games stay on disk</span>
       </div>
@@ -541,9 +551,46 @@ footer a:hover { text-decoration: underline; }
         <div class="txt">
           <div class="icon-circle t5"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg></div>
           <h3>Numbers that answer questions</h3>
-          <p>Week-over-week deltas, live rating per platform, skill radar, error
-            cascades, repertoire fit — plus Journey: board time, streaks, peak
-            rating, captures and checks “by the numbers”.</p>
+          <p>Week-over-week deltas, live rating per platform, skill radar,
+            clock-pressure error rate, chokes vs comebacks, material by phase,
+            error cascades, repertoire fit — plus Journey: board time, streaks,
+            peak rating, captures and checks “by the numbers”.</p>
+        </div>
+      </div>
+
+      <div class="cell wide reveal" style="--d:0.3s">
+        <div class="shot"><img src="assets/frag-rating.png" alt="Rating chart: posted rating vs the app's Elo replay and maximum-likelihood estimate, with all-time peaks by game type" width="1121" height="426"></div>
+        <div class="txt">
+          <div class="icon-circle t1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/></svg></div>
+          <h3>An Elo estimate from your results</h3>
+          <p>Best-estimate Elo from who you beat and what you scored — with a
+            95 % interval — plus an Elo replay of every rated game, a performance
+            rating and all-time peaks per game type. Rated games of your main
+            platform only, never mixed pools.</p>
+        </div>
+      </div>
+
+      <div class="cell wide reveal" style="--d:0.36s">
+        <div class="shot"><img src="assets/frag-opponents.png" alt="Opponent account watch: opponents with closed or banned accounts and the games played against them" width="1153" height="416"></div>
+        <div class="txt">
+          <div class="icon-circle t4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+          <h3>Opponent accounts under watch</h3>
+          <p>Every opponent you’ve played is re-checked on schedule: closed or
+            banned accounts (chess.com fair-play bans included), deleted
+            profiles and renamed handles show up on the Opponents report with
+            the games you played against them.</p>
+        </div>
+      </div>
+
+      <div class="cell full-shot reveal" style="--d:0.42s">
+        <div class="shot"><img src="assets/frag-countries.png" alt="Countries met leaderboard: opponent countries ranked by games played, with flags and proportional bars" width="1121" height="251"></div>
+        <div class="txt">
+          <div class="icon-circle t5"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></svg></div>
+          <h3>Flags, countries and the world you play</h3>
+          <p>Every opponent carries their country’s flag, pulled from their
+            public profile on chess.com or lichess. Journey ranks the countries
+            you’ve faced by games played — 90 countries here — with proportional
+            bars, and notes how many games were against profiles with no country.</p>
         </div>
       </div>
 

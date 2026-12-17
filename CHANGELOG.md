@@ -5,6 +5,16 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-17
+- **Landing page: three new feature cards** — *An Elo estimate from your
+  results* (posted vs Elo replay chart + ML estimate with 95 % interval and
+  all-time peaks), *Opponent accounts under watch* (closed/banned/renamed
+  accounts report) and *Flags, countries and the world you play* (Journey
+  countries-met leaderboard, full-width card). Numbers card text adds
+  clock-pressure error rate, chokes vs comebacks and material by phase; the
+  ribbon gains flags/countries and opponent-watch chips; meta/og
+  descriptions mention them. New assets: `frag-rating.png`,
+  `frag-opponents.png`, `frag-countries.png` (captured live, 22 images all
+  resolve).
 - **Skill profile ignores tiny games** — `stats.skill_axes` now skips games
   with fewer than 8 of your moves (`MIN_GAME_MOVES`): a 1-move "best" game
   used to anchor the engine-vision best at 100 %, squashing the radar
