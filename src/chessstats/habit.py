@@ -440,11 +440,33 @@ def fit_account(conn: sqlite3.Connection, account: str, k: int = 14) -> dict:
     return {"positions": len(ids), "embedded": embedded, "clusters": len(cids)}
 
 
+def _own_moves(conn: sqlite3.Connection, me: int, pol: int) -> dict:
+    """All labeled moves the account itself played under `pol` — the single
+    baseline every pattern rate is compared against (payload, page, cards)."""
+    from .stats import ACC_SQL
+    r = conn.execute(
+        f"""SELECT COUNT(*) n,
+                   SUM(CASE WHEN ml.label IN ('blunder','mistake') THEN 1 ELSE 0 END) big,
+                   SUM(COALESCE(ml.wc_loss, 0.0)) wc,
+                   {ACC_SQL} acc
+            FROM move m
+            JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+            JOIN game g ON g.id=m.game_id
+            JOIN game_player gp ON gp.game_id=g.id AND gp.color =
+                 (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
+            WHERE gp.player_id=?""", (pol, me)).fetchone()
+    n, big = r["n"] or 0, r["big"] or 0
+    return {"moves": n, "big": big,
+            "big_rate": round(100 * big / n, 1) if n else 0.0,
+            "accuracy": round(r["acc"], 1) if r["acc"] is not None else None,
+            "damage": round(100.0 * (r["wc"] or 0.0), 1)}
+
+
 def habits(conn: sqlite3.Connection, account: str, policy: str,
            big_only: bool = False) -> list[dict]:
     """Per-cluster quality stats for `account`. Big-error rate = share of the
     player's moves in that cluster's positions that are blunder/mistake."""
-    from .stats import _self_player, _policy  # same joins
+    from .stats import ACC_SQL, _self_player, _policy  # same joins
     me, pol = _self_player(conn, account), _policy(conn, policy)
     model = embed_model(conn)
     out = []
@@ -501,6 +523,19 @@ def habits(conn: sqlite3.Connection, account: str, policy: str,
     counts_by_cid: dict[int, dict[str, int]] = {}
     for r in counts_rows:
         counts_by_cid.setdefault(r["cid"], {})[r["label"]] = r["n"]
+    agg_by_cid = {r["cid"]: r for r in conn.execute(
+        f"""SELECT hm.cluster_id AS cid,
+                   SUM(COALESCE(ml.wc_loss, 0.0)) AS wc,
+                   {ACC_SQL} AS acc
+            FROM move m
+            JOIN habit_membership hm ON hm.position_id=m.played_position_id
+                 AND hm.cluster_id IN ({pos_q})
+            JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+            JOIN game g ON g.id=m.game_id
+            JOIN game_player gp ON gp.game_id=g.id AND gp.color =
+                 (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
+            WHERE gp.player_id=? GROUP BY hm.cluster_id""",
+        (*cids, pol, me))}
     for cl in clusters:
         cid, k = cl["id"], cl["k"]
         counts = counts_by_cid.get(cid, {})
@@ -508,16 +543,94 @@ def habits(conn: sqlite3.Connection, account: str, policy: str,
         big = counts.get("blunder", 0) + counts.get("mistake", 0)
         if tot == 0 or (big_only and big == 0):
             continue
+        agg = agg_by_cid.get(cid)
         out.append({
             "cluster_id": cid, "k": k, "positions": pos_n.get(cid, 0),
             "moves": tot, "big": big,
             "big_rate": round(100 * big / tot, 1),
+            "accuracy": round(agg["acc"], 1) if agg and agg["acc"] is not None else None,
+            "damage": round(100.0 * (agg["wc"] or 0.0), 1) if agg else 0.0,
             "labels": counts,
             "tagline": cl["label_hint"] or "general positions",
             "samples": samples_by_cid.get(cid, []),
         })
-    out.sort(key=lambda d: (-d["big_rate"], -d["big"]))
+    out.sort(key=lambda d: (-d["damage"], -d["big_rate"], -d["big"]))
     return out
+
+
+def patterns(conn: sqlite3.Connection, account: str, policy: str,
+             big_only: bool = False) -> dict:
+    """Patterns page payload: clusters + one summary computed against the
+    account's own moves (same baseline as the LLM report) and coverage info
+    (clusters vs analyzed games, last embed error)."""
+    from .stats import _self_player, _policy
+    me, pol = _self_player(conn, account), _policy(conn, policy)
+    model = embed_model(conn)
+    cl = habits(conn, account, policy, big_only=big_only)
+    own = _own_moves(conn, me, pol)
+    fit_row = conn.execute(
+        "SELECT MAX(fit_utc) f FROM habit_cluster WHERE model=?",
+        (model,)).fetchone()
+    fit = fit_row["f"] if fit_row else None
+    pos_row = conn.execute(
+        """SELECT COUNT(*) n FROM habit_membership hm
+           JOIN habit_cluster hc ON hc.id=hm.cluster_id AND hc.model=?""",
+        (model,)).fetchone()
+    types_row = conn.execute(
+        "SELECT COUNT(*) n FROM habit_cluster WHERE model=?", (model,)).fetchone()
+    clustered = conn.execute(
+        """SELECT COUNT(*) n FROM move m
+           JOIN habit_membership hm ON hm.position_id=m.played_position_id
+           JOIN habit_cluster hc ON hc.id=hm.cluster_id AND hc.model=?
+           JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+           JOIN game g ON g.id=m.game_id
+           JOIN game_player gp ON gp.game_id=g.id AND gp.color =
+                (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
+           WHERE gp.player_id=?""", (model, pol, me)).fetchone()
+    games = conn.execute(
+        """SELECT COUNT(DISTINCT g.id) n, MAX(g.start_utc) latest
+           FROM move m
+           JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+           JOIN game g ON g.id=m.game_id
+           JOIN game_player gp ON gp.game_id=g.id AND gp.color =
+                (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
+           WHERE gp.player_id=?""", (pol, me)).fetchone()
+    missing = 0
+    if fit is not None:
+        missing = conn.execute(
+            """SELECT COUNT(DISTINCT g.id) n
+               FROM move m
+               JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+               JOIN game g ON g.id=m.game_id
+               JOIN game_player gp ON gp.game_id=g.id AND gp.color =
+                    (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
+               WHERE gp.player_id=? AND g.start_utc > ?""",
+            (pol, me, fit)).fetchone()["n"]
+    else:
+        missing = games["n"]
+    embed_error = None
+    job = conn.execute(
+        "SELECT cursor FROM job WHERE kind='fetch' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    if job and job["cursor"]:
+        try:
+            note = json.loads(job["cursor"]).get("habit")
+        except (ValueError, TypeError):
+            note = None
+        if isinstance(note, str) and note and note != "disabled":
+            embed_error = note
+    return {"clusters": cl, "summary": {
+        "fit_utc": fit,
+        "latest_game_utc": games["latest"],
+        "missing_games": missing,
+        "moves": own["moves"], "big": own["big"],
+        "big_rate": own["big_rate"], "accuracy": own["accuracy"],
+        "damage": own["damage"],
+        "types": types_row["n"], "positions": pos_row["n"],
+        "clustered_moves": clustered["n"],
+        "embed_url_set": bool(llm_config.resolve(conn)["embed_url"]),
+        "embed_error": embed_error,
+    }}
 
 
 def cluster_for_position(conn: sqlite3.Connection, position_id: int) -> list[dict]:
@@ -561,15 +674,26 @@ not support.
 Total 350-550 words. Second person. No praise padding, no disclaimers."""
 
 
+def _payload_signature(p: dict) -> tuple:
+    """What the report was written against: baseline + per-cluster numbers.
+    A re-fit on identical data yields the same signature (refresh re-fits on
+    every sync, so a bare fit_utc mismatch would stale the report forever)."""
+    return (p.get("moves"), p.get("baseline_big_rate"),
+            tuple((c.get("name"), c.get("positions"), c.get("moves"),
+                   c.get("big"), c.get("big_rate"))
+                  for c in p.get("clusters", [])))
+
+
 def cached_habit_report(conn: sqlite3.Connection, account: str) -> dict | None:
-    """Latest stored pattern report for the account; stale=True when a newer
-    cluster fit exists than the report describes."""
+    """Latest stored pattern report for the account; stale=True when the
+    stored snapshot no longer matches the current payload (new fit on
+    different data, new games, or baseline definition change)."""
     from .stats import _self_player
     me = _self_player(conn, account)
     r = conn.execute(
         """SELECT hc.player_id AS player_id, hc.model AS model, hc.title AS title,
                   hc.body_md AS body_md, hc.fit_utc AS fit_utc,
-                  hc.updated_utc AS updated_utc
+                  hc.updated_utc AS updated_utc, hc.stats_payload AS stats_payload
            FROM habit_coach hc WHERE hc.player_id=? AND hc.lang=?""",
         (me, llm_config.current_language(conn, me))).fetchone()
     if not r:
@@ -578,7 +702,33 @@ def cached_habit_report(conn: sqlite3.Connection, account: str) -> dict | None:
         "SELECT MAX(fit_utc) f FROM habit_cluster WHERE model=?",
         (embed_model(conn),)).fetchone()["f"]
     out = dict(r)
-    out["stale"] = r["fit_utc"] != fit
+    snap_raw = out.pop("stats_payload", None)
+    snap = None
+    if snap_raw:
+        try:
+            snap = json.loads(snap_raw)
+        except (ValueError, TypeError):
+            snap = None
+    stale = True
+    if snap is not None:
+        stale = r["fit_utc"] != fit
+        if not stale:
+            # baseline-definition / new-games check
+            from .stats import _policy
+            own = _own_moves(conn, me, _policy(conn, "chesscom_like_v2"))
+            if (snap.get("moves") != own["moves"]
+                    or snap.get("baseline_big_rate") != own["big_rate"]):
+                stale = True
+        if stale:
+            # a re-fit on identical data produces the same payload — the
+            # report stays valid
+            try:
+                fresh = pattern_payload(conn, account, "chesscom_like_v2")
+            except Exception:
+                fresh = None
+            if fresh is not None and _payload_signature(snap) == _payload_signature(fresh):
+                stale = False
+    out["stale"] = stale
     return out
 
 
@@ -608,14 +758,8 @@ def pattern_payload(conn: sqlite3.Connection, account: str,
             {extra}
             WHERE gp.player_id={me}"""
 
-    mv_tot = conn.execute(
-        """SELECT COUNT(*) n FROM move m
-           JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?""",
-        (pol,)).fetchone()["n"]
-    baseline = conn.execute(
-        """SELECT SUM(CASE WHEN ml.label IN ('blunder','mistake') THEN 1 ELSE 0 END)
-                 * 100.0 / COUNT(*) r
-           FROM move_label ml WHERE ml.policy_id=?""", (pol,)).fetchone()["r"]
+    own = _own_moves(conn, me, pol)
+    mv_tot, baseline = own["moves"], own["big_rate"]
 
     clusters = []
     for cl in conn.execute(
@@ -628,6 +772,7 @@ def pattern_payload(conn: sqlite3.Connection, account: str,
             f"""SELECT COUNT(*) n,
                        SUM(CASE WHEN ml.label='blunder' THEN 1 ELSE 0 END) bl,
                        SUM(CASE WHEN ml.label='mistake' THEN 1 ELSE 0 END) ms,
+                       SUM(COALESCE(ml.wc_loss, 0.0)) wc_sum,
                        AVG(ml.wc_loss) wc_avg,
                        {ACC_SQL} acc
                 {joins(cid)}""").fetchone()
@@ -676,9 +821,10 @@ def pattern_payload(conn: sqlite3.Connection, account: str,
             "blunders": agg["bl"], "mistakes": agg["ms"], "big": big,
             "big_rate": round(100 * big / agg["n"], 1),
             "avg_wc_loss_pct": round(100.0 * (agg["wc_avg"] or 0.0), 2),
+            # damage = total win-chance points bled in this family, not rate
+            "damage": round(100.0 * (agg["wc_sum"] or 0.0), 1),
             "phases": phases, "examples": examples})
-    # damage = total win-chance points bled in this family, not just error rate
-    clusters.sort(key=lambda c: (-c["avg_wc_loss_pct"] * c["moves"], -c["big_rate"]))
+    clusters.sort(key=lambda c: (-c["damage"], -c["big_rate"]))
     return {"fit_utc": fit, "moves": mv_tot,
             "baseline_big_rate": round(baseline or 0.0, 1), "clusters": clusters}
 

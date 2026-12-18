@@ -573,15 +573,21 @@ scope the analysis.
 
 ## Patterns — timeless weaknesses
 - **Habit clusters** — k-means over your error positions: recurring
-  situation types (pawn structure / piece config) ranked by error rate vs
-  your baseline, with example boards.
+  situation types (pawn structure / piece config) with accuracy, win-chance
+  damage and error rate vs **your own moves' baseline** (15.3 % today —
+  same figure the LLM report is given), sortable by damage / error rate /
+  volume, with example boards that open the game at the move. A KPI row
+  shows types, clustered positions vs your moves, error rate and last
+  grouping date; an amber banner flags games played since the fit or an
+  unreachable embeddings endpoint, with **Re-fit now** (background job).
 - **Pattern report** — LLM narrative of your timeless problem themes,
   regenerate on demand. *Use: "what kind of position always hurts me".*
 - **"Drill this pattern"** (2026-12-08) — each cluster card carries a button
   that pulls its worst positions (the example boards) to the front of the
   drill queue: a one-shot priority boost, consumed by the next graded
-  attempt; boosted cards wear a "pattern focus" chip. *Use: go straight
-  from "where your mistakes live" to targeted reps.*
+  attempt; boosted cards wear a "pattern focus" chip; after queueing it
+  offers "open drills →". *Use: go straight from "where your mistakes
+  live" to targeted reps.*
 
 ## Coach — the time axis
 - **Periodic report** (7/30/90 days; chosen window persists across refreshes)

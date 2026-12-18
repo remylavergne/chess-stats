@@ -362,7 +362,7 @@ def _ensure_coach_pk(conn: sqlite3.Connection) -> None:
 # job, so no FK clauses get rewritten). _JOB_KINDS is the single source of
 # truth: the rebuild fires whenever the live CHECK is missing any known kind.
 _JOB_KINDS = ("fetch", "ingest", "analyze", "embed", "cluster", "report",
-              "opponent_sweep", "subject_check", "country_sweep")
+              "opponent_sweep", "subject_check", "country_sweep", "habit_fit")
 
 
 def _job_ddl() -> str:
