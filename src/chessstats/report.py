@@ -77,9 +77,10 @@ def chat(messages: list[dict], conn: sqlite3.Connection | None = None,
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
     # Reasoning models can spend the whole token budget on chain-of-thought
     # and return empty content with finish_reason="length". Escalate the
-    # budget (up to 3 doublings, capped 16384 — a hard moment needed ~13k)
-    # instead of handing back "" (callers cached that as an empty
-    # explanation); still no text = error, never a silent blank.
+    # budget (up to 3 doublings, capped 32768 — a hard moment needed ~13k,
+    # one DeepSeek prompt still exhausted 16384) instead of handing back ""
+    # (callers cached that as an empty explanation); still no text = error,
+    # never a silent blank.
     for attempt in range(4):
         if path == "/chat/completions":
             body = {"model": model, "messages": messages,
@@ -101,8 +102,8 @@ def chat(messages: list[dict], conn: sqlite3.Connection | None = None,
             finish = data.get("done_reason")
         if content.strip():
             return content
-        if finish == "length" and attempt < 3 and max_tokens < 16384:
-            max_tokens = min(max_tokens * 2, 16384)
+        if finish == "length" and attempt < 3 and max_tokens < 32768:
+            max_tokens = min(max_tokens * 2, 32768)
             continue
         raise RuntimeError(
             "the model returned no text"

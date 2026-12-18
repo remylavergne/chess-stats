@@ -364,16 +364,26 @@ def generate_moments(conn: sqlite3.Connection, game_id: int,
                      progress_cb=None) -> list[dict]:
     """Generate every narration-worthy moment's explanation, sequentially;
     each row commits on its own so partial results are usable. progress_cb
-    (done, total, ply) for callers that poll."""
+    (done, total, ply) for callers that poll. One moment failing (a reasoning
+    model can exhaust its token budget on a hard prompt) does not starve the
+    rest: failures are collected and reported together at the end."""
     pol_id, run_id = resolve_run(conn, game_id, policy)
     moments = moments_to_narrate(conn, game_id, pol_id, run_id)
     out = []
+    failures: list[tuple[int, str]] = []
     for i, m in enumerate(moments):
-        out.append(generate_moment(conn, game_id, m["ply"], m["kind"],
-                                   policy, force=force,
-                                   merged=m.get("merged")))
+        try:
+            out.append(generate_moment(conn, game_id, m["ply"], m["kind"],
+                                       policy, force=force,
+                                       merged=m.get("merged")))
+        except Exception as e:  # keep going: the other moments still matter
+            failures.append((m["ply"], repr(e)))
         if progress_cb:
             progress_cb(i + 1, len(moments), m["ply"])
+    if failures:
+        detail = "; ".join(f"ply {ply}: {err[:160]}" for ply, err in failures)
+        raise RuntimeError(
+            f"{len(failures)} of {len(moments)} moments failed — {detail}")
     return out
 
 
