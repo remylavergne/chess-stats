@@ -323,7 +323,7 @@ def generate_moment(conn: sqlite3.Connection, game_id: int, ply: int,
           "content": MOMENT_SYSTEM + llm_config.language_instruction(lang)},
          {"role": "user", "content": json.dumps(payload)}],
         conn=conn, max_tokens=max(cfg["max_tokens"], 1600),
-        self_player_id=owner)
+        self_player_id=owner, purpose="moment")
     model = cfg["llm_model"]
     text = _strip_fences(reply or "")
     lines = text.split("\n", 1)
@@ -514,7 +514,7 @@ def generate_debrief(conn: sqlite3.Connection, game_id: int,
           "content": COACH_SYSTEM + llm_config.language_instruction(lang)},
          {"role": "user", "content": json.dumps(facts)}],
         conn=conn, max_tokens=max(cfg["max_tokens"], 3400),
-        self_player_id=owner)
+        self_player_id=owner, purpose="debrief")
     model = cfg["llm_model"]
     text = _strip_fences(reply or "")
     lines = text.split("\n", 1)

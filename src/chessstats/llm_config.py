@@ -13,9 +13,16 @@ import json
 import os
 import sqlite3
 
+from . import llm_usage
+
 DEFAULTS: dict = {
     "llm_url": "http://localhost:8080/v1",   # any OpenAI-compat endpoint; set in Settings
     "llm_model": "qwen3.8-flash-next-iq3_s",
+    # per-model LLM prices (USD per 1M tokens): {model: {input, input_cached,
+    # output, peak_multiplier}}. Used to estimate the coach cost from the
+    # token counts recorded in llm_usage; computed at read time so editing
+    # a price re-values past usage. Empty = built-in DeepSeek defaults only.
+    "llm_prices": {},
     "api_key": "",                  # sent as Authorization: Bearer <key> when set
     "api_format": "openai",         # "openai" (chat/completions) | "ollama" (/api/chat)
     "temperature": 0.4,
@@ -103,7 +110,7 @@ def _loads(row) -> dict:
 # global too — they act on the whole server's disk, not one player's data.
 ACCOUNT_KEYS = frozenset({
     "llm_url", "llm_model", "api_key", "api_format", "temperature",
-    "max_tokens", "timeout", "language",
+    "max_tokens", "timeout", "language", "llm_prices",
     "auto_sync_enabled", "auto_sync_interval_hours", "auto_coach_last_n",
 })
 
@@ -183,6 +190,8 @@ def validate(patch: dict) -> dict:
                 raise ValueError('api_format must be "openai" or "ollama"')
             if key == "language" and val not in ("en", "fr"):
                 raise ValueError('language must be "en" or "fr"')
+        elif key == "llm_prices":
+            val = llm_usage.validate_prices(val)
         elif key == "temperature":
             try:
                 val = float(val)

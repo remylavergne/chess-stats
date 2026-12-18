@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
+import { Coins } from "lucide-react";
 import {
-  api, type Account, type BackupFile, type DbLocation, type LlmSettings,
+  api, type Account, type BackupFile, type DbLocation, type LlmPrice,
+  type LlmSettings, type LlmUsageSummary,
   type OpponentClosedReport, type OpponentWatchStatus,
   type PurgeStatus, type ReferencePool, type SettingsTestResult,
 } from "@/lib/api";
+import { StatTile } from "@/components/StatTile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -229,7 +232,52 @@ registerFr({
   Storage: "Stockage",
   "Reference pool": "Pool de référence",
   "Opponent accounts": "Comptes adverses",
+  "LLM usage": "Usage LLM",
+  "Pricing (per 1M tokens, USD)": "Tarifs (par million de tokens, USD)",
+  "today": "aujourd’hui",
+  "7 days": "7 jours",
+  "30 days": "30 jours",
+  "all time": "depuis le début",
+  "calls": "appels",
+  "tokens": "tokens",
+  "reasoning": "raisonnement",
+  "Input (cache miss)": "Entrée (hors cache)",
+  "Input (cache hit)": "Entrée (cache)",
+  "Output": "Sortie",
+  "Peak multiplier (×)": "Multiplicateur heures de pointe (×)",
+  "$ per 1M prompt tokens, uncached.": "$ par million de tokens d’entrée hors cache.",
+  "$ per 1M cached prompt tokens.": "$ par million de tokens d’entrée en cache.",
+  "$ per 1M completion tokens (reasoning included).": "$ par million de tokens de sortie (raisonnement inclus).",
+  "2 for DeepSeek: peak hours 01:00–04:00 & 06:00–10:00 UTC, Mon–Fri. 1 = no peak pricing.":
+    "2 pour DeepSeek : heures de pointe 01:00–04:00 et 06:00–10:00 UTC, lun–ven. 1 = pas de tarif de pointe.",
+  "reset to defaults": "réinitialiser aux valeurs par défaut",
+  "Costs are estimated at read time from the token counts every call reports — editing a price re-values past usage. Empty fields show the built-in defaults (DeepSeek’s current prices for deepseek-flash / deepseek-v4-pro); a model with no price counts tokens but no cost (local servers).":
+    "Les coûts sont estimés à la lecture à partir des tokens que chaque appel rapporte — modifier un tarif revalorise l’historique. Les champs vides affichent les valeurs par défaut (tarifs actuels DeepSeek pour deepseek-flash / deepseek-v4-pro) ; un modèle sans tarif compte ses tokens sans coût (serveurs locaux).",
+  "No price known for {model} — enter prices above to estimate its cost. Local models cost nothing.":
+    "Aucun tarif connu pour {model} — saisissez ses tarifs ci-dessus pour estimer son coût. Les modèles locaux ne coûtent rien.",
+  "Every prompt, retry and reasoning token is recorded when the model answers. Tokens before 2026-12-18 were not recorded and are not counted.":
+    "Chaque token d’entrée, de nouvelle tentative et de raisonnement est enregistré quand le modèle répond. Les tokens antérieurs au 2026-12-18 n’ont pas été enregistrés et ne sont pas comptés.",
+  "moment": "moment",
+  "debrief": "bilan",
+  "report": "rapport",
+  "chat": "chat",
+  "patterns": "habitudes",
+  "probe": "test",
 });
+
+/** compact USD formatting for the LLM usage panel */
+function usd(v: number): string {
+  if (v === 0) return "$0";
+  if (v >= 1) return `$${v.toFixed(2)}`;
+  if (v >= 0.01) return `$${v.toFixed(3)}`;
+  return `$${v.toFixed(4)}`;
+}
+
+function tokensShort(n: number): string {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+  return String(n);
+}
 
 // sticky section menu of the settings page (anchors, scroll-spy)
 const SECTIONS = [
@@ -1073,6 +1121,14 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
   const [err, setErr] = useState<string | null>(null);
   const [test, setTest] = useState<SettingsTestResult | null>(null);
   const [activeSection, setActiveSection] = useState(SECTIONS[0].id);
+  const [usage, setUsage] = useState<LlmUsageSummary | null>(null);
+  const [usageTick, setUsageTick] = useState(0);
+
+  // token usage + cost estimate (recomputed server-side from the CURRENT
+  // prices: saved prices or built-in defaults)
+  useEffect(() => {
+    api.llmUsage(user).then(setUsage).catch(() => setUsage(null));
+  }, [user, usageTick]);
 
   // scroll-spy for the section menu: the last section whose top passed
   // just under the sticky bar is the current one
@@ -1139,6 +1195,7 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
     try {
       const r = await api.saveSettings(s, user);
       setS(r.settings); setBaseline(r.settings);
+      setUsageTick((n) => n + 1);   // prices may have changed: re-value usage
       setMsg(t("saved"));
     } catch (e) {
       setErr(String(e instanceof Error ? e.message : e));
@@ -1165,6 +1222,32 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
       </div>
     );
   }
+
+  // pricing: the account's llm_prices entry for the current model wins over
+  // the built-in default; values are per 1M tokens in USD
+  const customPrices = s.llm_prices ?? {};
+  const currentModel = s.llm_model.trim();
+  const customPrice = customPrices[currentModel];
+  const defaultPrice = usage?.default_prices?.[currentModel];
+  const priceValue = (k: keyof LlmPrice) =>
+    customPrice && customPrice[k] !== undefined ? String(customPrice[k]) : "";
+  const pricePlaceholder = (k: keyof LlmPrice) =>
+    defaultPrice && defaultPrice[k] !== undefined ? String(defaultPrice[k]) : "";
+  const setPrice = (k: keyof LlmPrice, raw: string) => {
+    if (!currentModel) return;
+    const base = customPrice ?? defaultPrice
+      ?? { input: 0, input_cached: 0, output: 0, peak_multiplier: 1 };
+    if (raw.trim() !== "" && Number.isNaN(Number(raw))) return;
+    const v = raw.trim() === "" ? 0 : Number(raw);
+    const clean = k === "peak_multiplier" ? Math.max(1, v) : Math.max(0, v);
+    set("llm_prices", { ...customPrices, [currentModel]: { ...base, [k]: clean } });
+  };
+  const resetPrice = () => {
+    if (!currentModel) return;
+    const next = { ...customPrices };
+    delete next[currentModel];
+    set("llm_prices", next);
+  };
 
   // a field whose value is currently coming from env, not a saved row
   const envHint = (k: keyof LlmSettings) =>
@@ -1283,6 +1366,82 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
                    placeholder={String(defaults?.timeout)}
                    onChange={(v) => set("timeout", Number(v))}
                    hint={t("5–600. Slow local models need more.")} />
+          </div>
+
+          {usage && (
+            <div className="border-t pt-4 flex flex-col gap-3">
+              <span className="text-sm font-medium">{t("LLM usage")}</span>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                {([
+                  ["today", usage.windows.today],
+                  ["7 days", usage.windows.week],
+                  ["30 days", usage.windows.month],
+                  ["all time", usage.windows.all],
+                ] as const).map(([label, b]) => (
+                  <StatTile key={label} label={t(label)} Icon={Coins}
+                            color="var(--chart-1)"
+                            value={usd(b.cost_usd)}
+                            sub={`${b.calls} ${t("calls")} · ${tokensShort(b.completion_tokens + b.prompt_tokens)} ${t("tokens")}`} />
+                ))}
+              </div>
+              {usage.by_purpose.length > 0 && (
+                <div className="flex flex-col gap-1 text-xs">
+                  {usage.by_purpose.map((p) => (
+                    <div key={p.purpose} className="flex items-center gap-2">
+                      <span className="w-24 shrink-0 font-medium">{t(p.purpose)}</span>
+                      <span className="text-muted-foreground">
+                        {p.calls} {t("calls")} · {tokensShort(p.prompt_tokens + p.completion_tokens)} {t("tokens")}
+                        {p.reasoning_tokens > 0
+                          ? ` (${t("reasoning")} ${tokensShort(p.reasoning_tokens)})` : ""}
+                      </span>
+                      <span className="ml-auto tabular-nums">{usd(p.cost_usd)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!usage.price && (
+                <p className="text-xs text-warning">
+                  {t("No price known for {model} — enter prices above to estimate its cost. Local models cost nothing.",
+                     { model: usage.model })}
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                {t("Every prompt, retry and reasoning token is recorded when the model answers. Tokens before 2026-12-18 were not recorded and are not counted.")}
+              </p>
+            </div>
+          )}
+
+          <div className="border-t pt-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium">{t("Pricing (per 1M tokens, USD)")}</span>
+              {customPrice && (
+                <button type="button" className="text-xs text-muted-foreground underline"
+                        onClick={resetPrice}>
+                  {t("reset to defaults")}
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t("Costs are estimated at read time from the token counts every call reports — editing a price re-values past usage. Empty fields show the built-in defaults (DeepSeek’s current prices for deepseek-flash / deepseek-v4-pro); a model with no price counts tokens but no cost (local servers).")}
+            </p>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <Field label={t("Input (cache miss)")} type="number"
+                     value={priceValue("input")} placeholder={pricePlaceholder("input")}
+                     onChange={(v) => setPrice("input", v)}
+                     hint={t("$ per 1M prompt tokens, uncached.")} />
+              <Field label={t("Input (cache hit)")} type="number"
+                     value={priceValue("input_cached")} placeholder={pricePlaceholder("input_cached")}
+                     onChange={(v) => setPrice("input_cached", v)}
+                     hint={t("$ per 1M cached prompt tokens.")} />
+              <Field label={t("Output")} type="number"
+                     value={priceValue("output")} placeholder={pricePlaceholder("output")}
+                     onChange={(v) => setPrice("output", v)}
+                     hint={t("$ per 1M completion tokens (reasoning included).")} />
+              <Field label={t("Peak multiplier (×)")} type="number"
+                     value={priceValue("peak_multiplier")} placeholder={pricePlaceholder("peak_multiplier")}
+                     onChange={(v) => setPrice("peak_multiplier", v)}
+                     hint={t("2 for DeepSeek: peak hours 01:00–04:00 & 06:00–10:00 UTC, Mon–Fri. 1 = no peak pricing.")} />
+            </div>
           </div>
         </CardContent>
       </Card>

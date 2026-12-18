@@ -16,6 +16,22 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   spent >16k reasoning tokens on that prompt; Settings `max_tokens` already
   allows up to 32000). Tests: partial-failure loop + 2600-token escalation
   sequence in `tests/test_report.py`.
+- **LLM usage & cost estimate (USD)** — new `llm_usage` table (additive
+  migration) + `llm_usage.py`: `report.chat` logs every billed attempt's
+  token counts (`usage` block from OpenAI-compatible servers incl. cache
+  hit/miss + reasoning tokens, `prompt_eval_count`/`eval_count` from Ollama)
+  under a purpose (`moment`, `debrief`, `report`, `chat`, `patterns`,
+  `probe`). Costs are computed at **read time** from the recorded counts and
+  the price table — editing a price re-values all past usage. Built-in
+  defaults: DeepSeek current prices for `deepseek-flash` and
+  `deepseek-v4-pro` (off-peak base, `peak_multiplier` 2 for 01:00–04:00 and
+  06:00–10:00 UTC Mon–Fri); the account setting `llm_prices` overrides per
+  model. New `GET /llm/usage?account=` returns today/week/month/all windows
+  + by-purpose totals. Settings → Chat model gets an "LLM usage" tile row
+  (cadence + per-purpose lines) and a "Pricing (per 1M tokens, USD)" field
+  grid with a "reset to defaults" link; saving re-fetches the usage.
+  Tests: `tests/test_llm_usage.py` (parsing, peak window + cost math, price
+  validation/override, runtime repricing, per-attempt logging, endpoint).
 
 ## 2026-12-17
 - **Patterns page: consistent baseline, coverage, sort, KPIs** —

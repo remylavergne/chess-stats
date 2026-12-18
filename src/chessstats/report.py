@@ -18,7 +18,7 @@ import sqlite3
 import time
 import urllib.request
 
-from . import llm_config
+from . import llm_config, llm_usage
 
 SYSTEM = """You are a chess coach writing a period report for the player who \
 owns this local database. You ONLY get deterministic statistics from an engine \
@@ -51,12 +51,15 @@ def chat(messages: list[dict], conn: sqlite3.Connection | None = None,
          url: str | None = None, model: str | None = None,
          temperature: float | None = None, timeout: int | None = None,
          max_tokens: int | None = None,
-         self_player_id: int | None = None) -> str:
+         self_player_id: int | None = None,
+         purpose: str | None = None) -> str:
     """One completion. Unspecified knobs come from llm_config: the stored
     Settings row when `conn` is given (the production path — changes apply
     immediately), plus that session's overrides when `self_player_id` names
     the account the text is FOR; otherwise env + defaults. Explicit kwargs
-    override both."""
+    override both. When `conn` is given, every attempt's token usage is
+    logged to llm_usage under `purpose` (moment, debrief, report, chat…);
+    costs are derived at read time from those token counts."""
     cfg = llm_config.resolve(conn, self_player_id)
     url = cfg["llm_url"] if url is None else url
     model = cfg["llm_model"] if model is None else model
@@ -81,36 +84,50 @@ def chat(messages: list[dict], conn: sqlite3.Connection | None = None,
     # one DeepSeek prompt still exhausted 16384) instead of handing back ""
     # (callers cached that as an empty explanation); still no text = error,
     # never a silent blank.
-    for attempt in range(4):
-        if path == "/chat/completions":
-            body = {"model": model, "messages": messages,
-                    "temperature": temperature, "max_tokens": max_tokens}
-        else:
-            body = {"model": model, "messages": messages, "stream": False,
-                    "options": {"temperature": temperature,
-                                "num_predict": max_tokens}}
-        req = urllib.request.Request(
-            f"{base}{path}", data=json.dumps(body).encode(), headers=headers)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.load(resp)
-        if path == "/chat/completions":
-            choice = data["choices"][0]
-            content = (choice.get("message") or {}).get("content") or ""
-            finish = choice.get("finish_reason")
-        else:
-            content = (data.get("message") or {}).get("content") or ""
-            finish = data.get("done_reason")
-        if content.strip():
-            return content
-        if finish == "length" and attempt < 3 and max_tokens < 32768:
-            max_tokens = min(max_tokens * 2, 32768)
-            continue
-        raise RuntimeError(
-            "the model returned no text"
-            + (f" (finish_reason={finish}, max_tokens={max_tokens}) — a"
-               " reasoning model can spend the whole budget thinking; raise"
-               " max_tokens in Settings" if finish == "length"
-               else f" (finish_reason={finish})"))
+    usages: list[dict] = []
+    try:
+        for attempt in range(4):
+            if path == "/chat/completions":
+                body = {"model": model, "messages": messages,
+                        "temperature": temperature, "max_tokens": max_tokens}
+            else:
+                body = {"model": model, "messages": messages, "stream": False,
+                        "options": {"temperature": temperature,
+                                    "num_predict": max_tokens}}
+            req = urllib.request.Request(
+                f"{base}{path}", data=json.dumps(body).encode(), headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.load(resp)
+            u = llm_usage.usage_from_response(data)
+            if u is not None:
+                usages.append(u)   # every attempt is billed, empty or not
+            if path == "/chat/completions":
+                choice = data["choices"][0]
+                content = (choice.get("message") or {}).get("content") or ""
+                finish = choice.get("finish_reason")
+            else:
+                content = (data.get("message") or {}).get("content") or ""
+                finish = data.get("done_reason")
+            if content.strip():
+                return content
+            if finish == "length" and attempt < 3 and max_tokens < 32768:
+                max_tokens = min(max_tokens * 2, 32768)
+                continue
+            raise RuntimeError(
+                "the model returned no text"
+                + (f" (finish_reason={finish}, max_tokens={max_tokens}) — a"
+                   " reasoning model can spend the whole budget thinking; raise"
+                   " max_tokens in Settings" if finish == "length"
+                   else f" (finish_reason={finish})"))
+    finally:
+        if conn is not None and usages:
+            try:
+                for u in usages:
+                    llm_usage.record(conn, purpose=purpose or "unknown",
+                                     model=model, usage=u,
+                                     self_player_id=self_player_id)
+            except Exception:
+                pass  # bookkeeping must never break a completion
 
 
 def _window_stats(conn, account: str, policy: str, since_ms: int, until_ms: int):
@@ -260,7 +277,7 @@ def generate_report(conn: sqlite3.Connection, account: str, policy: str,
     md = chat([{"role": "system",
                 "content": SYSTEM + llm_config.language_instruction(lang)},
                {"role": "user", "content": user}], conn=conn,
-              max_tokens=3400, self_player_id=me).strip()
+              max_tokens=3400, self_player_id=me, purpose="report").strip()
     model = llm_config.resolve(conn, me)["llm_model"]
     if not md:
         raise RuntimeError("empty report from model")
