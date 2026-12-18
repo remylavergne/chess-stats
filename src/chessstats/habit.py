@@ -848,7 +848,8 @@ def habit_report(conn: sqlite3.Connection, account: str,
                    "content": PATTERN_SYSTEM
                                + llm_config.language_instruction(lang)},
                   {"role": "user", "content": user}],
-                 conn=conn, timeout=300, max_tokens=3400, self_player_id=me)
+                 conn=conn, timeout=300, max_tokens=3400, self_player_id=me,
+                 purpose="patterns")
     model = llm_config.resolve(conn, me)["llm_model"]
     text = _strip_fences(reply)
     lines = text.strip().split("\n", 1)

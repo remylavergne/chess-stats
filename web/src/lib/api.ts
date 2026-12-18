@@ -511,6 +511,27 @@ export interface LlmSettings {
   opponent_watch_enabled: boolean; opponent_watch_interval_hours: number;
   backup_enabled: boolean; backup_interval_hours: number; backup_keep: number;
   language: "en" | "fr";
+  llm_prices: Record<string, LlmPrice>;
+}
+
+export interface LlmPrice {
+  input: number; input_cached: number; output: number; peak_multiplier: number;
+}
+export interface LlmUsageBucket {
+  calls: number; prompt_tokens: number; completion_tokens: number;
+  reasoning_tokens: number; cost_usd: number;
+}
+export interface LlmUsageSummary {
+  currency: string; model: string;
+  price: LlmPrice | null;
+  prices: Record<string, LlmPrice>;
+  default_prices: Record<string, LlmPrice>;
+  peak_utc_hours: [number, number][];
+  windows: {
+    today: LlmUsageBucket; week: LlmUsageBucket;
+    month: LlmUsageBucket; all: LlmUsageBucket;
+  };
+  by_purpose: (LlmUsageBucket & { purpose: string })[];
 }
 
 export type Lang = "en" | "fr";
@@ -810,6 +831,9 @@ export const api = {
     j<SettingsTestResult>(
       `/api/settings/test${account ? `?account=${encodeURIComponent(account)}` : ""}`,
       { method: "POST" }),
+  llmUsage: (account?: string) =>
+    j<LlmUsageSummary>(
+      `/api/llm/usage${account ? `?account=${encodeURIComponent(account)}` : ""}`),
 };
 
 export const LABELS: Record<Label, { name: string; bg: string; fg: string; shape: "circle" | "square" | "diamond"; glyph: string; icon: string }> = {

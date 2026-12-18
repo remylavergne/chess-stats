@@ -41,6 +41,7 @@ from . import gamechat
 from . import habit
 from . import lichess_acc
 from . import llm_config
+from . import llm_usage
 from . import opponents
 from . import purge
 from . import reference
@@ -1544,12 +1545,12 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                     report.chat([{"role": "user", "content": "ping"}],
                                 conn=conn, max_tokens=16,
                                 timeout=min(30, cfg["timeout"]),
-                                self_player_id=pid)
+                                self_player_id=pid, purpose="probe")
             else:
                 report.chat([{"role": "user", "content": "ping"}],
                             conn=conn, max_tokens=16,
                             timeout=min(30, cfg["timeout"]),
-                            self_player_id=pid)
+                            self_player_id=pid, purpose="probe")
             out.update(ok=True, ms=int((time.time() - t0) * 1000))
         except Exception as e:
             out.update(ok=False, error=repr(e))
@@ -1563,6 +1564,20 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 out["embeddings_error"] = repr(e)
         else:
             out["embeddings_ok"] = None      # embeddings disabled
+        return out
+
+    @app.get("/llm/usage")
+    def llm_usage_get(account: Optional[str] = None,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Token usage + cost estimate for one session (all rows without
+        ?account=). Costs are recomputed at read time from the recorded token
+        counts and the CURRENT price table (account `llm_prices` override >
+        built-in DeepSeek defaults), so editing a price re-values history."""
+        pid = _account_pid(conn, account)
+        cfg = llm_config.resolve(conn, pid)
+        out = llm_usage.summary(conn, pid, prices=cfg["llm_prices"])
+        out["model"] = cfg["llm_model"]
+        out["price"] = llm_usage.price_for(cfg["llm_model"], cfg["llm_prices"])
         return out
 
     # ----------------------------------------------------- database location
@@ -2234,7 +2249,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                                     [{"role": "user", "content": "ping"}],
                                     conn=jconn, max_tokens=16,
                                     timeout=min(30, ccfg["timeout"]),
-                                    self_player_id=pid)
+                                    self_player_id=pid, purpose="probe")
                             except Exception as pe:
                                 coach_info = {"state": "skipped",
                                               "error": repr(pe)[:200]}

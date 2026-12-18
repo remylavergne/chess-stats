@@ -264,7 +264,8 @@ def ask(conn: sqlite3.Connection, game_id: int, account: str,
                   "content": r["content"]}
                  for r in reversed(history)]
 
-    reply = chat(messages, conn=conn, max_tokens=1400, self_player_id=me)
+    reply = chat(messages, conn=conn, max_tokens=1400, self_player_id=me,
+                 purpose="chat")
     text = coach._strip_fences(reply or "")
     model = llm_config.resolve(conn, me)["llm_model"]
     digest = json.dumps({"focus_ply": focus_ply,

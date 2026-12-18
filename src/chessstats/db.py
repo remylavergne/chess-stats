@@ -272,6 +272,20 @@ CREATE TABLE IF NOT EXISTS opponent_watch (
                                              -- first-seen as closed/gone counts
     PRIMARY KEY (source, username)
 );""",
+    "llm_usage": """
+CREATE TABLE IF NOT EXISTS llm_usage (
+    id                INTEGER PRIMARY KEY,
+    ts_utc            INTEGER NOT NULL,
+    self_player_id    INTEGER REFERENCES player(id),
+    purpose           TEXT NOT NULL,
+    model             TEXT NOT NULL,
+    prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    reasoning_tokens  INTEGER NOT NULL DEFAULT 0,
+    cache_hit_tokens  INTEGER NOT NULL DEFAULT 0,
+    cache_miss_tokens INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS llm_usage_ts ON llm_usage(ts_utc);""",
     "platform_rating": """
 CREATE TABLE IF NOT EXISTS platform_rating (
     source      TEXT NOT NULL,           -- 'chesscom' | 'lichess'

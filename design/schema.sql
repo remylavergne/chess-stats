@@ -466,6 +466,24 @@ CREATE TABLE IF NOT EXISTS platform_rating (
     PRIMARY KEY (source, username)
 );
 
+-- One row per billed LLM completion (attempt): token counts from the
+-- provider's `usage` block (OpenAI-compat) or prompt_eval/eval counts
+-- (Ollama). No cost column: the money is computed at read time from these
+-- counts and the price table, so editing a price re-values past usage.
+CREATE TABLE IF NOT EXISTS llm_usage (
+    id                INTEGER PRIMARY KEY,
+    ts_utc            INTEGER NOT NULL,              -- epoch ms of the call
+    self_player_id    INTEGER REFERENCES player(id), -- session the call was for (NULL: unscoped)
+    purpose           TEXT NOT NULL,                 -- moment | debrief | report | chat | patterns | probe
+    model             TEXT NOT NULL,
+    prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,    -- includes reasoning tokens (OpenAI-compat)
+    reasoning_tokens  INTEGER NOT NULL DEFAULT 0,
+    cache_hit_tokens  INTEGER NOT NULL DEFAULT 0,
+    cache_miss_tokens INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS llm_usage_ts ON llm_usage(ts_utc);
+
 INSERT INTO schema_version (version, applied_utc)
 VALUES (1, strftime('%s','now') * 1000);
 

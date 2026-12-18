@@ -628,6 +628,20 @@ scope the analysis.
   coach model and syncs on its own timer. Embedding URL/model and storage
   retention stay server-wide (one shared vector space, one database).
 - **LLM config** — model, endpoint, embedding URL, test button.
+- **LLM usage & pricing** (2026-12-18) — every completion attempt writes its
+  token counts (prompt, completion, reasoning, cache hit/miss as reported
+  by the provider) to the `llm_usage` table; the Settings chat-model card
+  shows cost estimates for today / 7 days / 30 days / all time plus a
+  per-purpose breakdown (moment, debrief, report, chat, patterns, probe).
+  Prices are **not** stored: cost is computed at read time from the token
+  counts and the current price table, so editing a price re-values every
+  past call immediately. Built-in defaults carry DeepSeek's current prices
+  (`deepseek-flash`, `deepseek-v4-pro`, peak/off-peak UTC); four fields on
+  the card let you enter your own model's prices (input cache-miss, input
+  cache-hit, output, peak multiplier) and a "reset to defaults" link drops
+  the override. A model with no price counts tokens but costs $0 (local
+  servers). *Use: know what the AI coach costs, in USD, and re-price it
+  for whatever model you point the app at.*
 - **Storage — retention** (2026-12-04) — optional window (1 month…3 years)
   over the two caches the server regenerates itself: the AI coach text of
   older games (moment explanations, the debrief, the coach chat) and/or the
