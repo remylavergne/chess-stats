@@ -215,6 +215,13 @@ def test_chat_raises_when_reply_stays_empty(monkeypatch):
         report.chat([{"role": "user", "content": "x"}],
                     url="http://stub/v1", model="m", max_tokens=1600)
     assert [b["max_tokens"] for b in seen] == [1600, 3200, 6400, 12800]
+    # from a 2600-token base the last attempt gets 20800 (cap raised from
+    # 16384 — one DeepSeek prompt exhausted 16384 reasoning tokens)
+    seen.clear()
+    with pytest.raises(RuntimeError, match="returned no text"):
+        report.chat([{"role": "user", "content": "x"}],
+                    url="http://stub/v1", model="m", max_tokens=2600)
+    assert [b["max_tokens"] for b in seen] == [2600, 5200, 10400, 20800]
     # a non-length empty reply is an error too, without retrying
     seen.clear()
     monkeypatch.setattr(report.urllib.request, "urlopen",
@@ -223,3 +230,34 @@ def test_chat_raises_when_reply_stays_empty(monkeypatch):
     with pytest.raises(RuntimeError, match="returned no text"):
         report.chat([{"role": "user", "content": "x"}],
                     url="http://stub/v1", model="m", max_tokens=1600)
+
+
+def test_generate_moments_continues_past_one_failure(monkeypatch):
+    """One moment failing on the LLM (reasoning model exhausts its budget)
+    must not starve the other moments of the same game: the loop continues,
+    and the error at the end lists the failed plies (game 2783: ply 46 blew
+    the budget and plies 50/70 were never attempted)."""
+    from chessstats import coach
+    calls = []
+    monkeypatch.setattr(coach, "resolve_run", lambda conn, gid, pol: (1, 1))
+    monkeypatch.setattr(coach, "moments_to_narrate",
+                        lambda conn, gid, pol, run: [
+                            {"ply": 14, "kind": "blunder"},
+                            {"ply": 46, "kind": "missed_win"},
+                            {"ply": 70, "kind": "blunder"}])
+
+    def fake_moment(conn, gid, ply, kind, policy="x", force=False, merged=None):
+        calls.append(ply)
+        if ply == 46:
+            raise RuntimeError(
+                "the model returned no text (finish_reason=length)")
+        return {"ply": ply}
+
+    monkeypatch.setattr(coach, "generate_moment", fake_moment)
+    seen = []
+    with pytest.raises(RuntimeError,
+                       match=r"1 of 3 moments failed.*ply 46.*finish_reason=length"):
+        coach.generate_moments(
+            None, 2783, progress_cb=lambda d, t, p: seen.append((d, t, p)))
+    assert calls == [14, 46, 70]
+    assert seen == [(1, 3, 14), (2, 3, 46), (3, 3, 70)]

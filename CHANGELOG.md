@@ -4,6 +4,19 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-18
+- **Coach moments: one failed moment no longer starves the rest** —
+  `coach.generate_moments` is sequential and raised on the first failure, so
+  when a reasoning model exhausted its token budget on one prompt (game 2783,
+  ply 46 `Qh2`: `finish_reason=length`, empty content after escalating to
+  16384) the remaining moments (plies 50, 70) were never attempted and the
+  whole game went `failed`. Per-moment try/except now continues the loop and
+  raises one compact error listing every failed ply at the end. `report.chat`
+  escalation ceiling raised 16384 → 32768 tokens (DeepSeek `deepseek-flash`
+  spent >16k reasoning tokens on that prompt; Settings `max_tokens` already
+  allows up to 32000). Tests: partial-failure loop + 2600-token escalation
+  sequence in `tests/test_report.py`.
+
 ## 2026-12-17
 - **Patterns page: consistent baseline, coverage, sort, KPIs** —
   `/dashboard/patterns` returns the clusters plus a summary computed
