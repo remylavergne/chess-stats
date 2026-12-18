@@ -5,6 +5,27 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-17
+- **Patterns page: consistent baseline, coverage, sort, KPIs** —
+  `/dashboard/patterns` returns the clusters plus a summary computed
+  against the account's **own** labeled moves (15.3 % blunder+mistake
+  baseline, same number the LLM report receives — previously three
+  disagreeing definitions: clustered-only 12.6 %, whole label table 10.4 %,
+  report 15.7 %). New summary fields: `fit_utc`, `latest_game_utc`,
+  `missing_games` (analyzed games played since the last fit),
+  `clustered_moves`, `embed_error` (from the latest fetch job's habit note).
+  Clusters gain `accuracy` and `damage` (Σ win-chance loss; payload now
+  sorts by damage like the coach's weakness order). Page gets a four-tile
+  `StatTile` row (situation types, positions clustered, error rate, last
+  grouping), an amber coverage banner when games post-date the fit or the
+  embeddings endpoint is down, with a **Re-fit now** button backed by the
+  new `POST /dashboard/habits/fit` background job (job kind `habit_fit`,
+  reuses a running fit) and error feedback; sort `Segmented` (by damage /
+  by error rate / by volume, persisted); per-card accuracy + damage chips;
+  boards open the game at the move (`focusPly`); "Drill this pattern"
+  success now offers an "open drills →" button. The cached report is now
+  flagged stale by comparing its stored payload signature (moves, baseline,
+  per-cluster counts/rates) with the current payload, so a refresh re-fit on
+  identical data no longer invalidates it.
 - **One stat tile everywhere** — new canonical `web/src/components/StatTile.tsx`
   (micro-label row, 32 px tinted icon circle, bold tabular value, optional
   sub-line) replaces the four duplicated tile implementations on Dashboard,

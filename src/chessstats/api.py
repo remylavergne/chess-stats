@@ -156,6 +156,10 @@ class CoachBody(BaseModel):
     regenerate: bool = False
 
 
+class HabitFitBody(BaseModel):
+    k: int = 14
+
+
 class ChatBody(BaseModel):
     account: str
     question: str
@@ -1275,6 +1279,51 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                          conn: sqlite3.Connection = Depends(get_conn)) -> list[dict]:
         return _stats_call(habit.habits, conn, account, policy,
                            big_only=not all_clusters)
+
+    @app.get("/dashboard/patterns")
+    def dashboard_patterns(account: str, policy: str = "chesscom_like_v2",
+                           all_clusters: bool = False,
+                           conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Patterns page: clusters + own-move baseline + coverage (fit date,
+        games since the fit, last embedding error)."""
+        return _stats_call(habit.patterns, conn, account, policy,
+                           big_only=not all_clusters)
+
+    @app.post("/dashboard/habits/fit")
+    def dashboard_habits_fit(account: str, body: Optional[HabitFitBody] = None,
+                             conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Re-run embed + k-means clustering in the background. Reuses a
+        running fit instead of refusing (same contract as subject checks)."""
+        try:
+            stats._self_player(conn, account)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0] if e.args else e))
+        k = (body.k if body else 14) or 14
+        running = conn.execute(
+            "SELECT id, status FROM job WHERE kind='habit_fit' "
+            "AND status IN ('queued','running') ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if running:
+            return {"job_id": running["id"], "status": running["status"],
+                    "reused": True}
+        job_id = jobs.create("habit_fit", {"account": account, "k": k})
+        threading.Thread(target=_run_habit_fit,
+                         args=(job_id, account, k, current_db()),
+                         daemon=True).start()
+        return {"job_id": job_id, "status": "queued"}
+
+    def _run_habit_fit(job_id: int, account: str, k: int,
+                       path: str | Path) -> None:
+        jconn = open_db(path)
+        jconn.execute("PRAGMA busy_timeout = 15000;")
+        try:
+            jobs.start(job_id)
+            res = habit.fit_account(jconn, account, k=k)
+            jobs.finish(job_id, "complete", cursor=res)
+        except Exception as e:  # embeddings down / too few positions / LLM
+            jobs.finish(job_id, "failed", error=repr(e))
+        finally:
+            jconn.close()
 
     @app.get("/dashboard/progress")
     def dashboard_progress(account: str,

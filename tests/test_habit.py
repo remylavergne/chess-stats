@@ -116,7 +116,7 @@ def test_habits_endpoint_shape(client):
     assert len(hs) == 4
     h = hs[0]
     for key in ("cluster_id", "positions", "moves", "big", "big_rate",
-                "labels", "tagline", "samples"):
+                "accuracy", "damage", "labels", "tagline", "samples"):
         assert key in h
     assert sum(h["labels"].values()) == h["moves"]
     assert 0 <= h["big_rate"] <= 100
@@ -200,4 +200,66 @@ def test_pattern_report_endpoint(client, monkeypatch):
     for cl in p["clusters"]:
         assert cl["big"] == cl["blunders"] + cl["mistakes"]
         assert 0 <= cl["big_rate"] <= 100
+        assert cl["damage"] >= 0
+    # baseline is the player's own labeled moves, not every player's
+    from chessstats.stats import _self_player, _policy
+    me, pol = _self_player(conn, USERNAME), _policy(conn, "chesscom_like_v2")
+    own = habit._own_moves(conn, me, pol)
+    assert p["moves"] == own["moves"] and p["baseline_big_rate"] == own["big_rate"]
     conn.close()
+
+
+def test_patterns_endpoint_uses_own_baseline(client):
+    """Patterns page summary compares clusters to the account's own moves
+    (never the label table's whole corpus) and exposes coverage info."""
+    c, db = client
+    d = c.get("/dashboard/patterns", params={"account": USERNAME}).json()
+    assert set(d) == {"clusters", "summary"}
+    s = d["summary"]
+    for key in ("fit_utc", "latest_game_utc", "missing_games", "moves", "big",
+                "big_rate", "accuracy", "damage", "types", "positions",
+                "clustered_moves", "embed_url_set", "embed_error"):
+        assert key in s
+    conn = open_db(db)
+    from chessstats.stats import _self_player, _policy
+    me, pol = _self_player(conn, USERNAME), _policy(conn, "chesscom_like_v2")
+    own = habit._own_moves(conn, me, pol)
+    assert s["moves"] == own["moves"] and s["big_rate"] == own["big_rate"]
+    all_n = conn.execute(
+        "SELECT COUNT(*) n FROM move_label WHERE policy_id=?", (pol,)).fetchone()["n"]
+    assert s["moves"] < all_n  # opponent moves are excluded from the baseline
+    conn.close()
+    assert c.get("/dashboard/patterns",
+                 params={"account": "nobody"}).status_code == 404
+
+
+def test_habits_fit_job_endpoint(client, monkeypatch):
+    """POST /dashboard/habits/fit reuses a running fit, else launches a
+    background job that reports completion (stubbed fit, no embeddings)."""
+    c, db = client
+    assert c.post("/dashboard/habits/fit",
+                  params={"account": "nobody"}).status_code == 404
+    conn = open_db(db)
+    conn.execute(
+        "INSERT INTO job(kind,status,params,created_utc) VALUES"
+        " ('habit_fit','running','{}',0)")
+    conn.commit()
+    running = conn.execute(
+        "SELECT id FROM job WHERE kind='habit_fit' ORDER BY id DESC LIMIT 1"
+    ).fetchone()["id"]
+    conn.close()
+    r = c.post("/dashboard/habits/fit", params={"account": USERNAME}).json()
+    assert r["reused"] is True and r["job_id"] == running
+    conn = open_db(db)
+    conn.execute("UPDATE job SET status='failed' WHERE id=?", (running,))
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(
+        habit, "fit_account",
+        lambda *a, **k: {"positions": 7, "embedded": 0, "clusters": 0,
+                         "disabled": True})
+    r = c.post("/dashboard/habits/fit", params={"account": USERNAME}).json()
+    assert r["status"] == "queued" and not r.get("reused")
+    job = _wait_job(c, r["job_id"])
+    assert job["status"] == "complete", job["error"]
+    assert "disabled" in job["cursor"]

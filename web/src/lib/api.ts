@@ -246,10 +246,18 @@ export interface SkillAxes {
 }
 export interface HabitCluster {
   cluster_id: number; k: number; positions: number; moves: number;
-  big: number; big_rate: number; labels: Record<string, number>;
+  big: number; big_rate: number; accuracy: number | null; damage: number;
+  labels: Record<string, number>;
   tagline: string;
   samples: { fen: string; san: string; label: Label; game_id: number; ply: number }[];
 }
+export interface PatternsSummary {
+  fit_utc: number | null; latest_game_utc: number | null; missing_games: number;
+  moves: number; big: number; big_rate: number; accuracy: number | null;
+  damage: number; types: number; positions: number; clustered_moves: number;
+  embed_url_set: boolean; embed_error: string | null;
+}
+export interface PatternsOverview { clusters: HabitCluster[]; summary: PatternsSummary; }
 export interface PatternReport {
   player_id: number; model: string; title: string | null; body_md: string;
   fit_utc: number; updated_utc: number; stale: boolean; cached?: boolean;
@@ -683,8 +691,6 @@ export const api = {
     j<CountriesSummary>(`/api/countries?${new URLSearchParams({ account })}`),
   skillAxes: (account: string) =>
     j<SkillAxes>(`/api/dashboard/skill-axes?account=${encodeURIComponent(account)}`),
-  habits: (account: string) =>
-    j<HabitCluster[]>(`/api/dashboard/habits?account=${encodeURIComponent(account)}`),
   progress: (account: string, timeClass?: string) =>
     j<Progress>(`/api/dashboard/progress?${new URLSearchParams({
       account, ...(timeClass ? { time_class: timeClass } : {}) })}`),
@@ -703,6 +709,12 @@ export const api = {
     j<RatingLeakage>(`/api/dashboard/rating-leakage?${new URLSearchParams({
       account, months: String(months),
       ...(timeClass ? { time_class: timeClass } : {}) })}`),
+  patterns: (account: string) =>
+    j<PatternsOverview>(`/api/dashboard/patterns?account=${encodeURIComponent(account)}`),
+  habitFit: (account: string) =>
+    j<{ job_id: number; status: string; reused?: boolean }>(
+      `/api/dashboard/habits/fit?account=${encodeURIComponent(account)}`,
+      { method: "POST" }),
   patternReport: (account: string) =>
     j<PatternReport | null>(`/api/dashboard/pattern-report?account=${encodeURIComponent(account)}`),
   patternReportGenerate: (account: string, regenerate = false) =>

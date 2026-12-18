@@ -558,7 +558,8 @@ export default function App() {
             ) : tab === "analysis" ? (
               <DeepAnalysisPage user={user} onOpen={openGame} />
             ) : tab === "patterns" ? (
-              <HabitsPage user={user} onOpen={openGame} />
+              <HabitsPage user={user} onOpen={openGame}
+                          onGoDrills={() => { setGameId(null); setTab("drills"); }} />
             ) : tab === "drills" ? (
               <DrillsPage user={user} />
             ) : tab === "coach" ? (
