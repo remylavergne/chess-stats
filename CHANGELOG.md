@@ -5,6 +5,21 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-20
+- **Menu badges are now "to acknowledge"** — the numbers on the nav
+  (drills, opponents, fair-play) used to be live counters that came back
+  after every reload. They now count only what is NEW since that session
+  last opened the tab (`nav_seen` table, `src/chessstats/nav.py`,
+  `GET /nav/badges`, `POST /nav/seen`): opening the tab acknowledges it,
+  and the badge reappears only when something new arrives — a drill whose
+  due time passed after the visit, an opponent account that turned
+  closed/gone after the visit (event timestamps), or a fair-play flag
+  count above the acknowledged watermark. The badge is per account and
+  survives reloads; the burger dot follows the same counters.
+- **Ply-chip hover preview uses the full 360 px board** — the small 180 px
+  miniature felt unreadable on coach prose; every `ply N` hover now shows
+  the same large preview as the opening-coach repeat-error hover
+  (380×420 popover, 360 px board, placed above or below the chip to fit the
+  viewport).
 - **Clickable "ply N" references in the coach prose** — the game page
   debrief, moment explanations and coach chat render every `ply N` /
   `ply24` / `plies 41, 63 and 83` mention as a small chip

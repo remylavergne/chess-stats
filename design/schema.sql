@@ -499,6 +499,16 @@ CREATE TABLE IF NOT EXISTS opening_doc (
     PRIMARY KEY (eco, name)
 );
 
+-- Nav badge acknowledgement (per session): the badge count the user has
+-- already seen; the menu shows max(0, current - seen_count).
+CREATE TABLE IF NOT EXISTS nav_seen (
+    self_player_id INTEGER NOT NULL REFERENCES player(id),
+    badge          TEXT NOT NULL CHECK (badge IN ('drills','opponents','fairplay')),
+    seen_count     INTEGER NOT NULL DEFAULT 0,
+    seen_utc       INTEGER NOT NULL,
+    PRIMARY KEY (self_player_id, badge)
+);
+
 INSERT INTO schema_version (version, applied_utc)
 VALUES (1, strftime('%s','now') * 1000);
 

@@ -363,6 +363,11 @@ export interface DrillStats {
   solve_ms: number; solve_n: number;
   today_solve_avg_ms: number | null;
 }
+export type NavBadgeKey = "drills" | "opponents" | "fairplay";
+export interface NavBadgeState { count: number; new: number }
+export interface NavBadgesResponse {
+  badges: Record<NavBadgeKey, NavBadgeState>;
+}
 export interface DrillAttemptResult {
   move_id: number; verdict: DrillVerdict; wc_loss: number;
   best_uci: string; best_san: string; user_uci: string; after_fen: string;
@@ -697,6 +702,13 @@ export const api = {
   visitAll: (account: string) =>
     j<{ ok: boolean; marked: number }>(`/api/games/visit-all?account=${encodeURIComponent(account)}`,
       { method: "POST" }),
+  navBadges: (account: string) =>
+    j<NavBadgesResponse>(`/api/nav/badges?account=${encodeURIComponent(account)}`),
+  navSeen: (account: string, badge: NavBadgeKey) =>
+    j<{ badge: NavBadgeKey; count: number; new: number }>("/api/nav/seen", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ account, badge }),
+    }),
   repeatOffenders: (account: string, minGames = 2) =>
     j<{ offenders: RepeatOffender[]; min_games: number }>(
       `/api/fairplay/repeat-offenders?${new URLSearchParams(

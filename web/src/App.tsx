@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { api, type Account } from "@/lib/api";
+import { api, type Account, type NavBadgeKey } from "@/lib/api";
 import { GamesPage } from "@/pages/GamesPage";
 // Route-level code splitting: every page except the default tab loads on
 // demand, keeping the initial chunk small — chessground/chess.js ride
@@ -61,7 +61,9 @@ registerFr({
   "checking…": "vérification…",
   link: "lier",
   "{count} scheduled": "{count} programmés",
-  "{count} closed / gone opponent account(s)": "{count} compte(s) adverse(s) fermé(s) / disparu(s)",
+  "{count} new drills due": "{count} nouvel(aux) exercice(s) à faire",
+  "{count} new closed / gone opponent account(s)": "{count} nouveau(x) compte(s) adverse(s) fermé(s) / disparu(s)",
+  "{count} new suspicious or worse opponent(s)": "{count} nouvel(aux) adversaire(s) suspect(s) ou pire",
   analysis: "Analyse",
   "dark mode": "mode sombre",
   "light mode": "mode clair",
@@ -191,9 +193,11 @@ export default function App() {
   const [gameFocusPly, setGameFocusPly] = useState<number | null>(null);
   const [tab, setTab] = useState<"games" | "dashboard" | "journey" | "analysis" | "patterns" | "openings" | "drills" | "coach" | "opponents" | "fairplay" | "settings">("games");
   const [openingFocus, setOpeningFocus] = useState<{ eco: string; name: string } | null>(null);
-  const [dueDrills, setDueDrills] = useState(0);
-  const [watchBad, setWatchBad] = useState(0);
-  const [fairBad, setFairBad] = useState(0);
+  // nav badges: number of NEW items since this session last opened the tab
+  // (server-side watermark, POST /nav/seen acknowledges on tab entry)
+  const [navBad, setNavBad] = useState<Record<NavBadgeKey, number>>({
+    drills: 0, opponents: 0, fairplay: 0,
+  });
   // "link a lichess username…" inline form (POST /sessions)
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkName, setLinkName] = useState("");
@@ -236,31 +240,31 @@ export default function App() {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
-  // nav badge: drills scheduled for now. 60s poll so scheduled ones show up
-  // without a reload; cleared on entering the tab (re-fetched next interval).
-  useEffect(() => {
-    let stop = false;
-    const tick = () => user &&
-      api.drillsStats(user).then((s) => !stop && setDueDrills(s.due)).catch(() => {});
-    tick();
-    const h = setInterval(tick, 60_000);
-    return () => { stop = true; clearInterval(h); };
-  }, [user, tab]);
-
-  // nav badge: opponents whose account watch says closed/gone (global — the
-  // watch is server-wide, not per account). Light: one counters call.
-  useEffect(() => {
-    api.opponentsWatch().then((s) => setWatchBad(s.closed + s.gone)).catch(() => {});
-  }, [tab]);
-
-  // nav badge: opponents flagged suspicious-or-worse in this account's games.
-  // Light: one summary call (counts only, no flagged list).
+  // nav badges ("to acknowledge"): how many items are new since this session
+  // last opened the tab — server-side watermark, acked on tab entry and kept
+  // acked while the tab stays open. One call on mount/tab change + a 60s poll
+  // so newly due drills show up without a reload.
+  const badgeTab: NavBadgeKey | null =
+    tab === "drills" || tab === "opponents" || tab === "fairplay" ? tab : null;
   useEffect(() => {
     if (!user) return;
-    api.fairplayFlagged(user, true)
-      .then((r) => setFairBad((r.counts.suspicious ?? 0)
-        + (r.counts.highly_suspicious ?? 0)))
-      .catch(() => {});
+    let stop = false;
+    const refresh = () => {
+      const ack = badgeTab
+        ? api.navSeen(user, badgeTab).catch(() => {})
+        : Promise.resolve();
+      ack.then(() => api.navBadges(user)).then((r) => {
+        if (stop) return;
+        setNavBad({
+          drills: badgeTab === "drills" ? 0 : r.badges.drills.new,
+          opponents: badgeTab === "opponents" ? 0 : r.badges.opponents.new,
+          fairplay: badgeTab === "fairplay" ? 0 : r.badges.fairplay.new,
+        });
+      }).catch(() => {});
+    };
+    refresh();
+    const h = setInterval(refresh, 60_000);
+    return () => { stop = true; clearInterval(h); };
   }, [user, tab]);
 
   // burger menu: Escape closes it
@@ -289,18 +293,16 @@ export default function App() {
     { v: "analysis", label: t("analysis"), icon: iconEl("analysis", "size-3.5") },
     { v: "patterns", label: t("patterns"), icon: iconEl("patterns", "size-3.5") },
     { v: "openings", label: t("openings"), icon: iconEl("openings", "size-3.5") },
-    { v: "drills", label: t("drills"), icon: iconEl("drills", "size-3.5"), badge: dueDrills },
+    { v: "drills", label: t("drills"), icon: iconEl("drills", "size-3.5"), badge: navBad.drills,
+      badgeTitle: t("{count} new drills due", { count: navBad.drills }) },
     { v: "coach", label: t("coach"), icon: iconEl("coach", "size-3.5") },
-    { v: "opponents", label: t("opponents"), icon: iconEl("opponents", "size-3.5"), badge: watchBad,
-      badgeTitle: t("{count} closed / gone opponent account(s)", { count: watchBad }) },
-    { v: "fairplay", label: t("fair-play"), icon: iconEl("fairplay", "size-3.5"), badge: fairBad,
-      badgeTitle: t("{count} suspicious or worse opponent(s)", { count: fairBad }) },
+    { v: "opponents", label: t("opponents"), icon: iconEl("opponents", "size-3.5"), badge: navBad.opponents,
+      badgeTitle: t("{count} new closed / gone opponent account(s)", { count: navBad.opponents }) },
+    { v: "fairplay", label: t("fair-play"), icon: iconEl("fairplay", "size-3.5"), badge: navBad.fairplay,
+      badgeTitle: t("{count} new suspicious or worse opponent(s)", { count: navBad.fairplay }) },
     { v: "settings", label: t("settings"), icon: iconEl("settings", "size-3.5") },
   ];
-  const pickTab = (v: string) => {
-    if (v === "drills") setDueDrills(0);
-    setTab(v as typeof tab);
-  };
+  const pickTab = (v: string) => setTab(v as typeof tab);
 
   if (!user) {
     return (
@@ -403,7 +405,7 @@ export default function App() {
                     aria-label={t("sections")} aria-expanded={menuOpen} aria-controls="mobile-menu"
                     className="relative sm:hidden flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer">
               {menuOpen ? <X className="size-4" /> : <Menu className="size-4" />}
-              {!menuOpen && (dueDrills > 0 || watchBad > 0) && (
+              {!menuOpen && (navBad.drills > 0 || navBad.opponents > 0 || navBad.fairplay > 0) && (
                 <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-emerald-600" aria-hidden="true" />
               )}
             </button>

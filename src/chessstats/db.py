@@ -306,6 +306,14 @@ CREATE TABLE IF NOT EXISTS opening_doc (
     explanation_utc   INTEGER,
     PRIMARY KEY (eco, name)
 );""",
+    "nav_seen": """
+CREATE TABLE IF NOT EXISTS nav_seen (
+    self_player_id INTEGER NOT NULL REFERENCES player(id),
+    badge          TEXT NOT NULL CHECK (badge IN ('drills','opponents','fairplay')),
+    seen_count     INTEGER NOT NULL DEFAULT 0,
+    seen_utc       INTEGER NOT NULL,
+    PRIMARY KEY (self_player_id, badge)
+);""",
 }
 
 
