@@ -26,6 +26,7 @@ const FR: Record<string, string> = {
   games: "parties",
   dashboard: "tableau de bord",
   patterns: "habitudes",
+  openings: "ouvertures",
   drills: "entraînements",
   coach: "coach",
   settings: "réglages",

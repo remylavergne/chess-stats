@@ -540,6 +540,8 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
         <PlyPeek move={moveByPly.get(peekPly)!}
                  ownerColor={a.owner_color}
                  players={a.players}
+                 sequence={a.moves.filter((m) => m.ply <= peekPly)
+                   .map((m) => ({ ply: m.ply, san: m.san }))}
                  onClose={() => setPeekPly(null)}
                  onShowOnChart={showPlyOnChart} />
       )}

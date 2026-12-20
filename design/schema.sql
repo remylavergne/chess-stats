@@ -484,6 +484,21 @@ CREATE TABLE IF NOT EXISTS llm_usage (
 );
 CREATE INDEX IF NOT EXISTS llm_usage_ts ON llm_usage(ts_utc);
 
+-- Per-opening documentation: one row per (eco, name) the account has played
+-- (created on first view). Holds the user's own note and the cached LLM
+-- explanation of that opening (keyed by language; force regenerates).
+CREATE TABLE IF NOT EXISTS opening_doc (
+    eco               TEXT NOT NULL,
+    name              TEXT NOT NULL,
+    note_md           TEXT,
+    note_updated_utc  INTEGER,
+    explanation_md    TEXT,
+    explanation_model TEXT,
+    explanation_lang  TEXT,
+    explanation_utc   INTEGER,
+    PRIMARY KEY (eco, name)
+);
+
 INSERT INTO schema_version (version, applied_utc)
 VALUES (1, strftime('%s','now') * 1000);
 

@@ -139,6 +139,88 @@ def test_opening_coach_shape(client):
     assert big["lines"] == []
 
 
+def test_opening_coach_repeat_detail_and_library(client, monkeypatch):
+    c, _ = client
+    oc = c.get("/dashboard/opening-coach",
+               params={"account": USERNAME, "min_games": 1}).json()
+    reps = [ln["repeat"] for ln in oc["lines"] if ln["repeat"]]
+    assert reps, "fixture should have at least one repeated first error"
+    rep = reps[0]
+    # detail fields for the visual board / overlay
+    assert rep["before_fen"] and rep["label"] in ("blunder", "mistake")
+    assert rep["example_game_id"] is not None and rep["example_game_id"] > 0
+    assert rep["sequence"] and rep["sequence"][-1]["ply"] == rep["ply"]
+    assert rep["sequence"][-1]["san"] == rep["san"]
+    assert all(s["fen"] for s in rep["sequence"])
+
+    # openings library lists every played opening, detail carries book + repeat
+    ls = c.get("/openings", params={"account": USERNAME}).json()
+    assert ls["count"] == len(ls["lines"]) and ls["lines"]
+    line = ls["lines"][0]
+    assert line["games"] >= 1 and 0 <= line["score_pct"] <= 100
+    det = c.get("/openings/detail",
+                params={"account": USERNAME, "eco": line["eco"],
+                        "name": line["name"]}).json()
+    assert det["eco"] == line["eco"] and det["games"] == line["games"]
+    assert det["games_list"] and det["games_list"][0]["game_id"] > 0
+    assert det["doc"]["note_md"] is None
+    if det["book"]:
+        assert det["book"]["start_fen"].startswith("rnbqkbnr")
+        assert all(m["san"] and m["fen"] for m in det["book"]["moves"])
+
+    # user documentation round-trips
+    r = c.put("/openings/note", json={"account": USERNAME, "eco": line["eco"],
+                                      "name": line["name"],
+                                      "note_md": "  my notes  "})
+    assert r.status_code == 200 and r.json()["note_md"] == "my notes"
+    det2 = c.get("/openings/detail",
+                 params={"account": USERNAME, "eco": line["eco"],
+                         "name": line["name"]}).json()
+    assert det2["doc"]["note_md"] == "my notes"
+    assert det2["doc"]["note_updated_utc"]
+
+    # unknown opening -> 404
+    assert c.get("/openings/detail",
+                 params={"account": USERNAME, "eco": "Z9",
+                         "name": "nope"}).status_code == 404
+
+    # LLM explanation is cached per opening; regenerate calls the model again
+    calls: list[str] = []
+    from chessstats import opening_library
+
+    def fake_chat(messages, **kw):
+        calls.append(kw.get("purpose") or "?")
+        return "## What this opening is\n\nThe idea.\n\n## What to remember\n\n- one\n- two"
+
+    monkeypatch.setattr(opening_library.report, "chat", fake_chat)
+    body = {"account": USERNAME, "eco": line["eco"], "name": line["name"]}
+    r1 = c.post("/openings/explain", json=body)
+    assert r1.status_code == 200 and "What to remember" in r1.json()["body_md"]
+    assert r1.json()["cached"] is False and calls == ["opening"]
+    r2 = c.post("/openings/explain", json=body)
+    assert r2.json()["cached"] is True and len(calls) == 1
+    r3 = c.post("/openings/explain", json={**body, "regenerate": True})
+    assert r3.json()["cached"] is False and len(calls) == 2
+
+
+def test_opening_book_line_helpers():
+    from chessstats import opening_library
+
+    tl = opening_library._timeline("1. e4 d5 2. Nf3")
+    assert [m["san"] for m in tl["moves"]] == ["e4", "d5", "Nf3"]
+    assert tl["moves"][0]["fen"].startswith("rnbqkbnr/pppppppp/8")
+    assert opening_library._pick_book_pgn(
+        ["1. e4 d5", "1. e4 d5 2. Nf3"], ["e4", "d5", "Nf3"]
+    ) == "1. e4 d5 2. Nf3"
+    assert opening_library._numbered_san(
+        [{"ply": 0, "san": "e4"}, {"ply": 1, "san": "d5"},
+         {"ply": 2, "san": "Nf3"}]
+    ) == "1. e4 d5 2. Nf3"
+    assert opening_library._result_pov("white", "white") == "win"
+    assert opening_library._result_pov("white", "black") == "loss"
+    assert opening_library._result_pov("draw", "white") == "draw"
+
+
 # -------------------------------------------------------------- autosync
 
 def test_settings_autosync_validation(client):

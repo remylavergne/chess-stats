@@ -475,9 +475,23 @@ Dates refer to when it shipped (see CHANGELOG.md).
   endgame…).*
 - **Turning points** — your costliest single moves across games.
 - **Repertoire** — as played: white/black openings, counts, both accuracies.
-- **Opening coach** (2026-12-02) — for lines you've played ≥5 times: % of
-  games you err in, the move you *repeat* getting wrong, the engine's
-  instead-move, avg cost. *Use: fix the one recurring mistake per opening.*
+- **Opening coach** (2026-12-02, visual 2026-12-20) — for lines you've
+  played ≥5 times: % of games you err in, the move you *repeat* getting
+  wrong, the engine's instead-move, avg cost. Hover the repeated move
+  to see the position before it (played move + engine arrow); click it
+  for the full board, the moves leading there and the engine line, with
+  a shortcut to the example game. The opening name opens its page in
+  the opening book. *Use: fix the one recurring mistake per opening.*
+- **Opening book / library** (2026-12-20) — a dedicated "openings" tab
+  listing every opening you've played (games, score, go-wrong %, your
+  repeated move with a board thumbnail). Open one to step through the
+  line on a board — book theory (lichess openings) and your own game up
+  to the mistake — see the repeated error with its position, ask the
+  coach to explain the opening (ideas + why your move is wrong, cached),
+  and write your own documentation note that stays with the opening.
+  Recent games in the line are one click away. *Use: understand an
+  opening visually instead of decoding notation; build your own
+  documented repertoire.*
 - **Opening book — what I actually play** (2026-12-02) — your first 8 moves
   rebuilt per line from your own games (modal move per position), lines with
   a fix first, then worst compliance. Where a position you reached at least

@@ -11,6 +11,7 @@ tests/test_dashboard.py.
 from __future__ import annotations
 
 import datetime
+import json
 import sqlite3
 import threading
 import time
@@ -902,9 +903,73 @@ def rating_leakage(conn: sqlite3.Connection, account: str,
 
 # ----------------------------------------------------------- opening coach
 
+def _repeat_detail(conn: sqlite3.Connection, me: int, pol_id: int,
+                   eco: str, name: str, ply: int, san: str,
+                   from_sq: str, to_sq: str) -> dict | None:
+    """Example game + position for the most repeated first error of a line:
+    the most recent game where that exact move was the first blunder/mistake,
+    with the position before it, the engine's line and the moves leading
+    there (so the UI can draw the board and the sequence)."""
+    row = conn.execute(
+        """WITH errs AS (
+              SELECT m.game_id, m.id AS move_id, ROW_NUMBER() OVER (
+                         PARTITION BY m.game_id ORDER BY m.ply) AS rn
+              FROM move m
+              JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+                AND ml.eval_run_id=(SELECT eval_run_id FROM analysis_state
+                                    WHERE game_id=m.game_id AND status='complete')
+              JOIN game_player gp ON gp.game_id=m.game_id
+                 AND gp.color=(CASE WHEN m.ply % 2 = 0 THEN 'white'
+                                    ELSE 'black' END)
+                 AND gp.player_id=?
+              WHERE ml.label IN ('blunder','mistake')
+           )
+           SELECT e.game_id, g.start_utc, m.ply,
+                  m.clock_ms, ml.label, ml.wc_before, ml.wc_after, ml.wc_loss,
+                  ml.reason,
+                  coalesce(ev.pv, json_extract(ml.reason,'$.engine_line'))
+                      AS best_line,
+                  pp.fen AS before_fen
+           FROM errs e
+           JOIN opening o ON o.game_id=e.game_id AND o.eco=? AND o.name=?
+           JOIN game g ON g.id=e.game_id
+           JOIN move m ON m.id=e.move_id
+           JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+             AND ml.eval_run_id=(SELECT eval_run_id FROM analysis_state
+                                 WHERE game_id=m.game_id AND status='complete')
+           JOIN position pp ON pp.id=m.played_position_id
+           LEFT JOIN evaluation ev ON ev.position_id=m.played_position_id
+                AND ev.eval_run_id=ml.eval_run_id AND ev.multipv=1
+           WHERE e.rn=1 AND m.ply=? AND m.san=? AND m.from_sq=? AND m.to_sq=?
+           ORDER BY g.start_utc DESC LIMIT 1""",
+        (pol_id, me, eco, name, pol_id, ply, san, from_sq, to_sq)).fetchone()
+    if not row:
+        return None
+    reason = json.loads(row["reason"]) if row["reason"] else {}
+    seq = conn.execute(
+        """SELECT m.ply, m.san, pn.fen AS fen
+           FROM move m JOIN position pn ON pn.id=m.next_position_id
+           WHERE m.game_id=? AND m.ply<=? ORDER BY m.ply""",
+        (row["game_id"], row["ply"])).fetchall()
+    return {
+        "before_fen": row["before_fen"],
+        "label": row["label"],
+        "wc_before": round(row["wc_before"], 3),
+        "wc_after": round(row["wc_after"], 3),
+        "wc_loss": round(row["wc_loss"], 3),
+        "clock_ms": row["clock_ms"],
+        "best_line": row["best_line"] or reason.get("engine_line"),
+        "example_game_id": row["game_id"],
+        "example_start_utc": row["start_utc"],
+        "sequence": [{"ply": s["ply"], "san": s["san"], "fen": s["fen"]}
+                     for s in seq],
+    }
+
+
 def opening_coach(conn: sqlite3.Connection, account: str,
                   policy: str = "chesscom_like_v2",
-                  min_games: int = 5, limit: int = 12) -> dict:
+                  min_games: int = 5, limit: int = 12,
+                  with_detail: bool = True) -> dict:
     """Per repertoire line (eco,name): how often you go wrong, at which ply,
     and the single position you get wrong most often — with what the engine
     wanted instead. 'wrong' = own blunder or mistake; the first one per game
@@ -963,20 +1028,29 @@ def opening_coach(conn: sqlite3.Connection, account: str,
            ORDER BY ls.wrong_games DESC, ls.wrong_games*1.0/s.games DESC, s.games DESC
            LIMIT ?""",
         (pol, me, me, min_games, limit)).fetchall()
-    return {
-        "policy": policy, "min_games": min_games,
-        "lines": [{
-            "eco": r["eco"], "name": r["name"], "games": r["games"],
-            "wrong_games": r["wrong_games"],
-            "wrong_pct": round(100.0 * r["wrong_games"] / r["games"], 1),
-            "avg_first_error_ply": None if r["avg_first_ply"] is None
-            else round(r["avg_first_ply"], 1),
-            "repeat": None if r["ply"] is None else {
+    lines = []
+    for r in rows:
+        rep = None
+        if r["ply"] is not None:
+            rep = {
                 "ply": r["ply"], "san": r["san"],
                 "from_sq": r["from_sq"], "to_sq": r["to_sq"],
                 "best_san": r["best_san"], "best_uci": r["best_uci"],
                 "count": r["miss_count"],
                 "avg_wc_loss": round(r["avg_loss"], 3),
-            },
-        } for r in rows],
-    }
+            }
+            if with_detail:
+                detail = _repeat_detail(conn, me, pol, r["eco"], r["name"],
+                                        r["ply"], r["san"], r["from_sq"],
+                                        r["to_sq"])
+                if detail:
+                    rep.update(detail)
+        lines.append({
+            "eco": r["eco"], "name": r["name"], "games": r["games"],
+            "wrong_games": r["wrong_games"],
+            "wrong_pct": round(100.0 * r["wrong_games"] / r["games"], 1),
+            "avg_first_error_ply": None if r["avg_first_ply"] is None
+            else round(r["avg_first_ply"], 1),
+            "repeat": rep,
+        })
+    return {"policy": policy, "min_games": min_games, "lines": lines}

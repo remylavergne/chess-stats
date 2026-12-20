@@ -399,6 +399,18 @@ export interface RatingLeakage { bands: LeakBand[]; rated_games: number }
 export interface OpeningCoachRepeat {
   ply: number; san: string; from_sq: string; to_sq: string;
   best_san: string; best_uci: string; count: number; avg_wc_loss: number;
+  // detail fields (present on the dashboard coach + opening detail; the
+  // openings list only fills them for the first few lines)
+  before_fen?: string | null;
+  label?: Label | null;
+  wc_before?: number | null;
+  wc_after?: number | null;
+  wc_loss?: number | null;
+  clock_ms?: number | null;
+  best_line?: string | null;
+  example_game_id?: number | null;
+  example_start_utc?: number | null;
+  sequence?: { ply: number; san: string; fen?: string }[];
 }
 export interface OpeningCoachLine {
   eco: string; name: string; games: number; wrong_games: number;
@@ -407,6 +419,50 @@ export interface OpeningCoachLine {
 }
 export interface OpeningCoach {
   policy: string; min_games: number; lines: OpeningCoachLine[];
+}
+export interface OpeningListLine {
+  eco: string; name: string; games: number;
+  wins: number; draws: number; losses: number;
+  score_pct: number; last_utc: number | null;
+  wrong_pct: number | null; wrong_games: number | null;
+  avg_first_error_ply: number | null;
+  repeat: OpeningCoachRepeat | null;
+  has_note: boolean; note_updated_utc: number | null;
+  has_explanation: boolean; explanation_updated_utc: number | null;
+}
+export interface OpeningList {
+  policy: string; count: number; lines: OpeningListLine[];
+}
+export interface OpeningBookMove { ply: number; san: string; fen: string }
+export interface OpeningBook {
+  pgn: string; start_fen: string; moves: OpeningBookMove[];
+}
+export interface OpeningGameRow {
+  game_id: number; start_utc: number | null;
+  result: string | null; result_pov: "win" | "loss" | "draw" | null;
+  my_color: "white" | "black"; my_rating: number | null;
+  opponent: string | null; opponent_rating: number | null;
+  time_class: string; termination: string | null;
+}
+export interface OpeningDoc {
+  note_md: string | null; note_updated_utc: number | null;
+  explanation_md: string | null; explanation_model: string | null;
+  explanation_lang: string | null; explanation_utc: number | null;
+}
+export interface OpeningDetail {
+  eco: string; name: string; policy: string;
+  games: number; wins: number; draws: number; losses: number;
+  score_pct: number; last_utc: number | null;
+  wrong_games: number | null; wrong_pct: number | null;
+  avg_first_error_ply: number | null;
+  repeat: OpeningCoachRepeat | null;
+  book: OpeningBook | null;
+  games_list: OpeningGameRow[];
+  doc: OpeningDoc;
+}
+export interface OpeningExplainResponse {
+  eco: string; name: string; body_md: string; model: string;
+  updated_utc: number; cached?: boolean;
 }
 export interface BookMove {
   ply: number; san: string; kind: "book" | "fix";
@@ -718,6 +774,21 @@ export const api = {
   openingCoach: (account: string, minGames = 5, limit = 12) =>
     j<OpeningCoach>(`/api/dashboard/opening-coach?${new URLSearchParams({
       account, min_games: String(minGames), limit: String(limit) })}`),
+  openingsLibrary: (account: string) =>
+    j<OpeningList>(`/api/openings?${new URLSearchParams({ account })}`),
+  openingDetail: (account: string, eco: string, name: string) =>
+    j<OpeningDetail>(`/api/openings/detail?${new URLSearchParams({ account, eco, name })}`),
+  openingSaveNote: (account: string, eco: string, name: string, noteMd: string) =>
+    j<{ eco: string; name: string; note_md: string | null; note_updated_utc: number }>(
+      "/api/openings/note", {
+        method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ account, eco, name, note_md: noteMd }),
+      }),
+  openingExplain: (account: string, eco: string, name: string, regenerate = false) =>
+    j<OpeningExplainResponse>("/api/openings/explain", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ account, eco, name, regenerate }),
+    }),
   book: (account: string, months = 0, minGames = 5, timeClass?: string) =>
     j<OpeningBook>(`/api/dashboard/book?${new URLSearchParams({
       account, months: String(months), min_games: String(minGames),

@@ -17,6 +17,8 @@ registerFr({
   "engine preferred:": "le moteur préférait :",
   "ply {ply}": "coup {ply}",
   "click for details": "cliquez pour le détail",
+  "Open game": "Ouvrir la partie",
+  "moves to here": "coups jusqu'ici",
 });
 
 /** first square pair of a UCI token ('e2e4' -> [from,to]) */
@@ -91,12 +93,17 @@ export function PlyHoverPreview({ move, ownerColor, players, anchor }: {
 /** Overlay shown when a "ply N" reference in the coach prose is clicked:
  * the position before that move (board + played move + engine best arrow),
  * the engine's line, and links to see it on the chart or on Lichess. */
-export function PlyPeek({ move, ownerColor, players, onClose, onShowOnChart }: {
+export function PlyPeek({ move, ownerColor, players, sequence, onOpenGame, onClose, onShowOnChart }: {
   move: Move;
   ownerColor: "white" | "black" | null;
   players: Analysis["players"] | undefined;
+  /** SAN moves from move 1 up to this move (optional: shows how you got here) */
+  sequence?: { ply: number; san: string }[];
+  /** when set, an "Open game" button is shown (used outside the game page) */
+  onOpenGame?: () => void;
   onClose: () => void;
-  onShowOnChart: (ply: number) => void;
+  /** when set, a "Show on chart" button is shown (game page only) */
+  onShowOnChart?: (ply: number) => void;
 }) {
   const t = useT();
   useEffect(() => {
@@ -159,6 +166,23 @@ export function PlyPeek({ move, ownerColor, players, onClose, onShowOnChart }: {
           </div>
 
           <div className="min-w-0 flex flex-col gap-2 text-sm">
+            {sequence && sequence.length > 0 && (
+              <div className="rounded-md bg-muted/50 px-2 py-1 text-[11px] leading-relaxed">
+                <div className="text-muted-foreground">{t("moves to here")}</div>
+                <div className="max-h-24 overflow-y-auto font-mono text-foreground/90">
+                  {sequence.map((s, i) => (
+                    <span key={s.ply}>
+                      {s.ply % 2 === 0 && (
+                        <span className="text-muted-foreground">{s.ply / 2 + 1}. </span>
+                      )}
+                      <span className={i === sequence.length - 1
+                        ? "rounded bg-[var(--error)]/10 px-0.5 font-semibold"
+                        : undefined}>{s.san}</span>{" "}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               {LABELS[move.label] && (
                 <span className="inline-flex items-center rounded px-2 py-0.5 text-xs font-bold"
@@ -193,12 +217,19 @@ export function PlyPeek({ move, ownerColor, players, onClose, onShowOnChart }: {
             </div>
 
             <div className="mt-auto flex flex-wrap gap-2 pt-2">
+              {onOpenGame && (
+                <Button size="sm" variant="outline" onClick={onOpenGame}>
+                  {t("Open game")}
+                </Button>
+              )}
               <Button size="sm" variant="outline" onClick={openOnLichess}>
                 {t("Analyze on Lichess ↗")}
               </Button>
-              <Button size="sm" variant="outline" onClick={() => onShowOnChart(move.ply)}>
-                {t("Show on chart")}
-              </Button>
+              {onShowOnChart && (
+                <Button size="sm" variant="outline" onClick={() => onShowOnChart(move.ply)}>
+                  {t("Show on chart")}
+                </Button>
+              )}
             </div>
           </div>
         </div>

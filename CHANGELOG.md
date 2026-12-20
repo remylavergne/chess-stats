@@ -27,6 +27,36 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   pointers are ignored; scrolling or leaving hides it; clicking still
   opens the full overlay (`PlyHoverPreview` in `PlyPeek.tsx`, fed by
   `Md`'s optional `onPlyPreview` / `onPlyPreviewEnd` props).
+- **Opening coach is visual** — `stats.opening_coach`'s `repeat` now
+  carries the position (`before_fen`), label, win-chance before/after
+  and loss, clock, the engine's PV (`best_line`), the example game
+  (`example_game_id`, most recent game where that move was the first
+  blunder/mistake) and the SAN moves leading there (`sequence`, with the
+  FEN after each move). On the dashboard the table stays compact: the
+  repeat cell shows `Be7 ×2 → Bxd1`; **hovering** it shows the shared
+  180 px mini-board (played move in its label colour + green engine
+  arrow), **clicking** opens the position overlay with the board, the
+  sequence ("moves to here"), the engine line and `Open game` (jumps to
+  the example game at that ply). The opening name is a link into the
+  opening book below.
+- **Opening library (new "openings" tab)** —
+  `src/chessstats/opening_library.py` + `web/src/pages/OpeningsPage.tsx`
+  + DB table `opening_doc` (additive): every opening the account has
+  played gets a documentation row (created on first view). List: all
+  played openings (ECO, name, games, score, go-wrong %, repeated move
+  `Be7 ×2 → Bxd1`) with a readable 96 px board thumbnail and search.
+  Detail: stat tiles, a **steppable line** — the lichess book PGN from
+  `data/openings.tsv` (preferring the line matching your own game) and
+  **your game up to the mistake** (moves with FENs), move chips / prev /
+  next, `Analyze on Lichess` on the current position; the repeated
+  mistake card (board + `Open game #id` + overlay); `Explain this
+  opening` (LLM, cached per language in `opening_doc.explanation_md`,
+  purpose `opening`, same reasoning-model retry pipeline as the coach);
+  `your documentation` free-text note saved per opening; recent games in
+  the line (click → game). API: `GET /openings`, `GET /openings/detail`,
+  `PUT /openings/note`, `POST /openings/explain`. `Board` gained
+  `hideCoords` for thumbnails; `PlyPeek` gained optional `sequence`,
+  `onOpenGame` and optional `onShowOnChart` (hidden when absent).
 
 ## 2026-12-18
 - **Coach moments: one failed moment no longer starves the rest** —
