@@ -1222,7 +1222,8 @@ export function DashboardPage({ user, onOpen, onOpenOpening }: {
         <PlyHoverPreview move={repeatToMove(repeatHover.repeat)}
                          ownerColor={repeatColor(repeatHover.repeat)}
                          players={undefined}
-                         anchor={repeatHover.rect} />
+                         anchor={repeatHover.rect}
+                         large />
       )}
       {repeatPeek && (
         <OpeningRepeatPeek repeat={repeatPeek}

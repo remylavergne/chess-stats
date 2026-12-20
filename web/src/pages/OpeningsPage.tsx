@@ -28,6 +28,7 @@ registerFr({
   "open the opening": "ouvrir l’ouverture",
   "score": "score",
   "first error": "1re erreur",
+  "move {n}": "coup {n}",
   "the line": "la ligne",
   "book line": "ligne du livre",
   "your game up to the mistake": "votre partie jusqu’à l’erreur",
@@ -341,10 +342,12 @@ function OpeningDetailView({ user, eco, name, onOpen, onBack }: {
                   sub={d.wrong_games != null ? `${d.wrong_games} / ${d.games}` : undefined} />
         <StatTile label={t("first error")}
                   value={d.avg_first_error_ply != null
-                    ? `${Math.floor(d.avg_first_error_ply / 2) + 1}${d.avg_first_error_ply % 2 === 0 ? "." : "…"}`
+                    ? t("move {n}", { n: Math.floor(d.avg_first_error_ply / 2) + 1 })
                     : "—"}
                   Icon={Target} color="var(--chart-5)"
-                  sub={t("on average")} />
+                  sub={d.avg_first_error_ply != null
+                    ? `${t("on average")} · ${t(d.avg_first_error_ply % 2 === 0 ? "white" : "black")}`
+                    : undefined} />
       </div>
 
       {/* visual line: book theory + the player's own game up to the mistake */}

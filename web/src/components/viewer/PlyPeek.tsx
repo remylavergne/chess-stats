@@ -31,16 +31,24 @@ function uciSq(line: string | null): [Key, Key] | null {
 const PREVIEW_W = 200;
 // header + 180px board + caption + padding + border
 const PREVIEW_H = 238;
+// large variant (2× board): 360px board + same chrome
+const PREVIEW_LG_W = 380;
+const PREVIEW_LG_H = 420;
 
 /** Miniature board shown while hovering a "ply N" chip: same position, marks
  * and orientation as the click overlay, no pointer events so the chip stays
- * hoverable. Positioned below the chip, or above when there is no room. */
-export function PlyHoverPreview({ move, ownerColor, players, anchor }: {
+ * hoverable. Positioned below the chip, or above when there is no room.
+ * `large` doubles the board for table-like contexts where it is the only visual. */
+export function PlyHoverPreview({ move, ownerColor, players, anchor, large }: {
   move: Move;
   ownerColor: "white" | "black" | null;
   players: Analysis["players"] | undefined;
   anchor: DOMRect;
+  large?: boolean;
 }) {
+  const previewW = large ? PREVIEW_LG_W : PREVIEW_W;
+  const previewH = large ? PREVIEW_LG_H : PREVIEW_H;
+  const boardW = large ? 360 : 180;
   const t = useT();
   const mover: "white" | "black" = move.ply % 2 === 0 ? "white" : "black";
   const view: "white" | "black" = ownerColor ?? mover;
@@ -55,12 +63,12 @@ export function PlyHoverPreview({ move, ownerColor, players, anchor }: {
 
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const left = Math.max(8, Math.min(anchor.left + anchor.width / 2 - PREVIEW_W / 2, vw - PREVIEW_W - 8));
+  const left = Math.max(8, Math.min(anchor.left + anchor.width / 2 - previewW / 2, vw - previewW - 8));
   const below = anchor.bottom + 10;
-  const top = below + PREVIEW_H <= vh - 8 ? below : Math.max(8, anchor.top - PREVIEW_H - 10);
+  const top = below + previewH <= vh - 8 ? below : Math.max(8, anchor.top - previewH - 10);
 
   return (
-    <div className="pointer-events-none fixed z-40" style={{ left, top, width: PREVIEW_W }}
+    <div className="pointer-events-none fixed z-40" style={{ left, top, width: previewW }}
          aria-hidden>
       <div className="rounded-lg border bg-card p-2 shadow-clay">
         <div className="mb-1 flex items-baseline justify-between gap-2 text-xs">
@@ -72,7 +80,7 @@ export function PlyHoverPreview({ move, ownerColor, players, anchor }: {
           </span>
           {lossPct > 0 && <span className="shrink-0 tabular-nums text-muted-foreground">−{lossPct}%</span>}
         </div>
-        <div className="mx-auto w-[180px]">
+        <div className="mx-auto" style={{ width: boardW }}>
           <Board fen={move.eval.before_fen} orientation={view} marks={marks} />
         </div>
         <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
