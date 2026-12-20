@@ -370,6 +370,17 @@ Dates refer to when it shipped (see CHANGELOG.md).
   into one episode — one card, one explanation for the sequence, the
   absorbed plies shown as `+N` in the header. *Use: prose "what was the
   idea here".*
+- **Clickable ply references in the coach prose** (2026-12-20) — every
+  "ply N" / "plies 41, 63 and 83" in the debrief, moment explanations
+  and coach chat is a small chip: click it and a position overlay shows
+  the board before that move (your side at the bottom), the played move
+  in its label colour with the engine's best move as a green arrow, the
+  label, win chance before → after, remaining clock and the engine line
+  in SAN. Two shortcuts inside: "Analyze on Lichess ↗" (opens the exact
+  position in lichess analysis) and "Show on chart" (jumps to the eval
+  chart with that ply highlighted). References to plies not in the game
+  stay plain text. *Use: a beginner can finally see where "ply 19, d4"
+  happened instead of guessing.*
 - **Ask the coach (chat)** (2026-12-04) — a conversation about the game on
   its page, scoped to whatever move you're looking at (the moment dot /
   table jump you last clicked rides along with every question). The model
