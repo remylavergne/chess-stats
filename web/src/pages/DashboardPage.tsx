@@ -863,93 +863,6 @@ export function DashboardPage({ user, onOpen, onOpenOpening }: {
         </CardContent>
       </Card>
 
-      <div className="grid md:grid-cols-2 gap-4">
-        {/* error taxonomy */}
-        <Card>
-          <CardHeader className="py-3"><CardTitle className="text-base">{t("move quality distribution")}</CardTitle></CardHeader>
-          <CardContent className="h-56">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={taxonomy} layout="vertical" margin={{ left: 30, right: 20 }}>
-                <XAxis type="number" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
-                <YAxis type="category" dataKey="name" width={70} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
-                <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }}
-                         labelStyle={{ color: "var(--foreground)" }} />
-                <Bar dataKey="n" radius={4}>
-                  {taxonomy.map((x, i) => <Cell key={i} fill={x.fill} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-          <CardContent className="pt-0">
-            <How storeKey="chessstats.how.taxonomy">
-              <Def term={t("what's counted")}>{t("every single move of every game in the window, bucketed by the engine label it earned (green = the engine agreed, red/orange = it didn't). Counts, not percentages — a long window just makes every bar longer.")}</Def>
-              <Def term={t("why it matters")}>{t("the shape of the pile is the diagnosis: a tall excellent/good column with a fat blunder spike means solid play that occasionally collapses; a wide inaccuracy base means small leaks all game.")}</Def>
-            </How>
-          </CardContent>
-        </Card>
-
-        {/* clock pressure */}
-        <Card>
-          <CardHeader className="py-3"><CardTitle className="text-base">{t("error rate under clock pressure")}</CardTitle></CardHeader>
-          <CardContent className="h-56">
-            {clock.length === 0 ? <p className="text-sm text-muted-foreground">{t("no clock data")}</p> : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={clock} margin={{ left: -15, right: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="bucket" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
-                  <YAxis tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
-                  <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }}
-                           labelStyle={{ color: "var(--foreground)" }}
-                           formatter={(v) => [`${(Number(v) * 100).toFixed(1)}%`, t("big errors/ply")]} />
-                  <Bar dataKey="error_rate" fill="var(--warning)" radius={4} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </CardContent>
-          <CardContent className="pt-0">
-            <How storeKey="chessstats.how.clock">
-              <Def term={t("the bars")}>{t("your error rate per speed of play: of all the moves you made with that much clock left, how big a share were blunders or mistakes. Buckets: under 10 s, 10–30 s, over 30 s.")}</Def>
-              <Def term={t("reading it")}>{t("only real if one bucket is clearly higher than the others — a flat set means your errors are about position difficulty, not the clock.")}</Def>
-            </How>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* where in the game the damage happens (phase, not piece) */}
-      <Card>
-        <CardHeader className="py-3">
-          <CardTitle className="text-base">{t("big errors by game phase")}</CardTitle>
-          <p className="text-xs text-muted-foreground">
-            {t("phases are counted by material, not move number: opening while 28+ pieces are on the board, endgame below 16 · red = blunder, orange = mistake")}
-          </p>
-        </CardHeader>
-        <CardContent className="h-48">
-          {(() => {
-            const phases = ["opening", "middlegame", "endgame"]
-              .map((ph) => ({
-                phase: t(ph),
-                blunder: err?.by_phase.filter((e) => e.phase === ph && e.label === "blunder").reduce((a, b) => a + b.n, 0) ?? 0,
-                mistake: err?.by_phase.filter((e) => e.phase === ph && e.label === "mistake").reduce((a, b) => a + b.n, 0) ?? 0,
-              }))
-              .filter((r) => r.blunder + r.mistake > 0);
-            if (phases.length === 0) return <p className="text-sm text-muted-foreground">{t("no data")}</p>;
-            return (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={phases} margin={{ left: -15, right: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="phase" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
-                  <YAxis tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
-                  <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }}
-                           labelStyle={{ color: "var(--foreground)" }} />
-                  <Bar dataKey="blunder" name={t("blunders")} stackId="e" fill="#c0392b" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="mistake" name={t("mistakes")} stackId="e" fill="#e8722c" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            );
-          })()}
-        </CardContent>
-      </Card>
-
       {/* repertoire */}
       <Card>
         <CardHeader className="py-3"><CardTitle className="text-base">{t("repertoire (as played)")}</CardTitle></CardHeader>
@@ -1216,6 +1129,93 @@ export function DashboardPage({ user, onOpen, onOpenOpening }: {
             <Def term={t("the line")}>{t("averaged over all your games in the window: how much win chance you give up per move in each 10-move stretch. Move numbers, not phases — every game is stretched onto the same axis, so short games only reach the left part.")}</Def>
             <Def term={t("reading it")}>{t("a hump late in the line = the tiredness/endgame pattern; a spike at move 1–8 is an opening-memory hole. Flat and low = the damage isn't concentrated anywhere.")}</Def>
           </How>
+        </CardContent>
+      </Card>
+
+      <div className="grid md:grid-cols-2 gap-4">
+        {/* error taxonomy */}
+        <Card>
+          <CardHeader className="py-3"><CardTitle className="text-base">{t("move quality distribution")}</CardTitle></CardHeader>
+          <CardContent className="h-56">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={taxonomy} layout="vertical" margin={{ left: 30, right: 20 }}>
+                <XAxis type="number" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+                <YAxis type="category" dataKey="name" width={70} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+                <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }}
+                         labelStyle={{ color: "var(--foreground)" }} />
+                <Bar dataKey="n" radius={4}>
+                  {taxonomy.map((x, i) => <Cell key={i} fill={x.fill} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+          <CardContent className="pt-0">
+            <How storeKey="chessstats.how.taxonomy">
+              <Def term={t("what's counted")}>{t("every single move of every game in the window, bucketed by the engine label it earned (green = the engine agreed, red/orange = it didn't). Counts, not percentages — a long window just makes every bar longer.")}</Def>
+              <Def term={t("why it matters")}>{t("the shape of the pile is the diagnosis: a tall excellent/good column with a fat blunder spike means solid play that occasionally collapses; a wide inaccuracy base means small leaks all game.")}</Def>
+            </How>
+          </CardContent>
+        </Card>
+
+        {/* clock pressure */}
+        <Card>
+          <CardHeader className="py-3"><CardTitle className="text-base">{t("error rate under clock pressure")}</CardTitle></CardHeader>
+          <CardContent className="h-56">
+            {clock.length === 0 ? <p className="text-sm text-muted-foreground">{t("no clock data")}</p> : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={clock} margin={{ left: -15, right: 10 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="bucket" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+                  <YAxis tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+                  <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }}
+                           labelStyle={{ color: "var(--foreground)" }}
+                           formatter={(v) => [`${(Number(v) * 100).toFixed(1)}%`, t("big errors/ply")]} />
+                  <Bar dataKey="error_rate" fill="var(--warning)" radius={4} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </CardContent>
+          <CardContent className="pt-0">
+            <How storeKey="chessstats.how.clock">
+              <Def term={t("the bars")}>{t("your error rate per speed of play: of all the moves you made with that much clock left, how big a share were blunders or mistakes. Buckets: under 10 s, 10–30 s, over 30 s.")}</Def>
+              <Def term={t("reading it")}>{t("only real if one bucket is clearly higher than the others — a flat set means your errors are about position difficulty, not the clock.")}</Def>
+            </How>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* where in the game the damage happens (phase, not piece) */}
+      <Card>
+        <CardHeader className="py-3">
+          <CardTitle className="text-base">{t("big errors by game phase")}</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            {t("phases are counted by material, not move number: opening while 28+ pieces are on the board, endgame below 16 · red = blunder, orange = mistake")}
+          </p>
+        </CardHeader>
+        <CardContent className="h-48">
+          {(() => {
+            const phases = ["opening", "middlegame", "endgame"]
+              .map((ph) => ({
+                phase: t(ph),
+                blunder: err?.by_phase.filter((e) => e.phase === ph && e.label === "blunder").reduce((a, b) => a + b.n, 0) ?? 0,
+                mistake: err?.by_phase.filter((e) => e.phase === ph && e.label === "mistake").reduce((a, b) => a + b.n, 0) ?? 0,
+              }))
+              .filter((r) => r.blunder + r.mistake > 0);
+            if (phases.length === 0) return <p className="text-sm text-muted-foreground">{t("no data")}</p>;
+            return (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={phases} margin={{ left: -15, right: 10 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="phase" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+                  <YAxis tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+                  <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }}
+                           labelStyle={{ color: "var(--foreground)" }} />
+                  <Bar dataKey="blunder" name={t("blunders")} stackId="e" fill="#c0392b" radius={[0, 0, 0, 0]} />
+                  <Bar dataKey="mistake" name={t("mistakes")} stackId="e" fill="#e8722c" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            );
+          })()}
         </CardContent>
       </Card>
       {repeatHover && repeatPeek == null && (
