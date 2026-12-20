@@ -42,6 +42,7 @@ from . import habit
 from . import lichess_acc
 from . import llm_config
 from . import llm_usage
+from . import nav
 from . import opponents
 from . import opening_library
 from . import purge
@@ -122,6 +123,11 @@ class ProfileCreateBody(BaseModel):
 
 class SessionRenameBody(BaseModel):
     display_name: str  # new profile display name
+
+
+class NavSeenBody(BaseModel):
+    account: str
+    badge: str  # 'drills' | 'opponents' | 'fairplay'
 
 
 def _check_profile_name(conn: sqlite3.Connection, name: str,
@@ -815,6 +821,30 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             (pid, int(time.time() * 1000), pid))
         conn.commit()
         return {"ok": True, "marked": conn.total_changes - before}
+
+    @app.get("/nav/badges")
+    def nav_badges(account: str,
+                   conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Menu badge state for one session: per badge, the live count and
+        the number of NEW items since that tab was last opened (to
+        acknowledge). Entering the tab POSTs /nav/seen."""
+        pid = _self_player_id(conn, account)
+        if pid is None:
+            raise HTTPException(404, f"no self player for account {account!r}")
+        return {"badges": nav.badges(conn, pid)}
+
+    @app.post("/nav/seen")
+    def nav_seen_ack(body: NavSeenBody,
+                     conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Acknowledge one badge up to what is currently counted — called when
+        the session opens the matching tab."""
+        pid = _self_player_id(conn, body.account)
+        if pid is None:
+            raise HTTPException(404, f"no self player for account {body.account!r}")
+        try:
+            return nav.ack(conn, pid, body.badge)
+        except ValueError as e:
+            raise HTTPException(404, str(e))
 
     @app.get("/fairplay/repeat-offenders")
     def fairplay_repeat_offenders(account: str, min_games: int = 2,

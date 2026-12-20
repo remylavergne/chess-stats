@@ -1404,3 +1404,87 @@ def test_startup_fails_stale_jobs(tmp_path):
     # the sync guard is free again: a refresh starts instead of 409
     resp = c.post("/refresh", json={"username": USERNAME, "analyze": False})
     assert resp.status_code == 200, resp.text
+
+
+def test_nav_badges_acknowledge(tmp_path):
+    """Menu badges are 'to acknowledge' counters: /nav/badges gives the live
+    count and how many items are NEW since the session last opened that tab;
+    POST /nav/seen acknowledges them so they stay cleared across reloads
+    until something new arrives (event timestamp for drills/accounts)."""
+    db = tmp_path / "nav.db"
+    c = _app(db)
+    pid = c.post("/api/profiles", json={"name": "Nav"}).json()["self_player_id"]
+    now = int(time.time() * 1000)
+    w = open_db(db)
+    w.execute("INSERT INTO opponent_watch(source, username, status,"
+              " first_seen_utc, last_checked_utc, last_status_utc)"
+              " VALUES ('chesscom','bad1','closed',?,?,?)", (now, now, now))
+    w.execute("INSERT INTO opponent_watch(source, username, status,"
+              " first_seen_utc, last_checked_utc)"
+              " VALUES ('chesscom','good1','open',?,?)", (now, now))
+    w.execute("INSERT INTO label_policy(id, name, definition, definition_hash,"
+              " created_utc) VALUES (1,'chesscom_like_v2','{}','h-nav',0)")
+    w.execute("INSERT INTO eval_run(id, provider, params, params_hash,"
+              " started_utc, status)"
+              " VALUES (1,'stockfish','{}','h-nav',0,'complete')")
+    w.execute("INSERT INTO position(id, fen, hash64, piece_count)"
+              " VALUES (1,'fen-a',1,20),(2,'fen-b',2,20)")
+    w.execute("INSERT INTO game(id, source, source_game_id, rules, time_class,"
+              " start_utc, result)"
+              " VALUES (1,'chesscom','NAV1','chess','blitz',?,'white')", (now,))
+    w.execute("INSERT INTO game_player(game_id, player_id, color)"
+              " VALUES (1, ?, 'white')", (pid,))
+    w.execute("INSERT INTO move(id, game_id, ply, san, uci, piece, from_sq,"
+              " to_sq, played_position_id, next_position_id)"
+              " VALUES (1,1,0,'e4','e2e4','p','e2','e4',1,2)")
+    w.execute("INSERT INTO move_label(move_id, eval_run_id, policy_id, label,"
+              " cp_loss, wc_before, wc_after, wc_loss, reason)"
+              " VALUES (1,1,1,'blunder',0,1,0,1,"
+              " '{\"engine_best_uci\":\"d2d4\"}')")
+    w.execute("INSERT INTO analysis_state(game_id, eval_run_id, status,"
+              " updated_utc) VALUES (1,1,'complete',?)", (now,))
+    w.execute("INSERT INTO drill_state(move_id, due_utc, lapses, successes,"
+              " interval_min) VALUES (1, ?, 0, 0, 0)", (now - 1000,))
+    w.commit()
+    w.close()
+
+    b = c.get("/nav/badges", params={"account": "Nav"}).json()["badges"]
+    assert b["opponents"] == {"count": 1, "new": 1}
+    assert b["drills"] == {"count": 1, "new": 1}
+    assert b["fairplay"]["count"] == 0 and b["fairplay"]["new"] == 0
+
+    # acknowledging opponents clears it now and on a fresh read (a reload);
+    # other badges are untouched
+    r = c.post("/nav/seen", json={"account": "Nav", "badge": "opponents"})
+    assert r.status_code == 200 and r.json()["new"] == 0
+    b = c.get("/nav/badges", params={"account": "Nav"}).json()["badges"]
+    assert b["opponents"] == {"count": 1, "new": 0}
+    assert b["drills"]["new"] == 1
+
+    # an account turning bad AFTER the visit counts as new; the old one not
+    later = int(time.time() * 1000) + 60_000
+    w = open_db(db)
+    w.execute("INSERT INTO opponent_watch(source, username, status,"
+              " first_seen_utc, last_checked_utc, last_status_utc)"
+              " VALUES ('lichess','bad2','gone',?,?,?)", (later, later, later))
+    w.commit()
+    w.close()
+    b = c.get("/nav/badges", params={"account": "Nav"}).json()["badges"]
+    assert b["opponents"] == {"count": 2, "new": 1}
+
+    # drills: acknowledging marks the due card seen; a card that becomes due
+    # again after the visit counts as new even when the total is unchanged
+    c.post("/nav/seen", json={"account": "Nav", "badge": "drills"})
+    b = c.get("/nav/badges", params={"account": "Nav"}).json()["badges"]
+    assert b["drills"] == {"count": 1, "new": 0}
+    w = open_db(db)
+    w.execute("UPDATE nav_seen SET seen_utc=? WHERE badge='drills'", (now - 5000,))
+    w.commit()
+    w.close()
+    b = c.get("/nav/badges", params={"account": "Nav"}).json()["badges"]
+    assert b["drills"] == {"count": 1, "new": 1}
+
+    # unknown account / unknown badge
+    assert c.get("/nav/badges", params={"account": "nobody"}).status_code == 404
+    assert c.post("/nav/seen",
+                  json={"account": "Nav", "badge": "nope"}).status_code == 404

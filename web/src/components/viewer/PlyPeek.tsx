@@ -28,27 +28,24 @@ function uciSq(line: string | null): [Key, Key] | null {
   return [tok.slice(0, 2) as Key, tok.slice(2, 4) as Key];
 }
 
-const PREVIEW_W = 200;
-// header + 180px board + caption + padding + border
-const PREVIEW_H = 238;
-// large variant (2× board): 360px board + same chrome
-const PREVIEW_LG_W = 380;
-const PREVIEW_LG_H = 420;
+// 360px board + header + caption + padding + border
+const PREVIEW_W = 380;
+const PREVIEW_H = 420;
+const BOARD_W = 360;
 
-/** Miniature board shown while hovering a "ply N" chip: same position, marks
- * and orientation as the click overlay, no pointer events so the chip stays
- * hoverable. Positioned below the chip, or above when there is no room.
- * `large` doubles the board for table-like contexts where it is the only visual. */
-export function PlyHoverPreview({ move, ownerColor, players, anchor, large }: {
+/** Board shown while hovering a "ply N" chip (or an opening-coach repeat
+ * error): same position, marks and orientation as the click overlay, no
+ * pointer events so the chip stays hoverable. Positioned below the chip, or
+ * above when there is no room. */
+export function PlyHoverPreview({ move, ownerColor, players, anchor }: {
   move: Move;
   ownerColor: "white" | "black" | null;
   players: Analysis["players"] | undefined;
   anchor: DOMRect;
-  large?: boolean;
 }) {
-  const previewW = large ? PREVIEW_LG_W : PREVIEW_W;
-  const previewH = large ? PREVIEW_LG_H : PREVIEW_H;
-  const boardW = large ? 360 : 180;
+  const previewW = PREVIEW_W;
+  const previewH = PREVIEW_H;
+  const boardW = BOARD_W;
   const t = useT();
   const mover: "white" | "black" = move.ply % 2 === 0 ? "white" : "black";
   const view: "white" | "black" = ownerColor ?? mover;

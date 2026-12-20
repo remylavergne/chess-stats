@@ -3,6 +3,14 @@
 Catalog of everything the app does today, with the use case each one serves.
 Dates refer to when it shipped (see CHANGELOG.md).
 
+## Navigation badges — to acknowledge (2026-12-20)
+- **Badges count what is new since your last visit** — the numbers beside
+  drills, opponents and fair-play in the menu are acknowledged by opening
+  the tab: they stay cleared across reloads and only come back when
+  something new happens (a drill becomes due, an opponent account turns
+  closed/gone, a new fair-play flag). *Use: the menu tells you what
+  changed since you last looked, not a permanent total.*
+
 ## Theme, width & header layout (2026-12-13)
 - **Light / dark / system theme** — the header theme control is a dropdown:
   light, dark, or system (follows the OS `prefers-color-scheme`, tracking live
