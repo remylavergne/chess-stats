@@ -294,6 +294,18 @@ CREATE TABLE IF NOT EXISTS platform_rating (
     fetched_utc INTEGER NOT NULL,        -- epoch ms of the live fetch
     PRIMARY KEY (source, username)
 );""",
+    "opening_doc": """
+CREATE TABLE IF NOT EXISTS opening_doc (
+    eco               TEXT NOT NULL,
+    name              TEXT NOT NULL,
+    note_md           TEXT,              -- user's own documentation
+    note_updated_utc  INTEGER,
+    explanation_md    TEXT,              -- cached LLM explanation
+    explanation_model TEXT,
+    explanation_lang  TEXT,
+    explanation_utc   INTEGER,
+    PRIMARY KEY (eco, name)
+);""",
 }
 
 

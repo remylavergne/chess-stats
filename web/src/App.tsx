@@ -14,6 +14,7 @@ const OpponentsPage = lazy(() => import("@/pages/OpponentsPage").then((m) => ({ 
 const FairPlayPage = lazy(() => import("@/pages/FairPlayPage").then((m) => ({ default: m.FairPlayPage })));
 const JourneyPage = lazy(() => import("@/pages/JourneyPage").then((m) => ({ default: m.JourneyPage })));
 const SettingsPage = lazy(() => import("@/pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const OpeningsPage = lazy(() => import("@/pages/OpeningsPage").then((m) => ({ default: m.OpeningsPage })));
 import { Segmented } from "@/components/Segmented";
 import { SyncProvider } from "@/components/SyncIndicator";
 import { SiteIcon, SITE_LABEL } from "@/components/SiteIcon";
@@ -26,7 +27,7 @@ import {
 } from "@/components/ui/select";
 import { registerFr, useLang, useT } from "@/lib/i18n";
 import { usePersistentState } from "@/lib/store";
-import { Menu, X, Library, LayoutDashboard, Footprints, Microscope, Repeat, Dumbbell, MessageSquareText, Users, Settings, ShieldAlert, Sun, Moon, Monitor, type LucideIcon } from "lucide-react";
+import { Menu, X, Library, LayoutDashboard, Footprints, Microscope, Repeat, Dumbbell, MessageSquareText, Users, Settings, ShieldAlert, BookOpen, Sun, Moon, Monitor, type LucideIcon } from "lucide-react";
 
 const LS_KEY = "chessstats.user";
 type ThemeMode = "light" | "dark" | "system";
@@ -188,7 +189,8 @@ export default function App() {
   // deep-link target move: set by openGame(id, ply) from list pages (coach
   // blunder rows); GamePage focuses it once the analysis lands
   const [gameFocusPly, setGameFocusPly] = useState<number | null>(null);
-  const [tab, setTab] = useState<"games" | "dashboard" | "journey" | "analysis" | "patterns" | "drills" | "coach" | "opponents" | "fairplay" | "settings">("games");
+  const [tab, setTab] = useState<"games" | "dashboard" | "journey" | "analysis" | "patterns" | "openings" | "drills" | "coach" | "opponents" | "fairplay" | "settings">("games");
+  const [openingFocus, setOpeningFocus] = useState<{ eco: string; name: string } | null>(null);
   const [dueDrills, setDueDrills] = useState(0);
   const [watchBad, setWatchBad] = useState(0);
   const [fairBad, setFairBad] = useState(0);
@@ -272,7 +274,7 @@ export default function App() {
   // section icons — one set shared by the burger menu and the desktop nav
   const sectionIcons: Record<typeof tab, LucideIcon> = {
     games: Library, dashboard: LayoutDashboard, journey: Footprints,
-    analysis: Microscope, patterns: Repeat, drills: Dumbbell,
+    analysis: Microscope, patterns: Repeat, openings: BookOpen, drills: Dumbbell,
     coach: MessageSquareText, opponents: Users, fairplay: ShieldAlert, settings: Settings,
   };
   const iconEl = (v: typeof tab, cls: string) => {
@@ -286,6 +288,7 @@ export default function App() {
     { v: "journey", label: t("journey"), icon: iconEl("journey", "size-3.5") },
     { v: "analysis", label: t("analysis"), icon: iconEl("analysis", "size-3.5") },
     { v: "patterns", label: t("patterns"), icon: iconEl("patterns", "size-3.5") },
+    { v: "openings", label: t("openings"), icon: iconEl("openings", "size-3.5") },
     { v: "drills", label: t("drills"), icon: iconEl("drills", "size-3.5"), badge: dueDrills },
     { v: "coach", label: t("coach"), icon: iconEl("coach", "size-3.5") },
     { v: "opponents", label: t("opponents"), icon: iconEl("opponents", "size-3.5"), badge: watchBad,
@@ -554,7 +557,13 @@ export default function App() {
             {tab === "games" ? (
               <GamesPage user={user} onOpen={openGame} />
             ) : tab === "dashboard" ? (
-              <DashboardPage user={user} onOpen={openGame} />
+              <DashboardPage user={user} onOpen={openGame}
+                             onOpenOpening={(eco, name) => {
+                               setOpeningFocus({ eco, name });
+                               setTab("openings");
+                             }} />
+            ) : tab === "openings" ? (
+              <OpeningsPage user={user} onOpen={openGame} initial={openingFocus} />
             ) : tab === "analysis" ? (
               <DeepAnalysisPage user={user} onOpen={openGame} />
             ) : tab === "patterns" ? (

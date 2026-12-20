@@ -29,6 +29,25 @@ DEFAULT_BOOK = Path(__file__).resolve().parents[2] / "data" / "openings.tsv"
 # shallower ones for the same fen (more specific sub-line name).
 _Book = dict[str, tuple[str, str, int]]
 _book_cache: dict[str, _Book] = {}
+_PgnIndex = dict[tuple[str, str], list[str]]
+_pgn_index_cache: dict[str, _PgnIndex] = {}
+
+
+def book_entries(eco: str, name: str, path: Path = DEFAULT_BOOK) -> list[str]:
+    """Book PGN strings for one (eco, name) — a name can sit on several lines
+    (transpositions, deeper variations); empty when the name is unknown."""
+    key = str(path)
+    if key not in _pgn_index_cache:
+        idx: _PgnIndex = {}
+        with open(path, encoding="utf-8") as f:
+            header = f.readline().rstrip("\n").split("\t")
+            assert header == ["eco", "name", "pgn"], f"unexpected book header: {header}"
+            for line in f:
+                cols = line.rstrip("\n").split("\t")
+                if len(cols) == 3:
+                    idx.setdefault((cols[0], cols[1]), []).append(cols[2])
+        _pgn_index_cache[key] = idx
+    return _pgn_index_cache[key].get((eco, name), [])
 
 
 def load_book(path: Path = DEFAULT_BOOK) -> _Book:

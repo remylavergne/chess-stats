@@ -43,6 +43,7 @@ from . import lichess_acc
 from . import llm_config
 from . import llm_usage
 from . import opponents
+from . import opening_library
 from . import purge
 from . import reference
 from . import report
@@ -165,6 +166,21 @@ class ChatBody(BaseModel):
     account: str
     question: str
     focus_ply: int | None = None
+
+
+class OpeningNoteBody(BaseModel):
+    account: str
+    eco: str
+    name: str
+    note_md: str = ""
+
+
+class OpeningExplainBody(BaseModel):
+    account: str
+    eco: str
+    name: str
+    policy: str = "chesscom_like_v2"
+    regenerate: bool = False
 
 
 class DrillAttempt(BaseModel):
@@ -1341,6 +1357,41 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                                 conn: sqlite3.Connection = Depends(get_conn)) -> dict:
         return _stats_call(stats.opening_coach, conn, account, policy,
                            min_games=min_games, limit=limit)
+
+    @app.get("/openings")
+    def openings_list(account: str, min_games: int = Query(1, ge=1),
+                      policy: str = "chesscom_like_v2",
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return _stats_call(opening_library.list_openings, conn, account,
+                           policy, min_games=min_games)
+
+    @app.get("/openings/detail")
+    def openings_detail(account: str, eco: str, name: str,
+                        policy: str = "chesscom_like_v2",
+                        conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        try:
+            return opening_library.opening_detail(conn, account, eco, name,
+                                                  policy)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0] if e.args else e))
+
+    @app.put("/openings/note")
+    def openings_note(body: OpeningNoteBody,
+                      conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        return opening_library.save_note(conn, body.eco, body.name,
+                                         body.note_md)
+
+    @app.post("/openings/explain")
+    def openings_explain(body: OpeningExplainBody,
+                         conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        try:
+            return opening_library.explain_opening(
+                conn, body.account, body.eco, body.name, body.policy,
+                force=body.regenerate)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0] if e.args else e))
+        except Exception as e:  # LLM server down etc.
+            raise HTTPException(502, f"opening explanation failed: {e!r}")
 
     @app.get("/dashboard/cascades")
     def dashboard_cascades(account: str, months: int = 0,

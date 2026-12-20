@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePersistentState } from "@/lib/store";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
   BarChart, Bar, CartesianGrid, Cell, ReferenceArea, ReferenceLine,
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
 } from "recharts";
-import { api, LABELS, type Overview, type TrendPoint, type RatingTrend, type RepRow, type ErrorProfile, type Label, type TurningPoint, type SkillAxes, type Progress, type OpeningCoach, type Cascades, type RatingLeakage, type OpeningBook, type PlatformRating } from "@/lib/api";
+import { api, LABELS, type Overview, type TrendPoint, type RatingTrend, type RepRow, type ErrorProfile, type Label, type TurningPoint, type SkillAxes, type Progress, type OpeningCoach, type OpeningCoachRepeat, type Cascades, type RatingLeakage, type OpeningBook, type PlatformRating } from "@/lib/api";
+import { OpeningRepeatPeek, repeatColor, repeatToMove } from "@/components/viewer/OpeningMistake";
+import { PlyHoverPreview } from "@/components/viewer/PlyPeek";
 import { KIND_COLOR } from "@/components/viewer/chart";
 import { TimeClassIcon } from "@/components/TimeClassBadge";
 import { Segmented, ToggleSet, type SegOpt } from "@/components/Segmented";
@@ -243,6 +245,11 @@ registerFr({
   "what the engine wants in that spot; avg loss = how much win chance the wrong move costs on average.":
     "ce que veut le moteur à cet endroit ; perte moy. = ce que le mauvais coup coûte en chances de victoire en moyenne.",
   "avg loss": "perte moy.",
+  "open the opening documentation": "ouvrir la documentation de l’ouverture",
+  "the board": "l’échiquier",
+  "hover the move to see the position before it (the move you played in its label colour, the engine's better move as the green arrow). Click for the full board, how you got there and the engine line.":
+    "survolez le coup pour voir la position avant celui-ci (le coup joué dans la couleur de son étiquette, le meilleur coup du moteur en flèche verte). Cliquez pour l’échiquier complet, la séquence jusqu’ici et la ligne du moteur.",
+  "click to see the position and the engine's move": "clic pour voir la position et le coup du moteur",
   "lines with ≥{n} games, ranked by how often you repeat the same first error.":
     "lignes avec au moins {n} parties, classées par fréquence de répétition de la même première erreur.",
 
@@ -392,7 +399,11 @@ function ProgressCard({ prog }: { prog: Progress }) {
   );
 }
 
-export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: number) => void }) {
+export function DashboardPage({ user, onOpen, onOpenOpening }: {
+  user: string;
+  onOpen: (id: number, focusPly?: number | null) => void;
+  onOpenOpening?: (eco: string, name: string) => void;
+}) {
   const t = useT();
   const locale = useLocale();
   const [ov, setOv] = useState<Overview | null>(null);
@@ -405,6 +416,29 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
   const [axes, setAxes] = useState<SkillAxes | null>(null);
   const [prog, setProg] = useState<Progress | null>(null);
   const [ocoach, setOcoach] = useState<OpeningCoach | null>(null);
+  const [repeatPeek, setRepeatPeek] = useState<OpeningCoachRepeat | null>(null);
+  const [repeatHover, setRepeatHover] = useState<{ repeat: OpeningCoachRepeat; rect: DOMRect } | null>(null);
+  const repeatHoverTimer = useRef<number | null>(null);
+  // hovering a repeat move shows a miniature board (same behaviour as the
+  // ply chips on the game page); scrolling or leaving hides it
+  function hoverRepeat(r: OpeningCoachRepeat, el: HTMLElement) {
+    clearTimeout(repeatHoverTimer.current ?? undefined);
+    const rect = el.getBoundingClientRect();
+    repeatHoverTimer.current = window.setTimeout(() => setRepeatHover({ repeat: r, rect }), 120);
+  }
+  function endRepeatHover() {
+    clearTimeout(repeatHoverTimer.current ?? undefined);
+    repeatHoverTimer.current = null;
+    setRepeatHover(null);
+  }
+  useEffect(() => {
+    const onScroll = () => setRepeatHover(null);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      clearTimeout(repeatHoverTimer.current ?? undefined);
+    };
+  }, []);
   const [tilt, setTilt] = useState<Cascades | null>(null);
   const [leak, setLeak] = useState<RatingLeakage | null>(null);
   const [book, setBook] = useState<OpeningBook | null>(null);
@@ -975,7 +1009,6 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
                   <TableHead className="text-right">{t("games")}</TableHead>
                   <TableHead className="text-right">{t("go wrong")}</TableHead>
                   <TableHead className="text-center" title={t("the move you repeat getting wrong here")}>{t("repeat error")}</TableHead>
-                  <TableHead className="text-center" title={t("the engine's move instead")}>{t("instead")}</TableHead>
                   <TableHead className="text-right">{t("avg loss")}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -983,20 +1016,40 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
                 {ocoach.lines.map((l) => (
                   <TableRow key={`${l.eco}-${l.name}`}>
                     <td className="font-mono text-xs">{l.eco}</td>
-                    <td className="max-w-64 truncate">{l.name}</td>
+                    <td className="max-w-64 truncate">
+                      {onOpenOpening ? (
+                        <button type="button"
+                                onClick={() => onOpenOpening(l.eco, l.name)}
+                                title={t("open the opening documentation")}
+                                className="max-w-full truncate text-left underline decoration-dotted underline-offset-2 hover:text-primary">
+                          {l.name}
+                        </button>
+                      ) : l.name}
+                    </td>
                     <td className="text-right">{l.games}</td>
                     <td className="text-right" style={{ color: l.wrong_pct >= 50 ? "var(--error)" : undefined }}>
                       {l.wrong_pct}%
                     </td>
-                    <td className="text-center font-mono text-xs">
+                    <td className="text-center">
                       {l.repeat ? (
-                        <span title={t("move {n}: you played {san} {c}× ({from}→{to})", { n: Math.floor(l.repeat.ply / 2) + 1, san: l.repeat.san, c: l.repeat.count, from: l.repeat.from_sq, to: l.repeat.to_sq })}>
-                          {l.repeat.san} <span className="text-muted-foreground">×{l.repeat.count}</span>
-                        </span>
+                        <button type="button"
+                                onClick={() => { endRepeatHover(); setRepeatPeek(l.repeat); }}
+                                onPointerEnter={(e) => {
+                                  if (e.pointerType === "mouse") hoverRepeat(l.repeat!, e.currentTarget);
+                                }}
+                                onPointerLeave={endRepeatHover}
+                                title={t("move {n}: you played {san} {c}× ({from}→{to})", { n: Math.floor(l.repeat.ply / 2) + 1, san: l.repeat.san, c: l.repeat.count, from: l.repeat.from_sq, to: l.repeat.to_sq })}
+                                className="inline-flex flex-col items-center rounded-md px-1.5 py-0.5 font-mono text-xs leading-tight hover:bg-muted/60">
+                          <span>
+                            {l.repeat.san} <span className="text-muted-foreground">×{l.repeat.count}</span>
+                          </span>
+                          {l.repeat.best_san && (
+                            <span style={{ color: "var(--success)" }}>
+                              → {l.repeat.best_san}
+                            </span>
+                          )}
+                        </button>
                       ) : "—"}
-                    </td>
-                    <td className="text-center font-mono text-xs" style={{ color: "var(--success)" }}>
-                      {l.repeat?.best_san ?? "—"}
                     </td>
                     <td className="text-right">
                       {l.repeat ? `${(l.repeat.avg_wc_loss * 100).toFixed(0)}%` : "—"}
@@ -1011,6 +1064,7 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
                 <Def term={t("go wrong")}>{t("share of your games in this line where you committed at least one blunder or mistake (inaccuracies don't count as going wrong).")}</Def>
                 <Def term={t("repeat error · ×n")}>{t("the exact move you keep playing wrong here, and how many games you've now played it wrong — a repeated one-move mistake is pure memory, not tactics: fix it once.")}</Def>
                 <Def term={t("instead")}>{t("what the engine wants in that spot; avg loss = how much win chance the wrong move costs on average.")}</Def>
+                <Def term={t("the board")}>{t("hover the move to see the position before it (the move you played in its label colour, the engine's better move as the green arrow). Click for the full board, how you got there and the engine line.")}</Def>
               </How>
             </div>
             <p className="text-xs text-muted-foreground mt-2">
@@ -1164,6 +1218,24 @@ export function DashboardPage({ user, onOpen }: { user: string; onOpen: (id: num
           </How>
         </CardContent>
       </Card>
+      {repeatHover && repeatPeek == null && (
+        <PlyHoverPreview move={repeatToMove(repeatHover.repeat)}
+                         ownerColor={repeatColor(repeatHover.repeat)}
+                         players={undefined}
+                         anchor={repeatHover.rect} />
+      )}
+      {repeatPeek && (
+        <OpeningRepeatPeek repeat={repeatPeek}
+                           onClose={() => setRepeatPeek(null)}
+                           onOpenGame={repeatPeek.example_game_id != null
+                             ? () => {
+                                 const g = repeatPeek.example_game_id!;
+                                 const p = repeatPeek.ply;
+                                 setRepeatPeek(null);
+                                 onOpen(g, p);
+                               }
+                             : undefined} />
+      )}
       {err2 && <p className="text-sm text-destructive">{err2}</p>}
     </div>
   );

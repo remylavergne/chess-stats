@@ -24,7 +24,7 @@ export interface MarkedMove {
  * dests it becomes interactive: only moves present in dests are draggable
  * (chessground free:true would allow illegal drags that the replay layer
  * silently rejects — confusing dead drops). */
-export function Board({ fen, orientation, marks, onMove, dests, interactive = true, sync = 0, movableColor, lastMove }: {
+export function Board({ fen, orientation, marks, onMove, dests, interactive = true, sync = 0, movableColor, lastMove, hideCoords = false }: {
   fen: string;
   orientation: "white" | "black";
   marks: MarkedMove | null;
@@ -38,6 +38,8 @@ export function Board({ fen, orientation, marks, onMove, dests, interactive = tr
   // decision is about. Omit the key to leave chessground's own highlight
   // (set on userMove) alone — its merge only touches lastMove when present.
   lastMove?: [Key, Key];
+  /** thumbnails: hide the square coordinates (unreadable on a 64–96px board) */
+  hideCoords?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const ground = useRef<Api | null>(null);
@@ -55,7 +57,8 @@ export function Board({ fen, orientation, marks, onMove, dests, interactive = tr
       // default coords render OUTSIDE the board box (ranks left:-20px, files
       // bottom:-4px) and get clipped by the aspect-square wrapper; on-squares
       // coords anchor inside the edge squares so they align on every size
-      coordinatesOnSquares: true,
+      coordinates: !hideCoords,
+      coordinatesOnSquares: !hideCoords,
       events: {
         move: (from, to) => {
           // chessground ignores this return value and applies the move to
