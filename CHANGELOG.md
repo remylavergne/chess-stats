@@ -18,6 +18,15 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   References to plies outside the game stay plain text; no LLM call, no
   schema change — works on already-cached prose. `Md` gains optional
   `onPly` / `canLinkPly` props.
+- **Hover preview on the ply chips** — holding the mouse over a chip
+  now shows a miniature board next to it (180 px, same side at the
+  bottom, played move + engine arrow, SAN + ply number, win-chance
+  loss, mover name, "click for details") after a 120 ms delay;
+  positioned below the chip or above when there is no room, clamped to
+  the viewport and non-interactive (`pointer-events: none`). Touch
+  pointers are ignored; scrolling or leaving hides it; clicking still
+  opens the full overlay (`PlyHoverPreview` in `PlyPeek.tsx`, fed by
+  `Md`'s optional `onPlyPreview` / `onPlyPreviewEnd` props).
 
 ## 2026-12-18
 - **Coach moments: one failed moment no longer starves the rest** —

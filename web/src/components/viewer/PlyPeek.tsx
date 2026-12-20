@@ -15,6 +15,8 @@ registerFr({
   "show this position": "voir cette position",
   "Show on chart": "Voir sur le graphe",
   "engine preferred:": "le moteur préférait :",
+  "ply {ply}": "coup {ply}",
+  "click for details": "cliquez pour le détail",
 });
 
 /** first square pair of a UCI token ('e2e4' -> [from,to]) */
@@ -22,6 +24,68 @@ function uciSq(line: string | null): [Key, Key] | null {
   const tok = line?.split(" ")[0];
   if (!tok || tok.length < 4) return null;
   return [tok.slice(0, 2) as Key, tok.slice(2, 4) as Key];
+}
+
+const PREVIEW_W = 200;
+// header + 180px board + caption + padding + border
+const PREVIEW_H = 238;
+
+/** Miniature board shown while hovering a "ply N" chip: same position, marks
+ * and orientation as the click overlay, no pointer events so the chip stays
+ * hoverable. Positioned below the chip, or above when there is no room. */
+export function PlyHoverPreview({ move, ownerColor, players, anchor }: {
+  move: Move;
+  ownerColor: "white" | "black" | null;
+  players: Analysis["players"] | undefined;
+  anchor: DOMRect;
+}) {
+  const t = useT();
+  const mover: "white" | "black" = move.ply % 2 === 0 ? "white" : "black";
+  const view: "white" | "black" = ownerColor ?? mover;
+  const best = uciSq(move.best_line);
+  const marks: MarkedMove = {
+    from: move.from as Key, to: move.to as Key, color: move.label,
+    bestFrom: best?.[0], bestTo: best?.[1],
+  };
+  const lossPct = Math.round(100 * (move.wc.loss ?? 0));
+  const isYou = ownerColor != null && mover === ownerColor;
+  const whoName = isYou ? t("you") : (players?.[mover]?.name ?? t(mover));
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const left = Math.max(8, Math.min(anchor.left + anchor.width / 2 - PREVIEW_W / 2, vw - PREVIEW_W - 8));
+  const below = anchor.bottom + 10;
+  const top = below + PREVIEW_H <= vh - 8 ? below : Math.max(8, anchor.top - PREVIEW_H - 10);
+
+  return (
+    <div className="pointer-events-none fixed z-40" style={{ left, top, width: PREVIEW_W }}
+         aria-hidden>
+      <div className="rounded-lg border bg-card p-2 shadow-clay">
+        <div className="mb-1 flex items-baseline justify-between gap-2 text-xs">
+          <span className="truncate font-semibold">
+            {moveNo(move.ply)}{move.san}
+            <span className="ml-1.5 font-normal text-muted-foreground">
+              {t("ply {ply}", { ply: move.ply })}
+            </span>
+          </span>
+          {lossPct > 0 && <span className="shrink-0 tabular-nums text-muted-foreground">−{lossPct}%</span>}
+        </div>
+        <div className="mx-auto w-[180px]">
+          <Board fen={move.eval.before_fen} orientation={view} marks={marks} />
+        </div>
+        <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1">
+            {LABELS[move.label] && (
+              <i className="inline-block size-1.5 shrink-0 rounded-full"
+                 style={{ background: LABELS[move.label].bg }} />
+            )}
+            <span className="truncate">{whoName}</span>
+          </span>
+          <span className="shrink-0">{t("click for details")}</span>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /** Overlay shown when a "ply N" reference in the coach prose is clicked:

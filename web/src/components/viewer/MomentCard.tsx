@@ -56,7 +56,7 @@ function uciSq(line: string | null): [Key, Key] | null {
 }
 
 /** One significant moment: static board + arrows + LLM explanation. */
-export function MomentCard({ mark, move, entry, ownerColor, players, continuation, gameResult, onExplain, onAsk, onPly, canLinkPly }: {
+export function MomentCard({ mark, move, entry, ownerColor, players, continuation, gameResult, onExplain, onAsk, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd }: {
   mark: MomentMark; move: Move; entry: MomentEntry | null;
   ownerColor: "white" | "black" | null;
   players: Analysis["players"] | undefined;
@@ -66,6 +66,8 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
   onAsk: (ply: number, seed: string) => void;
   onPly?: (ply: number) => void;
   canLinkPly?: (ply: number) => boolean;
+  onPlyPreview?: (ply: number, rect: DOMRect) => void;
+  onPlyPreviewEnd?: () => void;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -155,7 +157,8 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
             {entry ? (
               <>
                 {entry.title && <h3 className="text-base font-semibold leading-snug">{entry.title}</h3>}
-                <Md md={entry.body_md} onPly={onPly} canLinkPly={canLinkPly} />
+                <Md md={entry.body_md} onPly={onPly} canLinkPly={canLinkPly}
+                    onPlyPreview={onPlyPreview} onPlyPreviewEnd={onPlyPreviewEnd} />
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                   <span className="flex items-center gap-1"><i className="inline-block h-2 w-4 rounded bg-[#2f8f4e]/70" /> {t("arrow: engine best · red/orange/yellow: played move")}</span>
                 </div>
