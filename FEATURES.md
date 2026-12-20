@@ -379,7 +379,10 @@ Dates refer to when it shipped (see CHANGELOG.md).
   in SAN. Two shortcuts inside: "Analyze on Lichess ↗" (opens the exact
   position in lichess analysis) and "Show on chart" (jumps to the eval
   chart with that ply highlighted). References to plies not in the game
-  stay plain text. *Use: a beginner can finally see where "ply 19, d4"
+  stay plain text. Hovering a chip with the mouse briefly shows a
+  miniature board (position + arrow + SAN + loss %) so you can scan
+  the game's turning points without leaving the text; click still opens
+  the full overlay. *Use: a beginner can finally see where "ply 19, d4"
   happened instead of guessing.*
 - **Ask the coach (chat)** (2026-12-04) — a conversation about the game on
   its page, scoped to whatever move you're looking at (the moment dot /

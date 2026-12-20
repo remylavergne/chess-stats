@@ -38,11 +38,13 @@ registerFr({
  *  question scoped to the move currently under the cursor (focusPly).
  *  `seed` (from a moment card's "Ask the coach") prefills the textarea with
  *  the question about that move; the tick lets the same moment seed twice. */
-export function GameChat({ gameId, user, focusPly, moves, seed, onPly, canLinkPly }: {
+export function GameChat({ gameId, user, focusPly, moves, seed, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd }: {
   gameId: number; user: string; focusPly: number | null; moves: Move[];
   seed: { ply: number; text: string; tick: number } | null;
   onPly?: (ply: number) => void;
   canLinkPly?: (ply: number) => boolean;
+  onPlyPreview?: (ply: number, rect: DOMRect) => void;
+  onPlyPreviewEnd?: () => void;
 }) {
   const t = useT();
   const [messages, setMessages] = useState<ChatTurn[]>([]);
@@ -164,7 +166,8 @@ export function GameChat({ gameId, user, focusPly, moves, seed, onPly, canLinkPl
             }>
               {m.role === "coach" ? (
                 <>
-                  <Md md={m.content} onPly={onPly} canLinkPly={canLinkPly} />
+                  <Md md={m.content} onPly={onPly} canLinkPly={canLinkPly}
+                      onPlyPreview={onPlyPreview} onPlyPreviewEnd={onPlyPreviewEnd} />
                   {m.focus_ply != null && (
                     <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                       {t("about ply {ply}", { ply: m.focus_ply })}

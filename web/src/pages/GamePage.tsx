@@ -12,7 +12,7 @@ import { Md } from "@/components/markdown";
 import { EvalChart } from "@/components/viewer/EvalChart";
 import { MomentCard } from "@/components/viewer/MomentCard";
 import { GameChat } from "@/components/viewer/GameChat";
-import { PlyPeek } from "@/components/viewer/PlyPeek";
+import { PlyPeek, PlyHoverPreview } from "@/components/viewer/PlyPeek";
 import { StatsCard } from "@/components/viewer/StatsCard";
 import { ShareCardPreview } from "@/components/viewer/ShareCard";
 import { Def, How } from "@/components/How";
@@ -201,6 +201,8 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
   const [err, setErr] = useState<string | null>(null);
   const [activePly, setActivePly] = useState<number | null>(null);
   const [peekPly, setPeekPly] = useState<number | null>(null);
+  const [hoverPly, setHoverPly] = useState<{ ply: number; rect: DOMRect } | null>(null);
+  const hoverTimer = useRef<number | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [pgnCopied, setPgnCopied] = useState(false);
   const [subject, setSubject] = useState<{ source: string; username: string; rating: number | null } | null>(null);
@@ -303,7 +305,22 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
   // "ply N" chips in the coach prose: open the position overlay; plies not
   // in this game stay plain text (canLinkPly rejects them before rendering)
   function openPlyPeek(ply: number) {
-    if (moveByPly.has(ply)) setPeekPly(ply);
+    if (moveByPly.has(ply)) {
+      endPlyPreview();
+      setPeekPly(ply);
+    }
+  }
+  // hovering a "ply N" chip shows a miniature board (small delay so sweeping
+  // the mouse across chips does not flash), leaving hides it
+  function previewPly(ply: number, rect: DOMRect) {
+    if (!moveByPly.has(ply)) return;
+    clearTimeout(hoverTimer.current ?? undefined);
+    hoverTimer.current = window.setTimeout(() => setHoverPly({ ply, rect }), 120);
+  }
+  function endPlyPreview() {
+    clearTimeout(hoverTimer.current ?? undefined);
+    hoverTimer.current = null;
+    setHoverPly(null);
   }
   function showPlyOnChart(ply: number) {
     setPeekPly(null);
@@ -314,10 +331,13 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
   // floating "back to top" button once the page is scrolled past the hero
   const [showTop, setShowTop] = useState(false);
   useEffect(() => {
-    const onScroll = () => setShowTop(window.scrollY > 600);
+    const onScroll = () => { setShowTop(window.scrollY > 600); setHoverPly(null); };
     window.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      clearTimeout(hoverTimer.current ?? undefined);
+    };
   }, []);
 
   // "Ask the coach" on a moment card: focus that ply, prefill the chat
@@ -432,7 +452,8 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
           {debrief ? (
             <>
               {debrief.title && <h2 className="text-base font-semibold mb-1">{debrief.title}</h2>}
-              <Md md={debrief.body_md} onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)} />
+              <Md md={debrief.body_md} onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)}
+                  onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview} />
             </>
           ) : running ? (
             <p className="text-sm text-muted-foreground animate-pulse">
@@ -491,7 +512,8 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
                         onExplain={generateMoments}
                         onAsk={askAbout}
                         onPly={openPlyPeek}
-                        canLinkPly={(p) => moveByPly.has(p)} />
+                        canLinkPly={(p) => moveByPly.has(p)}
+                        onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview} />
           );
         })}
       </div>
@@ -501,7 +523,16 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
       {a.moves.length > 0 && (
         <GameChat gameId={gameId} user={user} focusPly={activePly} moves={a.moves}
                   seed={chatSeed}
-                  onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)} />
+                  onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)}
+                  onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview} />
+      )}
+
+      {/* miniature position preview while hovering a "ply N" chip */}
+      {peekPly == null && hoverPly && moveByPly.get(hoverPly.ply) && (
+        <PlyHoverPreview move={moveByPly.get(hoverPly.ply)!}
+                         ownerColor={a.owner_color}
+                         players={a.players}
+                         anchor={hoverPly.rect} />
       )}
 
       {/* position overlay opened from a "ply N" chip in the coach prose */}

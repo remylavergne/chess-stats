@@ -5,14 +5,19 @@ import { splitPlyRefs } from "@/lib/plies";
 /** the coach prose is plain markdown written by our own server — enough for
  * headings / bold / lists / paragraphs without pulling a markdown lib.
  * With `onPly`, every "ply N" / "plies N, M …" reference becomes a clickable
- * chip (skipped for plies `canLinkPly` rejects, so dead references stay text). */
-export function Md({ md, onPly, canLinkPly }: {
+ * chip (skipped for plies `canLinkPly` rejects, so dead references stay text).
+ * `onPlyPreview` fires on mouse-hover over a chip, `onPlyPreviewEnd` when the
+ * pointer leaves it (the game page shows a miniature board there). */
+export function Md({ md, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd }: {
   md: string;
   onPly?: (ply: number) => void;
   canLinkPly?: (ply: number) => boolean;
+  onPlyPreview?: (ply: number, rect: DOMRect) => void;
+  onPlyPreviewEnd?: () => void;
 }) {
   const t = useT();
-  const inl = (s: string) => inline(s, onPly, canLinkPly, t("show this position"));
+  const inl = (s: string) =>
+    inline(s, onPly, canLinkPly, t("show this position"), onPlyPreview, onPlyPreviewEnd);
   const lines = md.split("\n");
   const out: React.ReactNode[] = [];
   let list: string[] = [];
@@ -40,19 +45,24 @@ export function Md({ md, onPly, canLinkPly }: {
 
 export function inline(s: string, onPly?: (ply: number) => void,
                        canLinkPly?: (ply: number) => boolean,
-                       plyTitle?: string): React.ReactNode {
+                       plyTitle?: string,
+                       onPlyPreview?: (ply: number, rect: DOMRect) => void,
+                       onPlyPreviewEnd?: () => void): React.ReactNode {
   const parts = s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean);
   return parts.map((p, i) =>
     p.startsWith("**") ? <strong key={i}>{p.slice(2, -2)}</strong>
     : p.startsWith("`") ? <code key={i} className="font-mono bg-muted px-1 rounded text-[13px]">{p.slice(1, -1)}</code>
-    : onPly ? <PlyLinked key={i} text={p} onPly={onPly} canLinkPly={canLinkPly} title={plyTitle} />
+    : onPly ? <PlyLinked key={i} text={p} onPly={onPly} canLinkPly={canLinkPly} title={plyTitle}
+                             onPreview={onPlyPreview} onPreviewEnd={onPlyPreviewEnd} />
     : p);
 }
 
 /** plain text run with optional inline "ply N" chips */
-function PlyLinked({ text, onPly, canLinkPly, title }: {
+function PlyLinked({ text, onPly, canLinkPly, title, onPreview, onPreviewEnd }: {
   text: string; onPly: (ply: number) => void;
   canLinkPly?: (ply: number) => boolean; title?: string;
+  onPreview?: (ply: number, rect: DOMRect) => void;
+  onPreviewEnd?: () => void;
 }) {
   const pieces = splitPlyRefs(text);
   if (pieces.length === 1 && pieces[0].kind === "text") return text;
@@ -62,6 +72,11 @@ function PlyLinked({ text, onPly, canLinkPly, title }: {
     return (
       <button key={j} type="button"
               onClick={() => onPly(pc.ply)}
+              onPointerEnter={(e) => {
+                if (e.pointerType === "mouse")
+                  onPreview?.(pc.ply, e.currentTarget.getBoundingClientRect());
+              }}
+              onPointerLeave={onPreviewEnd}
               title={title}
               className="mx-0.5 inline-flex items-baseline gap-0.5 rounded bg-primary/10 px-1 align-baseline text-[0.95em] font-medium text-primary hover:bg-primary/20 cursor-pointer">
         <Grid3x3 className="size-3 shrink-0 self-center" aria-hidden />
