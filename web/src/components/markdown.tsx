@@ -1,35 +1,72 @@
+import { Grid3x3 } from "lucide-react";
+import { useT } from "@/lib/i18n";
+import { splitPlyRefs } from "@/lib/plies";
+
 /** the coach prose is plain markdown written by our own server — enough for
- * headings / bold / lists / paragraphs without pulling a markdown lib */
-export function Md({ md }: { md: string }) {
+ * headings / bold / lists / paragraphs without pulling a markdown lib.
+ * With `onPly`, every "ply N" / "plies N, M …" reference becomes a clickable
+ * chip (skipped for plies `canLinkPly` rejects, so dead references stay text). */
+export function Md({ md, onPly, canLinkPly }: {
+  md: string;
+  onPly?: (ply: number) => void;
+  canLinkPly?: (ply: number) => boolean;
+}) {
+  const t = useT();
+  const inl = (s: string) => inline(s, onPly, canLinkPly, t("show this position"));
   const lines = md.split("\n");
   const out: React.ReactNode[] = [];
   let list: string[] = [];
   const flush = (k: number) => {
     if (list.length) {
       out.push(<ul key={`l${k}`} className="list-disc pl-5 space-y-1 my-2">
-        {list.map((li, i) => <li key={i}>{inline(li.replace(/^[-*]\s+/, ""))}</li>)}
+        {list.map((li, i) => <li key={i}>{inl(li.replace(/^[-*]\s+/, ""))}</li>)}
       </ul>);
       list = [];
     }
   };
   lines.forEach((ln, k) => {
-    const t = ln.trim();
-    if (/^[-*]\s+/.test(t)) { list.push(t); return; }
+    const t2 = ln.trim();
+    if (/^[-*]\s+/.test(t2)) { list.push(t2); return; }
     flush(k);
-    if (!t) return;
-    if (t.startsWith("###")) out.push(<h3 key={k} className="font-semibold mt-4 mb-1">{inline(t.slice(4))}</h3>);
-    else if (t.startsWith("##")) out.push(<h2 key={k} className="text-lg font-bold mt-5 mb-2 text-foreground">{inline(t.slice(3))}</h2>);
-    else if (t.startsWith("#")) out.push(<h1 key={k} className="text-xl font-bold mt-5 mb-2">{inline(t.slice(2))}</h1>);
-    else out.push(<p key={k} className="my-1.5 leading-relaxed">{inline(t)}</p>);
+    if (!t2) return;
+    if (t2.startsWith("###")) out.push(<h3 key={k} className="font-semibold mt-4 mb-1">{inl(t2.slice(4))}</h3>);
+    else if (t2.startsWith("##")) out.push(<h2 key={k} className="text-lg font-bold mt-5 mb-2 text-foreground">{inl(t2.slice(3))}</h2>);
+    else if (t2.startsWith("#")) out.push(<h1 key={k} className="text-xl font-bold mt-5 mb-2">{inl(t2.slice(2))}</h1>);
+    else out.push(<p key={k} className="my-1.5 leading-relaxed">{inl(t2)}</p>);
   });
   flush(lines.length);
   return <div className="text-sm">{out}</div>;
 }
 
-export function inline(s: string): React.ReactNode {
+export function inline(s: string, onPly?: (ply: number) => void,
+                       canLinkPly?: (ply: number) => boolean,
+                       plyTitle?: string): React.ReactNode {
   const parts = s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean);
   return parts.map((p, i) =>
     p.startsWith("**") ? <strong key={i}>{p.slice(2, -2)}</strong>
     : p.startsWith("`") ? <code key={i} className="font-mono bg-muted px-1 rounded text-[13px]">{p.slice(1, -1)}</code>
+    : onPly ? <PlyLinked key={i} text={p} onPly={onPly} canLinkPly={canLinkPly} title={plyTitle} />
     : p);
+}
+
+/** plain text run with optional inline "ply N" chips */
+function PlyLinked({ text, onPly, canLinkPly, title }: {
+  text: string; onPly: (ply: number) => void;
+  canLinkPly?: (ply: number) => boolean; title?: string;
+}) {
+  const pieces = splitPlyRefs(text);
+  if (pieces.length === 1 && pieces[0].kind === "text") return text;
+  return pieces.map((pc, j) => {
+    if (pc.kind === "text") return pc.text;
+    if (canLinkPly && !canLinkPly(pc.ply)) return pc.label;
+    return (
+      <button key={j} type="button"
+              onClick={() => onPly(pc.ply)}
+              title={title}
+              className="mx-0.5 inline-flex items-baseline gap-0.5 rounded bg-primary/10 px-1 align-baseline text-[0.95em] font-medium text-primary hover:bg-primary/20 cursor-pointer">
+        <Grid3x3 className="size-3 shrink-0 self-center" aria-hidden />
+        {pc.label}
+      </button>
+    );
+  });
 }

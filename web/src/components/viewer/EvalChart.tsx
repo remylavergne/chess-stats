@@ -54,7 +54,7 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
   const byPly = new Map(moments.map((m) => [m.ply, m]));
 
   return (
-    <Card>
+    <Card id="eval-chart" className="scroll-mt-20">
       <CardHeader className="pb-2">
         <CardTitle className="text-sm">{t("Evaluation — click a marker to jump to its explanation")}</CardTitle>
       </CardHeader>

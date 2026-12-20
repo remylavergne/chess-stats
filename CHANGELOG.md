@@ -4,6 +4,21 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-20
+- **Clickable "ply N" references in the coach prose** — the game page
+  debrief, moment explanations and coach chat render every `ply N` /
+  `ply24` / `plies 41, 63 and 83` mention as a small chip
+  (`web/src/lib/plies.ts` tokenizer, tested). Clicking it opens a
+  position overlay (`web/src/components/viewer/PlyPeek.tsx`) with the
+  board before that move (account side at the bottom), the played move
+  in its label colour + green arrow for the engine's best, the label,
+  win-chance before → after, remaining clock and the engine line in SAN;
+  buttons "Analyze on Lichess ↗" (direct FEN analysis page) and "Show on
+  chart" (closes, scrolls the eval chart and highlights the ply).
+  References to plies outside the game stay plain text; no LLM call, no
+  schema change — works on already-cached prose. `Md` gains optional
+  `onPly` / `canLinkPly` props.
+
 ## 2026-12-18
 - **Coach moments: one failed moment no longer starves the rest** —
   `coach.generate_moments` is sequential and raised on the first failure, so

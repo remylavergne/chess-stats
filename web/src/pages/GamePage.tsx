@@ -12,6 +12,7 @@ import { Md } from "@/components/markdown";
 import { EvalChart } from "@/components/viewer/EvalChart";
 import { MomentCard } from "@/components/viewer/MomentCard";
 import { GameChat } from "@/components/viewer/GameChat";
+import { PlyPeek } from "@/components/viewer/PlyPeek";
 import { StatsCard } from "@/components/viewer/StatsCard";
 import { ShareCardPreview } from "@/components/viewer/ShareCard";
 import { Def, How } from "@/components/How";
@@ -199,6 +200,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
   const [status, setStatus] = useState<Analysis["moment_status"]>(null);
   const [err, setErr] = useState<string | null>(null);
   const [activePly, setActivePly] = useState<number | null>(null);
+  const [peekPly, setPeekPly] = useState<number | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [pgnCopied, setPgnCopied] = useState(false);
   const [subject, setSubject] = useState<{ source: string; username: string; rating: number | null } | null>(null);
@@ -296,6 +298,17 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
   // the marker by bumping its radius via activePly
   function jumpToMove(ply: number) {
     setActivePly(ply);
+  }
+
+  // "ply N" chips in the coach prose: open the position overlay; plies not
+  // in this game stay plain text (canLinkPly rejects them before rendering)
+  function openPlyPeek(ply: number) {
+    if (moveByPly.has(ply)) setPeekPly(ply);
+  }
+  function showPlyOnChart(ply: number) {
+    setPeekPly(null);
+    setActivePly(ply);
+    document.getElementById("eval-chart")?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   // floating "back to top" button once the page is scrolled past the hero
@@ -419,7 +432,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
           {debrief ? (
             <>
               {debrief.title && <h2 className="text-base font-semibold mb-1">{debrief.title}</h2>}
-              <Md md={debrief.body_md} />
+              <Md md={debrief.body_md} onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)} />
             </>
           ) : running ? (
             <p className="text-sm text-muted-foreground animate-pulse">
@@ -476,7 +489,9 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
                         continuation={a.moves.filter(x => x.ply >= mv.ply)}
                         gameResult={a.result}
                         onExplain={generateMoments}
-                        onAsk={askAbout} />
+                        onAsk={askAbout}
+                        onPly={openPlyPeek}
+                        canLinkPly={(p) => moveByPly.has(p)} />
           );
         })}
       </div>
@@ -485,7 +500,17 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
           chart marker / move-table jump last selected (activePly) */}
       {a.moves.length > 0 && (
         <GameChat gameId={gameId} user={user} focusPly={activePly} moves={a.moves}
-                  seed={chatSeed} />
+                  seed={chatSeed}
+                  onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)} />
+      )}
+
+      {/* position overlay opened from a "ply N" chip in the coach prose */}
+      {peekPly != null && moveByPly.get(peekPly) && (
+        <PlyPeek move={moveByPly.get(peekPly)!}
+                 ownerColor={a.owner_color}
+                 players={a.players}
+                 onClose={() => setPeekPly(null)}
+                 onShowOnChart={showPlyOnChart} />
       )}
 
       {/* fair-play subject check overlay (opponent side only) */}
