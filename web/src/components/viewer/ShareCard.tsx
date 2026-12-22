@@ -21,7 +21,7 @@ registerFr({
   rated: "classée", casual: "amicale",
   "evaluation (pawns)": "évaluation (pions)",
   moves: "coups", Opening: "Ouverture",
-  "lichess accuracy": "précision lichess",
+  "lichess formula": "formule lichess",
   best: "meilleur", excellent: "excellent", good: "bon", inaccuracy: "imprécision",
 });
 
@@ -231,7 +231,7 @@ export function drawCard(cv: HTMLCanvasElement, a: Analysis, t: T, locale: strin
   const col1 = [
     { k: t("moves").toUpperCase(), v: String(a.moves_ply ?? Math.ceil(a.moves.length / 2)), c: [C.ink] },
     { k: t("accuracy").toUpperCase(), v: acc ? [String(acc.white), String(acc.black)] : ["—"], c: ["#6b7280", "#1d222b"] },
-    { k: t("lichess accuracy").toUpperCase(),
+    { k: t("lichess formula").toUpperCase(),
       v: lacc ? [String(lacc.white ?? "—"), String(lacc.black ?? "—")] : ["—"], c: ["#6b7280", "#1d222b"] },
   ];
   col1.forEach((s, i) => {

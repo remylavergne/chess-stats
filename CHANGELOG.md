@@ -4,6 +4,26 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-22
+- **Two accuracy charts on the dashboard**
+  - **accuracy — chess.com posted vs our accuracy** (after the Elo chart):
+    monthly mean of chess.com's own published accuracy
+    (`game.source_extra.accuracies`, present on ~half the games) against
+    our chess.com-style formula recomputed on the same matched games; the
+    header shows `posted − ours` (e.g. −1.9 pts on 263 rapid games).
+    `/dashboard/accuracy` rows now carry `source` and `posted_accuracy`.
+  - **accuracy by platform** (before "accuracy over time"): monthly mean
+    accuracy split by the site the games were played on (chess.com vs
+    lichess), same formula on both sides.
+  - Note: only chess.com publishes a per-game accuracy; lichess' public
+    API/PGN gives none, so `lichess_accuracy` stays our local recompute of
+    the lila formula from our Stockfish evals.
+  - UI wording: the second accuracy is now labelled **"accuracy (lichess
+    formula)"** (FR "précision (formule lichess)") everywhere — dashboard
+    tile + chart legend + repertoire header, games list chip, game-page
+    accuracy card, share card — with a tooltip saying it is the lila
+    formula recomputed locally, not a number published by lichess.
+
 ## 2026-12-20
 - **Menu badges are now "to acknowledge"** — the numbers on the nav
   (drills, opponents, fair-play) used to be live counters that came back

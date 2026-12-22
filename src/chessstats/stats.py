@@ -132,7 +132,8 @@ def accuracy_trend(conn: sqlite3.Connection, account: str, months: int = 0,
         where += " AND g.time_class=?"
         params.append(time_class)
     rows = conn.execute(
-        f"""SELECT g.id AS game_id, g.start_utc, g.time_class, g.result,
+        f"""SELECT g.id AS game_id, g.start_utc, g.time_class, g.result, g.source,
+                   g.source_extra,
                    gp.color AS color, gp.rating AS rating,
                    {ACC_SQL} AS accuracy, COUNT(*) AS plies,
                    SUM(ml.label='blunder') AS blunders,
@@ -150,17 +151,45 @@ def accuracy_trend(conn: sqlite3.Connection, account: str, months: int = 0,
             {where}
             GROUP BY g.id, gp.color
             ORDER BY g.start_utc""", params).fetchall()
-    return [{"game_id": r["game_id"], "start_utc": r["start_utc"],
-             "time_class": r["time_class"], "color": r["color"],
-             "rating": r["rating"], "accuracy": round(r["accuracy"], 1),
-             "lichess_accuracy": None if r["lichess_accuracy"] is None
-             else round(r["lichess_accuracy"], 1),
-             "plies": r["plies"], "blunders": r["blunders"],
-             "mistakes": r["mistakes"],
-             "result": "win" if ((r["result"] == "white" and r["color"] == "white")
+    out = []
+    for r in rows:
+        out.append({
+            "game_id": r["game_id"], "start_utc": r["start_utc"],
+            "time_class": r["time_class"], "color": r["color"],
+            "source": r["source"],
+            "rating": r["rating"], "accuracy": round(r["accuracy"], 1),
+            "posted_accuracy": _posted_accuracy(r["source"], r["source_extra"], r["color"]),
+            "lichess_accuracy": None if r["lichess_accuracy"] is None
+            else round(r["lichess_accuracy"], 1),
+            "plies": r["plies"], "blunders": r["blunders"],
+            "mistakes": r["mistakes"],
+            "result": "win" if ((r["result"] == "white" and r["color"] == "white")
                                  or (r["result"] == "black" and r["color"] == "black"))
-             else ("draw" if r["result"] == "draw" else "loss")}
-            for r in rows]
+            else ("draw" if r["result"] == "draw" else "loss")})
+    return out
+
+
+def _posted_accuracy(source: str | None, source_extra: str | None,
+                     color: str) -> float | None:
+    """The accuracy the platform itself published for this player's side.
+
+    Only chess.com exposes it (archive `accuracies: {white, black}`), kept on
+    the game in source_extra. Lichess' public API/PGN has no per-game
+    accuracy, so lichess rows always stay None.
+    """
+    if source != "chesscom" or not source_extra:
+        return None
+    try:
+        acc = (json.loads(source_extra) or {}).get("accuracies") or {}
+    except (ValueError, TypeError):
+        return None
+    v = acc.get(color)
+    if v is None:
+        return None
+    try:
+        return round(float(v), 1)
+    except (TypeError, ValueError):
+        return None
 
 
 def repertoire(conn: sqlite3.Connection, account: str, limit: int = 30,

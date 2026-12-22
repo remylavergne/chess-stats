@@ -9,8 +9,9 @@ import { registerFr, useT } from "@/lib/i18n";
 
 // panel-local FR entries
 registerFr({
-  "lichess-scale accuracy (same formula lila uses on its own evals)":
-    "précision à l’échelle lichess (même formule que celle de lila sur ses propres évaluations)",
+  "lichess-formula accuracy — the lila formula recomputed locally from our engine evaluations, not a number published by lichess":
+    "précision formule lichess — la formule lila recalculée localement sur nos évaluations moteur, pas un chiffre publié par lichess",
+  "lichess formula": "formule lichess",
   "accuracy reported by the source site": "précision publiée par le site d’origine",
   "jump to {side}'s first {label}": "aller au premier « {label} » des {side}",
   white: "blancs", black: "noirs",
@@ -26,8 +27,8 @@ registerFr({
   site: "site",
   "the accuracy chess.com published for this game, from their engine run. Shown to cross-check our number: a big gap usually means their engine saw a different best move somewhere.":
     "la précision publiée par chess.com pour cette partie, issue de leur exécution du moteur. Affichée pour recouper notre chiffre : un grand écart signifie souvent que leur moteur a vu un autre meilleur coup quelque part.",
-  "the same game scored with lichess' exact formula on our own engine's evaluations — use this to line the game up against games you analyse on lichess.":
-    "la même partie notée avec la formule exacte de lichess sur les évaluations de notre propre moteur — pour comparer cette partie à celles que vous analysez sur lichess.",
+  "the same game scored with lichess' exact formula on our own engine's evaluations — not a number published by lichess (its API exposes none), just that formula applied to our Stockfish evals; use this to line the game up against games you analyse on lichess.":
+    "la même partie notée avec la formule exacte de lichess sur les évaluations de notre propre moteur — pas un chiffre publié par lichess (son API n’en expose aucun), juste cette formule appliquée à nos évaluations Stockfish ; pour comparer cette partie à celles que vous analysez sur lichess.",
   // move-quality card
   "Move quality": "Qualité des coups",
   "no labelled moves": "aucun coup étiqueté",
@@ -71,7 +72,7 @@ function AccuracyCard({ a, color }: {
             {p?.name ?? t(color)} {p?.rating ? `(${p.rating})` : ""}
           </div>
           <div className="text-3xl font-bold tabular-nums">{acc != null ? acc.toFixed(0) : "—"}<span className="text-base font-medium text-muted-foreground">%</span></div>
-          {lacc != null && <div className="text-xs text-muted-foreground" title={t("lichess-scale accuracy (same formula lila uses on its own evals)")}>lichess: {lacc.toFixed(1)}%</div>}
+          {lacc != null && <div className="text-xs text-muted-foreground" title={t("lichess-formula accuracy — the lila formula recomputed locally from our engine evaluations, not a number published by lichess")}>{t("lichess formula")}: {lacc.toFixed(1)}%</div>}
           {siteAcc != null && <div className="text-xs text-muted-foreground" title={t("accuracy reported by the source site")}>{t("site")}: {siteAcc.toFixed(1)}%</div>}
         </div>
       </CardContent>
@@ -120,7 +121,7 @@ export function StatsCard({ a, onJump }: {
       </div>
       <How storeKey="chessstats.how.acc">
         <Def term="the big number">{t("chess.com-style accuracy. Stockfish compares each of your moves to its best; a move is charged in expected-score points by how much win chance it threw away, the charge is capped at 1.5 points so one blunder can't sink an otherwise good game, and the average decides the score. It grades your decisions, not your calculation depth.")}</Def>
-        <Def term="lichess">{t("the same game scored with lichess' exact formula on our own engine's evaluations — use this to line the game up against games you analyse on lichess.")}</Def>
+        <Def term={t("lichess formula")}>{t("the same game scored with lichess' exact formula on our own engine's evaluations — not a number published by lichess (its API exposes none), just that formula applied to our Stockfish evals; use this to line the game up against games you analyse on lichess.")}</Def>
         <Def term="site">{t("the accuracy chess.com published for this game, from their engine run. Shown to cross-check our number: a big gap usually means their engine saw a different best move somewhere.")}</Def>
       </How>
       <Card>
