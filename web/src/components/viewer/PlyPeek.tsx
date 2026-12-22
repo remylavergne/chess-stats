@@ -12,6 +12,7 @@ import { X } from "lucide-react";
 // panel-local FR entries (shared keys live in GamePage/MomentCard)
 registerFr({
   "Position at ply {ply}": "Position au coup {ply}",
+  "{clock} on the move": "{clock} sur ce coup",
   "show this position": "voir cette position",
   "Show on chart": "Voir sur le graphe",
   "engine preferred:": "le moteur préférait :",
@@ -98,9 +99,10 @@ export function PlyHoverPreview({ move, ownerColor, players, anchor }: {
 /** Overlay shown when a "ply N" reference in the coach prose is clicked:
  * the position before that move (board + played move + engine best arrow),
  * the engine's line, and links to see it on the chart or on Lichess. */
-export function PlyPeek({ move, ownerColor, players, sequence, onOpenGame, onClose, onShowOnChart }: {
+export function PlyPeek({ move, ownerColor, players, sequence, timeClass, onOpenGame, onClose, onShowOnChart }: {
   move: Move;
   ownerColor: "white" | "black" | null;
+  timeClass?: string | null;
   players: Analysis["players"] | undefined;
   /** SAN moves from move 1 up to this move (optional: shows how you got here) */
   sequence?: { ply: number; san: string }[];
@@ -126,6 +128,7 @@ export function PlyPeek({ move, ownerColor, players, sequence, onOpenGame, onClo
     bestFrom: best?.[0], bestTo: best?.[1],
   };
   const lossPct = Math.round(100 * (move.wc.loss ?? 0));
+  const daily = timeClass === "daily";
   const line = engineLineSan(move.eval.before_fen, move.best_line);
   const isYou = ownerColor != null && mover === ownerColor;
   const whoName = isYou ? t("you") : (players?.[mover]?.name ?? t(mover));
@@ -206,7 +209,9 @@ export function PlyPeek({ move, ownerColor, players, sequence, onOpenGame, onClo
 
             {move.clock_ms != null && (
               <div>
-                <Badge variant="outline" className="text-[11px]">⏱ {t("{clock} left", { clock: clockText(move.clock_ms) })}</Badge>
+                {daily
+                  ? <span className="text-xs tabular-nums text-muted-foreground">⏱ {t("{clock} on the move", { clock: clockText(move.clock_ms) })}</span>
+                  : <Badge variant="outline" className="text-[11px]">⏱ {t("{clock} left", { clock: clockText(move.clock_ms) })}</Badge>}
               </div>
             )}
 

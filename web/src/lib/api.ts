@@ -414,6 +414,7 @@ export interface OpeningCoachRepeat {
   wc_after?: number | null;
   wc_loss?: number | null;
   clock_ms?: number | null;
+  time_class?: string | null;
   best_line?: string | null;
   example_game_id?: number | null;
   example_start_utc?: number | null;

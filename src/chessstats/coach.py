@@ -97,13 +97,14 @@ def _move_facts(conn: sqlite3.Connection, game_id: int, pol_id: int,
     deterministic explanation sentences the LLM must not contradict."""
     r = conn.execute(
         """SELECT m.ply, m.san, m.uci, m.piece, m.from_sq, m.to_sq,
-                  m.clock_ms,
+                  m.clock_ms, g.time_class,
                   ml.label, ml.wc_before, ml.wc_after, ml.wc_loss, ml.is_sac,
                   ml.is_only_move, ml.found_at_depth, ml.reason,
                   pp.fen AS before_fen, pn.fen AS after_fen,
                   pp.piece_count AS piece_count,
                   ev.pv AS best_line, ev.cp AS cp_before, ev.mate_in AS mate_before
            FROM move m
+           JOIN game g ON g.id=m.game_id
            JOIN move_label ml ON ml.move_id=m.id
             AND ml.policy_id=? AND ml.eval_run_id=?
            JOIN position pp ON pp.id=m.played_position_id
@@ -128,6 +129,10 @@ def _move_facts(conn: sqlite3.Connection, game_id: int, pol_id: int,
         line = line_to_san(r["before_fen"], " ".join(r["best_line"]))
     pc = r["piece_count"]
     clock = r["clock_ms"]
+    # daily has no running clock: chess.com stores per-move ELAPSED time in
+    # clock_ms, so it is the time spent on the move, never "time left" and
+    # never clock pressure.
+    is_daily = r["time_class"] == "daily"
     return {
         "ply": ply,
         "color": "white" if ply % 2 == 0 else "black",
@@ -143,8 +148,10 @@ def _move_facts(conn: sqlite3.Connection, game_id: int, pol_id: int,
         "is_sacrifice": bool(r["is_sac"]),
         "is_only_move": bool(r["is_only_move"]),
         "phase": "opening" if pc >= 28 else "middlegame" if pc >= 16 else "endgame",
-        "clock_ms": clock,
-        "time_trouble": clock is not None and clock < TIME_TROUBLE_MS,
+        "clock_ms": None if is_daily else clock,
+        "move_time_ms": clock if is_daily else None,
+        "time_trouble": (not is_daily) and clock is not None
+                        and clock < TIME_TROUBLE_MS,
         "engine_facts": render(facts),
     }
 

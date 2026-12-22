@@ -22,6 +22,7 @@ registerFr({
   opening: "ouverture", middlegame: "milieu de partie", endgame: "finale",
   "win {before} → {after}%": "gain {before} → {after} %",
   "{clock} left": "{clock} restants",
+  "{clock} on the move": "{clock} sur ce coup",
   "label:": "étiquette :",
   Inaccuracy: "Imprécision", Dubious: "Douteux", Good: "Bon",
   Excellent: "Excellent", Best: "Meilleur",
@@ -56,9 +57,10 @@ function uciSq(line: string | null): [Key, Key] | null {
 }
 
 /** One significant moment: static board + arrows + LLM explanation. */
-export function MomentCard({ mark, move, entry, ownerColor, players, continuation, gameResult, onExplain, onAsk, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd }: {
+export function MomentCard({ mark, move, entry, ownerColor, players, continuation, gameResult, timeClass, onExplain, onAsk, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd }: {
   mark: MomentMark; move: Move; entry: MomentEntry | null;
   ownerColor: "white" | "black" | null;
+  timeClass?: string | null;
   players: Analysis["players"] | undefined;
   continuation: Move[];
   gameResult: string | null;
@@ -81,7 +83,9 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
     bestFrom: best?.[0], bestTo: best?.[1],
   };
   const lossPct = Math.round(100 * (move.wc.loss ?? 0));
-  const clockLow = move.clock_ms != null && move.clock_ms < 30_000;
+  // daily has no running clock: clock_ms is the time SPENT on the move
+  const daily = timeClass === "daily";
+  const clockLow = !daily && move.clock_ms != null && move.clock_ms < 30_000;
   // who made this moment: "you" for the account side, else the player's name
   const isYou = ownerColor != null && mover === ownerColor;
   const whoName = isYou ? t("you") : (players?.[mover]?.name ?? t(mover));
@@ -132,9 +136,11 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
           <span className="text-xs tabular-nums text-muted-foreground">
             {t("win {before} → {after}%", { before: Math.round(100 * move.wc.before), after: Math.round(100 * move.wc.after) })}{lossPct > 0 && <> (−{lossPct}%)</>}
           </span>
-          {move.clock_ms != null && (clockLow
-            ? <Badge variant="outline" className="text-[11px] border-warning text-warning">⏱ {t("{clock} left", { clock: clockText(move.clock_ms) })}</Badge>
-            : <span className="text-xs tabular-nums text-muted-foreground">⏱ {t("{clock} left", { clock: clockText(move.clock_ms) })}</span>)}
+          {move.clock_ms != null && (daily
+            ? <span className="text-xs tabular-nums text-muted-foreground">⏱ {t("{clock} on the move", { clock: clockText(move.clock_ms) })}</span>
+            : clockLow
+              ? <Badge variant="outline" className="text-[11px] border-warning text-warning">⏱ {t("{clock} left", { clock: clockText(move.clock_ms) })}</Badge>
+              : <span className="text-xs tabular-nums text-muted-foreground">⏱ {t("{clock} left", { clock: clockText(move.clock_ms) })}</span>)}
           {LABELS[move.label] && <span className="text-[11px] text-muted-foreground">{t("label:")} {t(LABELS[move.label].name)}</span>}
         </div>
 

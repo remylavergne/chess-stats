@@ -183,6 +183,24 @@ def test_deep_analysis_aggregator(conn):
     assert {"by_phase", "by_clock"} <= set(ctx["error_shape"])
 
 
+def test_error_shape_clock_excludes_daily(client, tmp_path):
+    """The clock-pressure chart must ignore daily games (clock_ms there is
+    per-move elapsed time, not remaining clock)."""
+    import shutil
+    _, db = client
+    copy = tmp_path / "deep_daily.db"
+    shutil.copy(db, copy)
+    conn = open_db(copy)
+    before = da._error_shape(conn, USERNAME, "chesscom_like_v2", 0, None)
+    assert any(b["bucket"] != "no_clock" and b["plies"] > 0
+               for b in before["by_clock"])
+    conn.execute("UPDATE game SET time_class='daily'")
+    conn.commit()
+    after = da._error_shape(conn, USERNAME, "chesscom_like_v2", 0, None)
+    assert after["by_clock"] == []
+    conn.close()
+
+
 def test_deep_analysis_memoized(conn):
     """The report is deterministic and DB-derived: identical arguments hit
     the memo (same object back, zero recompute), and invalidate_deep_cache()

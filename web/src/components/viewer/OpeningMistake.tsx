@@ -46,6 +46,7 @@ export function OpeningRepeatPeek({ repeat, onClose, onOpenGame }: {
 }) {
   return (
     <PlyPeek move={repeatToMove(repeat)} ownerColor={repeatColor(repeat)}
+             timeClass={repeat.time_class}
              players={undefined} sequence={repeat.sequence}
              onOpenGame={onOpenGame} onClose={onClose} />
   );

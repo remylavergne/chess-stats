@@ -447,7 +447,7 @@ def _error_shape(conn: sqlite3.Connection, account: str, policy: str,
             JOIN game g ON g.id = m.game_id
             JOIN game_player gp ON gp.game_id = g.id AND gp.color =
                  (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
-            WHERE gp.player_id = ?{where}
+            WHERE gp.player_id = ?{where} AND g.time_class != 'daily'
             GROUP BY bucket""", (pol, me, *params)).fetchall()
     return {
         "by_phase": [{"phase": r["phase"], "label": r["label"], "n": r["n"]}

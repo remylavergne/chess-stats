@@ -275,7 +275,7 @@ def error_profile(conn: sqlite3.Connection, account: str,
                         ELSE '>30s' END AS bucket,
                    COUNT(*) AS plies, AVG(ml.wc_loss) AS avg_wc_loss,
                    SUM(ml.label IN ('blunder','mistake')) AS big_errors
-            {base} GROUP BY bucket""", (pol, me)).fetchall()
+            {base} AND g.time_class != 'daily' GROUP BY bucket""", (pol, me)).fetchall()
     stage = conn.execute(
         f"""SELECT CAST(m.ply/20 AS INT)*20 AS start_ply, COUNT(*) AS plies,
                    AVG(ml.wc_loss) AS avg_wc_loss,
@@ -362,9 +362,11 @@ def skill_axes(conn: sqlite3.Connection, account: str,
                    SUM(ml.label='mistake') AS mistakes,
                    SUM(ml.label='inaccuracy') AS inaccuracies,
                    SUM(ml.label IN ('best','brilliant')) AS bests,
-                   SUM(m.clock_ms < 30000 AND ml.label IN ('blunder','mistake'))
-                       AS rush_errors,
-                   SUM(m.clock_ms < 30000) AS rush_plies,
+                   SUM(CASE WHEN g.time_class != 'daily' AND m.clock_ms < 30000
+                            AND ml.label IN ('blunder','mistake')
+                            THEN 1 ELSE 0 END) AS rush_errors,
+                   SUM(CASE WHEN g.time_class != 'daily'
+                            AND m.clock_ms < 30000 THEN 1 ELSE 0 END) AS rush_plies,
                    AVG(CASE WHEN ml.wc_before>=0.65 AND ml.wc_loss>=0.03
                             THEN 1.0 ELSE 0.0 END)
                        AS blown
@@ -954,7 +956,8 @@ def _repeat_detail(conn: sqlite3.Connection, me: int, pol_id: int,
               WHERE ml.label IN ('blunder','mistake')
            )
            SELECT e.game_id, g.start_utc, m.ply,
-                  m.clock_ms, ml.label, ml.wc_before, ml.wc_after, ml.wc_loss,
+                  m.clock_ms, g.time_class, ml.label, ml.wc_before,
+                  ml.wc_after, ml.wc_loss,
                   ml.reason,
                   coalesce(ev.pv, json_extract(ml.reason,'$.engine_line'))
                       AS best_line,
@@ -987,6 +990,7 @@ def _repeat_detail(conn: sqlite3.Connection, me: int, pol_id: int,
         "wc_after": round(row["wc_after"], 3),
         "wc_loss": round(row["wc_loss"], 3),
         "clock_ms": row["clock_ms"],
+        "time_class": row["time_class"],
         "best_line": row["best_line"] or reason.get("engine_line"),
         "example_game_id": row["game_id"],
         "example_start_utc": row["start_utc"],
