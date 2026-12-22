@@ -179,7 +179,7 @@ function PlayerCard({ a, color, linked, onCheck }: {
           )}
         </div>
         <div className="text-xs text-muted-foreground tabular-nums">
-          {p?.rating ?? "—"}{clock != null && <> · {t("{clock} left", { clock: clockText(clock) })}</>}
+          {p?.rating ?? "—"}{clock != null && a.time_class !== "daily" && <> · {t("{clock} left", { clock: clockText(clock) })}</>}
         </div>
       </div>
       <span className="ml-auto text-lg" aria-hidden>{glyph}</span>
@@ -506,6 +506,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
             <MomentCard key={m.ply} mark={m} move={mv}
                         entry={moments[m.ply] ?? null}
                         ownerColor={a.owner_color}
+                        timeClass={a.time_class}
                         players={a.players}
                         continuation={a.moves.filter(x => x.ply >= mv.ply)}
                         gameResult={a.result}
@@ -539,6 +540,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
       {peekPly != null && moveByPly.get(peekPly) && (
         <PlyPeek move={moveByPly.get(peekPly)!}
                  ownerColor={a.owner_color}
+                 timeClass={a.time_class}
                  players={a.players}
                  sequence={a.moves.filter((m) => m.ply <= peekPly)
                    .map((m) => ({ ply: m.ply, san: m.san }))}

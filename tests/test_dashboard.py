@@ -308,6 +308,25 @@ def test_skill_axes_ignore_tiny_games(client, tmp_path):
     assert after == base
 
 
+def test_clock_pressure_stats_exclude_daily(client, tmp_path):
+    """daily clock_ms is per-move elapsed time, not a running clock: daily
+    games must not feed the clock-pressure buckets nor the time-management
+    axis."""
+    import shutil
+    _, db = client
+    copy = tmp_path / "daily_clock.db"
+    shutil.copy(db, copy)
+    conn = open_db(copy)
+    before = stats.error_profile(conn, USERNAME)["by_clock"]
+    assert any(b["bucket"] != "no_clock" and b["plies"] > 0 for b in before)
+    conn.execute("UPDATE game SET time_class='daily'")
+    conn.commit()
+    assert stats.error_profile(conn, USERNAME)["by_clock"] == []
+    axes = {a["key"] for a in stats.skill_axes(conn, USERNAME)["axes"]}
+    assert "composure" not in axes
+    conn.close()
+
+
 def test_rating_trend_estimates(client):
     c, db = client
     p = c.get("/dashboard/rating", params={"account": USERNAME}).json()

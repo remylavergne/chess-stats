@@ -5,6 +5,16 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-22
+- **Daily games show time spent on the move, not a fake clock** —
+  chess.com daily games have no running clock: `[%clk]` there is the
+  per-move elapsed time (store as `clock_ms`). It was displayed as
+  "X left" everywhere, so daily moments always showed a few seconds left.
+  Now daily moments/PlyPeek show "⏱ X on the move" (FR "sur ce coup"), no
+  low-clock warning; game-page player cards hide the clock for daily;
+  the coach facts (`_move_facts`) set `time_trouble=false` and expose the
+  elapsed time as `move_time_ms` (not `clock_ms`); the clock-pressure
+  buckets in `stats.error_profile`, the time-management skill axis and
+  `deep_analysis._error_shape` exclude daily games.
 - **Two accuracy charts on the dashboard**
   - **accuracy — chess.com posted vs our accuracy** (after the Elo chart):
     one point per game — chess.com's own published accuracy

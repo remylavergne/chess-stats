@@ -71,7 +71,7 @@ CHAT_LANGUAGE_RULE = {
 # moments; 15 fields each ≈ 2.3 KB per moment after the FEN strip)
 MOMENT_KEYS = ("ply", "color", "san", "label", "kind", "wc_loss_pct",
                "engine_best_san", "engine_line_san", "phase", "clock_ms",
-               "time_trouble", "is_sacrifice")
+               "move_time_ms", "time_trouble", "is_sacrifice")
 # a game's debrief can carry dozens of moments (long games: 30+); the chat
 # keeps the 12 costliest — same ceiling as coach.MAX_MOMENTS — so the game
 # section alone can never blow the pack budget. The focus move travels in

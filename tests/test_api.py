@@ -599,6 +599,35 @@ def test_moment_payload_facts(client, monkeypatch):
     assert payload["owner_color"] in ("white", "black")
 
 
+def test_daily_move_time_is_spent_not_clock(client, tmp_path):
+    """daily has no running clock: chess.com [%clk] is the time SPENT on the
+    move. Coach facts must not report it as a remaining clock nor flag it as
+    clock pressure."""
+    import shutil
+    c, db = client
+    g = _narratable_game(c)
+    a = c.get(f"/games/{g['id']}/analysis").json()
+    mm = a["moments"][0]
+    copy = tmp_path / "daily_facts.db"
+    shutil.copy(db, copy)
+    conn = open_db(copy)
+    pol_id, run_id = coach.resolve_run(conn, g["id"], "chesscom_like_v2")
+    conn.execute("UPDATE move SET clock_ms=5000 WHERE game_id=? AND ply=?",
+                 (g["id"], mm["ply"]))
+    conn.execute("UPDATE game SET time_class='rapid' WHERE id=?", (g["id"],))
+    conn.commit()
+    fast = coach._move_facts(conn, g["id"], pol_id, run_id, mm["ply"])
+    assert fast["clock_ms"] == 5000 and fast["time_trouble"] is True
+    assert fast["move_time_ms"] is None
+    conn.execute("UPDATE game SET time_class='daily' WHERE id=?", (g["id"],))
+    conn.commit()
+    daily = coach._move_facts(conn, g["id"], pol_id, run_id, mm["ply"])
+    assert daily["clock_ms"] is None
+    assert daily["move_time_ms"] == 5000
+    assert daily["time_trouble"] is False
+    conn.close()
+
+
 def client_db(client) -> str:
     return client[1]
 
