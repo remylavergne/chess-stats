@@ -7,7 +7,7 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
 ## 2026-12-22
 - **Two accuracy charts on the dashboard**
   - **accuracy — chess.com posted vs our accuracy** (after the Elo chart):
-    monthly mean of chess.com's own published accuracy
+    one point per game — chess.com's own published accuracy
     (`game.source_extra.accuracies`, present on ~half the games) against
     our chess.com-style formula recomputed on the same matched games; the
     header shows `posted − ours` (e.g. −1.9 pts on 263 rapid games).
@@ -23,6 +23,11 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
     tile + chart legend + repertoire header, games list chip, game-page
     accuracy card, share card — with a tooltip saying it is the lila
     formula recomputed locally, not a number published by lichess.
+- **Games list ordered by when the game finished** — the list sorted by
+  `start_utc`, so a daily game started days earlier but finished today was
+  buried on page 2 of the "all" speed list (and under its start date);
+  it now sorts by `COALESCE(end_utc, start_utc)` and the card shows the end
+  date, so a just-finished daily game appears at the top of "all".
 
 ## 2026-12-20
 - **Menu badges are now "to acknowledge"** — the numbers on the nav

@@ -203,7 +203,7 @@ function GameCard({ g, onOpen, onFav }: {
           <SiteIcon site={g.source} className="size-4" />
           <TimeClassBadge timeClass={g.time_class} timeControl={g.time_control}
                           className="text-[10px] px-1.5 py-0" />
-          <span className="text-[11px] text-muted-foreground tabular-nums">{when(g.start_utc, locale)}</span>
+          <span className="text-[11px] text-muted-foreground tabular-nums">{when(g.end_utc ?? g.start_utc, locale)}</span>
           {g.last_opened_utc == null && (
             <span title={t("you have not opened this game yet")}
                   className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"

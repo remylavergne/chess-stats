@@ -185,6 +185,35 @@ def test_games_list_context_and_aggregates(client):
     assert rapid["games"] <= cnt
 
 
+def test_games_list_orders_by_end_time(client):
+    """A daily game started days before but finished last belongs at the top of
+    the 'all' list — sorting by start_utc buried it under newer rapid/blitz
+    games, so it only showed up when picking the daily filter."""
+    c, db = client
+    conn = open_db(db)
+    pid = conn.execute("SELECT self_player_id FROM account WHERE username=?",
+                       (USERNAME,)).fetchone()[0]
+    # starts before every fixture game, ends after every fixture game
+    conn.execute(
+        "INSERT INTO game (id, source, source_game_id, rules, time_class,"
+        " start_utc, end_utc, result) VALUES (?,?,?,?,?,?,?,?)",
+        (99001, "chesscom", "daily-order-test", "chess", "daily",
+         1000000000000, 4102444800000, "white"))
+    conn.execute("INSERT INTO game_player (game_id, player_id, color)"
+                 " VALUES (?,?,?)", (99001, pid, "white"))
+    conn.commit()
+    try:
+        rows = c.get("/games",
+                     params={"account": USERNAME, "limit": 5}).json()
+        assert rows[0]["id"] == 99001
+        assert rows[0]["time_class"] == "daily"
+    finally:
+        conn.execute("DELETE FROM game_player WHERE game_id=99001")
+        conn.execute("DELETE FROM game WHERE id=99001")
+        conn.commit()
+        conn.close()
+
+
 def test_favorite_toggle(client):
     """★ favorites are per-account: POST/DELETE /games/{id}/favorite flips
     `favorited` on the list rows and the analysis payload; both idempotent;

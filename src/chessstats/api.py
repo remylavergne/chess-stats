@@ -525,7 +525,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         if flag in ("flagged", "clear"):
             # the fair-play verdict is an engine judgment computed in Python:
             # resolve the matching ids first, then page over them (the list is
-            # already in start_utc DESC order)
+            # already in end_utc DESC order)
             page_ids = _game_flagged_clear_ids(conn, account, time_class, site,
                                                result, analysis, debrief, seen,
                                                fav, q, policy, flag)
@@ -536,12 +536,12 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             rows = conn.execute(
                 f"SELECT {_GN_COLS} {_GN_LIST_FROM}"
                 f" WHERE g.id IN ({pm})"
-                f" ORDER BY g.start_utc DESC, g.id DESC",
+                f" ORDER BY COALESCE(g.end_utc, g.start_utc) DESC, g.id DESC",
                 page_ids).fetchall()
         else:
             rows = conn.execute(
                 f"SELECT {_GN_COLS} {_GN_LIST_FROM} {clause}"
-                f" ORDER BY g.start_utc DESC, g.id DESC"
+                f" ORDER BY COALESCE(g.end_utc, g.start_utc) DESC, g.id DESC"
                 f" LIMIT ? OFFSET ?", [*params, limit, offset]).fetchall()
         games = [dict(r) for r in rows]
         if not games:
@@ -2734,7 +2734,9 @@ def _game_flagged_clear_ids(conn: sqlite3.Connection, account: Optional[str],
     `want` ("flagged" = watch-or-worse, "clear" = clean). The level is an
     engine-outlier verdict computed in Python, so this pulls the candidate
     games, scores them through the (prewarmed) fair-play cache, and keeps the
-    ones whose strict level matches. Returned in list order (start_utc DESC).
+    ones whose strict level matches. Returned in list order (finished last
+    first: end_utc when known — a daily game just finished belongs at the top
+    even if it started days earlier — falling back to start_utc).
     """
     where, params, me = _game_list_where(conn, account, time_class, site,
                                          result, analysis, debrief, seen,
@@ -2746,7 +2748,8 @@ def _game_flagged_clear_ids(conn: sqlite3.Connection, account: Optional[str],
         f"        WHERE s.game_id=g.id AND s.status='complete') AS analyzed,"
         f" gpw.player_id AS wpid, gpb.player_id AS bpid"
         f" {_GN_LIST_FROM} {clause}"
-        f" ORDER BY g.start_utc DESC, g.id DESC", params).fetchall()
+        f" ORDER BY COALESCE(g.end_utc, g.start_utc) DESC, g.id DESC",
+        params).fetchall()
     analyzed = [r["id"] for r in rows if r["analyzed"]]
     if not analyzed:
         return []
