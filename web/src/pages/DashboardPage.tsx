@@ -40,12 +40,12 @@ registerFr({
   // headline KPIs
   "errors / game": "erreurs / partie",
   "best move %": "% de meilleur coup",
-  "accuracy (lichess)": "précision (lichess)",
+  "accuracy (lichess formula)": "précision (formule lichess)",
   "not computed": "non calculée",
   "the whole page follows these filters": "toute la page suit ces filtres",
   "speed + window narrow every card below; the window counts your last N months of games, not calendar months.":
     "cadence + période restreignent toutes les cartes ci-dessous ; la période compte vos N derniers mois de parties, pas les mois civils.",
-  "accuracy / accuracy (lichess)": "précision / précision (lichess)",
+  "accuracy / accuracy (lichess formula)": "précision / précision (formule lichess)",
   "your average game — White and Black counted equally — computed locally from the engine pass; open any game and its \"how to read this\" for the exact formula.":
     "votre partie moyenne — blancs et noirs comptés pareil — calculée localement à partir du passage du moteur ; ouvrez n'importe quelle partie et son « comment lire ceci » pour la formule exacte.",
   "share of all your moves where you played Stockfish's top choice.":
@@ -64,7 +64,6 @@ registerFr({
 
   // week-over-week progress strip
   accuracy: "précision",
-  "lich acc": "préc. lich",
   "errors/game": "erreurs/partie",
   "one-ply misses/game": "coups à 1 ply manqués/partie",
   score: "score",
@@ -107,7 +106,9 @@ registerFr({
   Good: "Bon", Excellent: "Excellent", Best: "Meilleur", Brilliant: "Magnifique",
   blunders: "gaffes", mistakes: "erreurs",
   opponent: "adversaire",
-  "lichess-scale accuracy": "précision à l’échelle lichess",
+  "lichess-formula accuracy — the lila formula recomputed locally from our engine evaluations, not a number published by lichess":
+    "précision formule lichess — la formule lila recalculée localement sur nos évaluations moteur, pas un chiffre publié par lichess",
+  "lichess formula": "formule lichess",
 
   // real-elo card
   "real elo — {cl}, last 3 months": "Elo réel — {cl}, 3 derniers mois",
@@ -182,6 +183,25 @@ registerFr({
   "one point per month": "un point par mois",
   "the mean accuracy of the games you played that month — a quiet month still gets its point; months with few games bounce more.":
     "la précision moyenne des parties jouées ce mois-ci — un mois calme a quand même son point ; les mois avec peu de parties bougent plus.",
+
+  // accuracy — chess.com posted vs our accuracy
+  "accuracy — chess.com posted vs our accuracy": "précision — chess.com publié vs la nôtre",
+  "posted − ours": "publié − nous",
+  "our accuracy": "notre précision",
+  "the monthly mean of the accuracy chess.com published, on the games where chess.com reports it.":
+    "la moyenne mensuelle de la précision publiée par chess.com, sur les parties où chess.com la donne.",
+  "our chess.com-style formula recomputed on the same games from the engine pass — it should hug the posted line; the gap is computed on the matched games only.":
+    "notre formule type chess.com recalculée sur les mêmes parties à partir du passage moteur — elle doit épouser la courbe publiée ; l’écart est calculé sur les seules parties où les deux valeurs existent.",
+  "only chess.com publishes a per-game accuracy; lichess' API gives none, so its games have no grey line (our lichess-style formula is computed locally below).":
+    "seul chess.com publie une précision par partie ; l’API de lichess n’en donne aucune, donc ses parties n’ont pas de courbe grise (notre formule type lichess est calculée localement plus bas).",
+
+  // accuracy by platform
+  "accuracy by platform": "précision par plateforme",
+  "the mean accuracy of your games that month, split by the site they were played on — same formula on both sides, so a gap reflects how you play there (pool, format, habits), not the scorer.":
+    "la précision moyenne de vos parties ce mois-ci, réparties selon le site où elles ont été jouées — même formule des deux côtés, donc un écart reflète votre façon de jouer là-bas (adversaires, format, habitudes), pas le barème.",
+  "few games": "peu de parties",
+  "a platform line with 1–2 games that month swings hard; hover a point to read the values.":
+    "une courbe avec 1–2 parties ce mois-là bouge beaucoup ; survolez un point pour lire les valeurs.",
 
   // move quality distribution card
   "move quality distribution": "répartition des coups par qualité",
@@ -344,7 +364,7 @@ function Term({ label, tip, value }: { label: string; tip: string; value: ReactN
 // newest game. errors_per_game is lower-is-better (hence the sign flip).
 const DELTA_SPEC: { k: string; label: string; unit: string; higherBetter: boolean }[] = [
   { k: "accuracy", label: "accuracy", unit: "", higherBetter: true },
-  { k: "lichess_accuracy", label: "lich acc", unit: "", higherBetter: true },
+  { k: "lichess_accuracy", label: "lichess formula", unit: "", higherBetter: true },
   { k: "errors_per_game", label: "errors/game", unit: "", higherBetter: false },
   { k: "depth1_per_game", label: "one-ply misses/game", unit: "", higherBetter: false },
   { k: "score_pct", label: "score", unit: "%", higherBetter: true },
@@ -489,6 +509,50 @@ export function DashboardPage({ user, onOpen, onOpenOpening }: {
     }));
   }, [trend, locale]);
 
+  // chess.com games with a posted accuracy: monthly averages of both numbers
+  // on the SAME matched games, plus the overall posted-minus-ours gap
+  const postedAcc = useMemo(() => {
+    const matched = trend.filter((p) => p.source === "chesscom" && p.posted_accuracy != null);
+    const gaps = matched.map((p) => (p.posted_accuracy as number) - p.accuracy);
+    const byMonth = new Map<string, { posted: number[]; ours: number[] }>();
+    for (const pt of matched) {
+      const k = monthKey(pt.start_utc, locale);
+      const e = byMonth.get(k) ?? { posted: [], ours: [] };
+      e.posted.push(pt.posted_accuracy as number);
+      e.ours.push(pt.accuracy);
+      byMonth.set(k, e);
+    }
+    return {
+      series: [...byMonth.entries()].map(([month, v]) => ({
+        month,
+        posted: +(v.posted.reduce((a, b) => a + b, 0) / v.posted.length).toFixed(1),
+        accuracy: +(v.ours.reduce((a, b) => a + b, 0) / v.ours.length).toFixed(1),
+        games: v.posted.length,
+      })),
+      nPosted: gaps.length,
+      gap: gaps.length ? +(gaps.reduce((a, b) => a + b, 0) / gaps.length).toFixed(1) : null,
+    };
+  }, [trend, locale]);
+
+  // monthly accuracy split by the platform the games were played on
+  const platMonthly = useMemo(() => {
+    const byMonth = new Map<string, { chesscom: number[]; lichess: number[] }>();
+    for (const pt of trend) {
+      const k = monthKey(pt.start_utc, locale);
+      const e = byMonth.get(k) ?? { chesscom: [], lichess: [] };
+      if (pt.source === "lichess") e.lichess.push(pt.accuracy);
+      else e.chesscom.push(pt.accuracy);
+      byMonth.set(k, e);
+    }
+    return [...byMonth.entries()].map(([month, v]) => ({
+      month,
+      chesscom: v.chesscom.length
+        ? +(v.chesscom.reduce((a, b) => a + b, 0) / v.chesscom.length).toFixed(1) : undefined,
+      lichess: v.lichess.length
+        ? +(v.lichess.reduce((a, b) => a + b, 0) / v.lichess.length).toFixed(1) : undefined,
+    }));
+  }, [trend, locale]);
+
   const labelOrder = ["brilliant", "best", "excellent", "good", "inaccuracy", "mistake", "blunder"] as Label[];
   const taxonomy = labelOrder
     .map((l) => ({ label: l, name: t(LABELS[l].name), n: ov?.label_counts[l] ?? 0, fill: LABELS[l].bg }))
@@ -518,7 +582,7 @@ export function DashboardPage({ user, onOpen, onOpenOpening }: {
         <StatTile label={t("accuracy")} Icon={Target} color="var(--chart-4)" value={ov
               ? (((ov.accuracy.white ?? 0) + (ov.accuracy.black ?? 0)) / 2).toFixed(1) : "—"}
               sub={ov ? t("white {w} · black {b}", { w: ov.accuracy.white, b: ov.accuracy.black }) : undefined} />
-        <StatTile label={t("accuracy (lichess)")} Icon={Gauge} color="var(--chart-5)" value={ov?.lichess_accuracy
+        <StatTile label={t("accuracy (lichess formula)")} Icon={Gauge} color="var(--chart-5)" value={ov?.lichess_accuracy
               ? (((ov.lichess_accuracy.white ?? 0) + (ov.lichess_accuracy.black ?? 0)) / 2).toFixed(1) : "—"}
               sub={ov?.lichess_accuracy ? t("white {w} · black {b}", { w: ov.lichess_accuracy.white, b: ov.lichess_accuracy.black }) : t("not computed")} />
         <StatTile label={t("errors / game")} Icon={AlertTriangle} color="var(--chart-1)" value={ov ? String(ov.big_errors_per_game) : "—"} />
@@ -527,7 +591,7 @@ export function DashboardPage({ user, onOpen, onOpenOpening }: {
 
       <How storeKey="chessstats.how.head">
         <Def term={t("the whole page follows these filters")}>{t("speed + window narrow every card below; the window counts your last N months of games, not calendar months.")}</Def>
-        <Def term={t("accuracy / accuracy (lichess)")}>{t("your average game — White and Black counted equally — computed locally from the engine pass; open any game and its \"how to read this\" for the exact formula.")}</Def>
+        <Def term={t("accuracy / accuracy (lichess formula)")}>{t("your average game — White and Black counted equally — computed locally from the engine pass; open any game and its \"how to read this\" for the exact formula.")}</Def>
         <Def term={t("best move %")}>{t("share of all your moves where you played Stockfish's top choice.")}</Def>
         <Def term={t("errors / game")}>{t("big errors only (inaccuracies excluded), per game.")}</Def>
         <Def term={t("chess.com rating / lichess rating")}>{t("the rating each platform publishes for you today — the time class you play most there, fetched live and cached 6 h.")}</Def>
@@ -699,6 +763,50 @@ export function DashboardPage({ user, onOpen, onOpenOpening }: {
         </CardContent>
       </Card>
 
+      {/* accuracy: chess.com posted vs our formula */}
+      <Card>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 py-3">
+          <div className="flex items-center gap-3">
+            <CardTitle className="text-base">{t("accuracy — chess.com posted vs our accuracy")}</CardTitle>
+            {postedAcc.gap != null && (
+              <span className="text-xs text-muted-foreground">
+                {t("posted − ours")} {postedAcc.gap > 0 ? "+" : ""}{postedAcc.gap} pts
+                {" · "}{t("{n} games", { n: postedAcc.nPosted })}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Segmented label={t("window")} value={String(months)}
+                       onChange={(v) => setMonths(Number(v))} options={windowOpts(t)} />
+            <Segmented value={tc} onChange={setTc} options={speedOpts(t)} />
+          </div>
+        </CardHeader>
+        <CardContent className="h-56 sm:h-64">
+          {postedAcc.series.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("no games in window")}</p>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={postedAcc.series} margin={{ top: 5, right: 10, bottom: 0, left: -15 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+                <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }}
+                         labelStyle={{ color: "var(--foreground)" }} />
+                <Line type="monotone" dataKey="posted" name="chess.com" stroke="var(--muted-foreground)" strokeWidth={1.5} dot={{ r: 2.5 }} />
+                <Line type="monotone" dataKey="accuracy" name={t("our accuracy")} stroke="var(--primary)" strokeWidth={2} dot={{ r: 2.5 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+        </CardContent>
+        <CardContent className="pt-0">
+          <How storeKey="chessstats.how.accposted">
+            <Def term={t("grey line")}>{t("the monthly mean of the accuracy chess.com published, on the games where chess.com reports it.")}</Def>
+            <Def term={t("coloured line")}>{t("our chess.com-style formula recomputed on the same games from the engine pass — it should hug the posted line; the gap is computed on the matched games only.")}</Def>
+            <Def term="lichess">{t("only chess.com publishes a per-game accuracy; lichess' API gives none, so its games have no grey line (our lichess-style formula is computed locally below).")}</Def>
+          </How>
+        </CardContent>
+      </Card>
+
       {/* skill profile: radar of your average game (0 = your worst game on
           that axis, 100 = your best) + monthly trend of each weakness */}
       {axes && axes.axes.length > 0 && (() => {
@@ -830,6 +938,36 @@ export function DashboardPage({ user, onOpen, onOpenOpening }: {
         </CardContent>
       </Card>
 
+      {/* accuracy by platform */}
+      <Card>
+        <CardHeader className="py-3">
+          <CardTitle className="text-base">{t("accuracy by platform")}</CardTitle>
+        </CardHeader>
+        <CardContent className="h-64">
+          {platMonthly.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("no games in window")}</p>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={platMonthly} margin={{ top: 5, right: 10, bottom: 0, left: -15 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+                <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }}
+                         labelStyle={{ color: "var(--foreground)" }} />
+                <Line type="monotone" dataKey="chesscom" name="chess.com" stroke="var(--primary)" strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                <Line type="monotone" dataKey="lichess" name="lichess" stroke="var(--c2, #22c55e)" strokeWidth={2} dot={{ r: 3 }} connectNulls />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+        </CardContent>
+        <CardContent className="pt-0">
+          <How storeKey="chessstats.how.platacc">
+            <Def term={t("one point per month")}>{t("the mean accuracy of your games that month, split by the site they were played on — same formula on both sides, so a gap reflects how you play there (pool, format, habits), not the scorer.")}</Def>
+            <Def term={t("few games")}>{t("a platform line with 1–2 games that month swings hard; hover a point to read the values.")}</Def>
+          </How>
+        </CardContent>
+      </Card>
+
       {/* accuracy over time */}
       <Card>
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 py-3">
@@ -850,7 +988,7 @@ export function DashboardPage({ user, onOpen, onOpenOpening }: {
                 <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }}
                          labelStyle={{ color: "var(--foreground)" }} />
                 <Line type="monotone" dataKey="accuracy" name={t("accuracy")} stroke="var(--primary)" strokeWidth={2} dot={{ r: 3 }} />
-                <Line type="monotone" dataKey="lichess_accuracy" name={t("accuracy (lichess)")} stroke="var(--c2, #22c55e)" strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                <Line type="monotone" dataKey="lichess_accuracy" name={t("accuracy (lichess formula)")} stroke="var(--c2, #22c55e)" strokeWidth={2} dot={{ r: 3 }} connectNulls />
               </LineChart>
             </ResponsiveContainer>
           )}
@@ -874,7 +1012,7 @@ export function DashboardPage({ user, onOpen, onOpenOpening }: {
                 <TableHead className="text-right">{t("games")}</TableHead>
                 <TableHead className="text-right">{t("score")}</TableHead>
                 <TableHead className="text-right" title={t("chess.com-style accuracy")}>{t("acc")}</TableHead>
-                <TableHead className="text-right" title={t("lichess-scale accuracy")}>{t("lichess")}</TableHead>
+                <TableHead className="text-right" title={t("lichess-formula accuracy — the lila formula recomputed locally from our engine evaluations, not a number published by lichess")}>{t("lichess formula")}</TableHead>
                 <TableHead className="text-right">{t("err/game")}</TableHead>
                 <TableHead className="text-right">{t("leaves book")}</TableHead>
               </TableRow>

@@ -475,6 +475,16 @@ Dates refer to when it shipped (see CHANGELOG.md).
   opponent band (rating *gap*, so a rating climb doesn't smear history).
   *Use: see whether points leak to games you should convert.*
 - **Rating** — posted rating vs the app's own Elo model ("real elo" trend).
+- **Accuracy — chess.com posted vs our accuracy** (2026-12-22) — monthly
+  mean of the accuracy chess.com itself published (`source_extra.accuracies`,
+  present on ~half the games) against our chess.com-style formula on the
+  same matched games; header shows `posted − ours` and the matched count.
+  *Use: check our scorer against the site's own — it hugs it (≈ −1.9 pts
+  on average). Only chess.com publishes per-game accuracy; lichess' API
+  gives none, so the lichess-style number stays our local lila recompute.*
+- **Accuracy by platform** (2026-12-22) — monthly mean accuracy split by
+  the site each game was played on (chess.com vs lichess), same formula
+  on both sides. *Use: see whether you play better on one platform.*
 - **Skill profile + monthly skill trend** — per-axis (openings, tactics-ish
   error types…) radar/axes and month-over-month movement.
 - **Accuracy over time** + **move-quality distribution** + **error rate under

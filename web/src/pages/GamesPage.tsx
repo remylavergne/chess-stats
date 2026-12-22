@@ -46,8 +46,9 @@ registerFr({
   accuracy: "précision",
   pending: "en attente",
   "unknown opening": "ouverture inconnue",
-  "lichess-scale accuracy": "précision à l’échelle lichess",
-  lich: "lich",
+  "lichess-formula accuracy — the lila formula recomputed locally from our engine evaluations, not a number published by lichess":
+    "précision formule lichess — la formule lila recalculée localement sur nos évaluations moteur, pas un chiffre publié par lichess",
+  "lichess formula": "formule lichess",
   blunders: "gaffes",
   mistakes: "erreurs",
   "no blunders or mistakes": "aucune gaffe ni erreur",
@@ -74,7 +75,7 @@ registerFr({
   "games per site (in the current filter)": "parties par site (filtre actuel)",
   score: "score",
   "avg acc": "préc. moy.",
-  "avg lich": "lich moy.",
+  "avg lichess formula": "moy. formule lichess",
   errors: "erreurs",
   "/game": "/partie",
   "blunders + mistakes per game": "gaffes + erreurs par partie",
@@ -262,9 +263,9 @@ function GameCard({ g, onOpen, onFav }: {
         {/* secondary metrics as soft chips */}
         <div className="flex items-center gap-1.5 flex-wrap">
           {g.lichess_accuracy != null && (
-            <span title={t("lichess-scale accuracy")}
+            <span title={t("lichess-formula accuracy — the lila formula recomputed locally from our engine evaluations, not a number published by lichess")}
                   className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground tabular-nums">
-              {t("lich")} {g.lichess_accuracy.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+              {t("lichess formula")} {g.lichess_accuracy.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
             </span>
           )}
           {!!g.blunders && (
@@ -549,7 +550,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
               <span>{t("avg acc")} <b style={{ color: accColor(stats.avg_accuracy) }}>{stats.avg_accuracy.toLocaleString(locale)}</b></span>
             )}
             {stats.avg_lichess_accuracy != null && (
-              <span title={t("lichess-scale accuracy")}>{t("avg lich")} <b>{stats.avg_lichess_accuracy.toLocaleString(locale)}</b></span>
+              <span title={t("lichess-formula accuracy — the lila formula recomputed locally from our engine evaluations, not a number published by lichess")}>{t("avg lichess formula")} <b>{stats.avg_lichess_accuracy.toLocaleString(locale)}</b></span>
             )}
             {stats.errors_per_game != null && (
               <span title={t("blunders + mistakes per game")}>

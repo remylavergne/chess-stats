@@ -152,6 +152,44 @@ def test_accuracy_trend_matches_python_model(client):
                             params={"account": USERNAME, "months": 12}).json(), list)
 
 
+def test_accuracy_trend_posted_accuracy(client):
+    """Rows carry their platform; chess.com's posted accuracy comes from
+    source_extra.accuracies for self's color; lichess never has one."""
+    c, db = client
+    conn = open_db(db)
+    row = conn.execute(
+        "SELECT g.id, gp.color FROM game g"
+        " JOIN game_player gp ON gp.game_id=g.id"
+        " JOIN player p ON p.id=gp.player_id"
+        " WHERE p.kind='self' AND g.source='chesscom'"
+        " ORDER BY g.start_utc LIMIT 1").fetchone()
+    assert row is not None
+    conn.execute("UPDATE game SET source_extra=? WHERE id=?",
+                 ('{"accuracies": {"white": 61.2, "black": 47.8}}', row["id"]))
+    conn.commit()
+    conn.close()
+    trend = c.get("/dashboard/accuracy", params={"account": USERNAME}).json()
+    mine = next(t for t in trend if t["game_id"] == row["id"])
+    assert mine["source"] == "chesscom"
+    assert mine["posted_accuracy"] == (61.2 if row["color"] == "white" else 47.8)
+    assert all(t["source"] == "chesscom" for t in trend)
+    # a chess.com game with no accuracies in its extra -> None
+    conn = open_db(db)
+    other = conn.execute(
+        "SELECT g.id FROM game g JOIN game_player gp ON gp.game_id=g.id"
+        " JOIN player p ON p.id=gp.player_id"
+        " WHERE p.kind='self' AND g.id<>? ORDER BY g.start_utc LIMIT 1",
+        (row["id"],)).fetchone()
+    conn.execute("UPDATE game SET source_extra='{}' WHERE id=?", (other["id"],))
+    conn.commit()
+    conn.close()
+    trend = c.get("/dashboard/accuracy", params={"account": USERNAME}).json()
+    assert next(t for t in trend if t["game_id"] == other["id"])["posted_accuracy"] is None
+    assert stats._posted_accuracy(
+        "lichess", '{"accuracies": {"white": 50, "black": 50}}', "white") is None
+    assert stats._posted_accuracy("chesscom", "not json", "white") is None
+
+
 def test_repertoire_rows(client):
     c, _ = client
     rows = c.get("/dashboard/openings", params={"account": USERNAME}).json()

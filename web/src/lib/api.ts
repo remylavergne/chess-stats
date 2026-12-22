@@ -191,7 +191,9 @@ export interface PlatformRating {
 }
 export interface TrendPoint {
   game_id: number; start_utc: number; time_class: string; color: string;
-  rating: number | null; accuracy: number; plies: number;
+  source: string;
+  rating: number | null; accuracy: number; posted_accuracy: number | null;
+  plies: number;
   lichess_accuracy: number | null;
   blunders: number; mistakes: number;
   result: "win" | "draw" | "loss";
