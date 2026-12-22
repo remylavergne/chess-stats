@@ -188,8 +188,8 @@ registerFr({
   "accuracy — chess.com posted vs our accuracy": "précision — chess.com publié vs la nôtre",
   "posted − ours": "publié − nous",
   "our accuracy": "notre précision",
-  "the monthly mean of the accuracy chess.com published, on the games where chess.com reports it.":
-    "la moyenne mensuelle de la précision publiée par chess.com, sur les parties où chess.com la donne.",
+  "one dot per game where chess.com published its accuracy — grey = chess.com's posted number, coloured = our chess.com-style formula recomputed on that same game.":
+    "un point par partie où chess.com a publié sa précision — gris = le chiffre publié par chess.com, coloré = notre formule type chess.com recalculée sur cette même partie.",
   "our chess.com-style formula recomputed on the same games from the engine pass — it should hug the posted line; the gap is computed on the matched games only.":
     "notre formule type chess.com recalculée sur les mêmes parties à partir du passage moteur — elle doit épouser la courbe publiée ; l’écart est calculé sur les seules parties où les deux valeurs existent.",
   "only chess.com publishes a per-game accuracy; lichess' API gives none, so its games have no grey line (our lichess-style formula is computed locally below).":
@@ -509,30 +509,22 @@ export function DashboardPage({ user, onOpen, onOpenOpening }: {
     }));
   }, [trend, locale]);
 
-  // chess.com games with a posted accuracy: monthly averages of both numbers
+  // chess.com games with a posted accuracy: per-game points of both numbers
   // on the SAME matched games, plus the overall posted-minus-ours gap
   const postedAcc = useMemo(() => {
     const matched = trend.filter((p) => p.source === "chesscom" && p.posted_accuracy != null);
     const gaps = matched.map((p) => (p.posted_accuracy as number) - p.accuracy);
-    const byMonth = new Map<string, { posted: number[]; ours: number[] }>();
-    for (const pt of matched) {
-      const k = monthKey(pt.start_utc, locale);
-      const e = byMonth.get(k) ?? { posted: [], ours: [] };
-      e.posted.push(pt.posted_accuracy as number);
-      e.ours.push(pt.accuracy);
-      byMonth.set(k, e);
-    }
     return {
-      series: [...byMonth.entries()].map(([month, v]) => ({
-        month,
-        posted: +(v.posted.reduce((a, b) => a + b, 0) / v.posted.length).toFixed(1),
-        accuracy: +(v.ours.reduce((a, b) => a + b, 0) / v.ours.length).toFixed(1),
-        games: v.posted.length,
+      series: matched.map((p) => ({
+        start_utc: p.start_utc,
+        posted: p.posted_accuracy as number,
+        accuracy: p.accuracy,
+        diff: +((p.posted_accuracy as number) - p.accuracy).toFixed(1),
       })),
       nPosted: gaps.length,
       gap: gaps.length ? +(gaps.reduce((a, b) => a + b, 0) / gaps.length).toFixed(1) : null,
     };
-  }, [trend, locale]);
+  }, [trend]);
 
   // monthly accuracy split by the platform the games were played on
   const platMonthly = useMemo(() => {
@@ -788,19 +780,23 @@ export function DashboardPage({ user, onOpen, onOpenOpening }: {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={postedAcc.series} margin={{ top: 5, right: 10, bottom: 0, left: -15 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
+                <XAxis dataKey="start_utc" scale="time" type="number" domain={["dataMin", "dataMax"]}
+                       minTickGap={28}
+                       tickFormatter={(ms: number) => new Date(ms).toLocaleDateString(locale, { month: "short", year: "2-digit" })}
+                       tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
                 <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
                 <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }}
-                         labelStyle={{ color: "var(--foreground)" }} />
-                <Line type="monotone" dataKey="posted" name="chess.com" stroke="var(--muted-foreground)" strokeWidth={1.5} dot={{ r: 2.5 }} />
-                <Line type="monotone" dataKey="accuracy" name={t("our accuracy")} stroke="var(--primary)" strokeWidth={2} dot={{ r: 2.5 }} />
+                         labelStyle={{ color: "var(--foreground)" }}
+                         labelFormatter={(ms) => formatDate(Number(ms))} />
+                <Line type="linear" dataKey="posted" name="chess.com" stroke="var(--muted-foreground)" strokeWidth={1} dot={{ r: 2 }} connectNulls />
+                <Line type="linear" dataKey="accuracy" name={t("our accuracy")} stroke="var(--primary)" strokeWidth={1.5} dot={{ r: 2 }} connectNulls />
               </LineChart>
             </ResponsiveContainer>
           )}
         </CardContent>
         <CardContent className="pt-0">
           <How storeKey="chessstats.how.accposted">
-            <Def term={t("grey line")}>{t("the monthly mean of the accuracy chess.com published, on the games where chess.com reports it.")}</Def>
+            <Def term={t("grey line")}>{t("one dot per game where chess.com published its accuracy — grey = chess.com's posted number, coloured = our chess.com-style formula recomputed on that same game.")}</Def>
             <Def term={t("coloured line")}>{t("our chess.com-style formula recomputed on the same games from the engine pass — it should hug the posted line; the gap is computed on the matched games only.")}</Def>
             <Def term="lichess">{t("only chess.com publishes a per-game accuracy; lichess' API gives none, so its games have no grey line (our lichess-style formula is computed locally below).")}</Def>
           </How>
