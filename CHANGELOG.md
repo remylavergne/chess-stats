@@ -5,6 +5,21 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-23
+- **Game page - action row on its own line, grouped, icon buttons** -
+  "View on {site}" (was a text link in the title row), "Analyze on
+  Lichess", "PGN", "copy PGN" and "Share card" moved into a second action
+  line, grouped by purpose with a new `ButtonGroup` (`ui/button-group.tsx`):
+  one joined pair open/analyze, one joined pair export/copy PGN, share card
+  alone (shared hairline, outer corners only; `copy PGN` outline to join
+  its pair). Unicode arrows replaced by lucide icons (same family as the
+  rest of the app): ExternalLink (View / Analyze), Download (PGN),
+  Copy/Check (copy PGN), ImageDown/X (Share card), RefreshCw (redo / redo
+  all), ArrowLeft (games); the same pass on the player-profile link and
+  PlyPeek's Lichess button, and across pages: games refresh + prev/next,
+  coach "regenerate", habits "redo" / "open drills", openings "Analyze on
+  Lichess" / "redo", Settings prose that referenced the ↻ glyph. i18n keys
+  lose the arrows (FR updated). The header keeps the title,
+  site/speed/date/opening/termination and the favourite star.
 - **My game number (`#N`, 1 = first game)** - `game.id` is the global key
   (also counts the Lichess reference sample + subject-check games, so a
   700-game library shows ids above 2800). New `chessstats.gameno` derives

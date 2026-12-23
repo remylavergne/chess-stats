@@ -3,6 +3,7 @@ import {
   api, clockText, type Analysis, type GameDebrief, type MomentEntry,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Badge } from "@/components/ui/badge";
 import { TimeClassBadge } from "@/components/TimeClassBadge";
 import { SiteIcon } from "@/components/SiteIcon";
@@ -21,7 +22,7 @@ import { FairPlayDot } from "@/components/viewer/FairPlayDot";
 import { SubjectCheckPanel } from "@/components/viewer/SubjectCheckPanel";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
 import { Flag } from "@/components/Flag";
-import { ArrowUp, Loader2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowUp, Check, Copy, Download, ExternalLink, ImageDown, Loader2, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { isCheckReady, isCheckRunning, useSubjectCheck } from "@/lib/subjectCheck";
 import { gamePgn } from "@/lib/pgn";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
@@ -37,16 +38,15 @@ registerFr({
   // header
   back: "retour",
   "loading game…": "chargement de la partie…",
-  "← games": "← parties",
   "Game #{n}": "Partie #{n}",
   "the original game on {site}": "la partie originale sur {site}",
-  "view on {site} ↗": "voir sur {site} ↗",
+  "View on {site}": "Voir sur {site}",
   favorite: "mettre en favori",
   unfavorite: "retirer des favori",
-  "Analyze on Lichess ↗": "Analyser sur Lichess ↗",
+  "Analyze on Lichess": "Analyser sur Lichess",
   "opens lichess.org/paste prefilled with this game — one click on Import game for the full replay with engine analysis":
     "ouvre lichess.org/paste pré-rempli avec cette partie — un clic sur Importer la partie pour la rejouer avec analyse moteur",
-  "PGN ↓": "PGN ↓",
+  "PGN": "PGN",
   "save this game as a PGN file (importable on chess.com / lichess)":
     "enregistrer cette partie en fichier PGN (importable sur chess.com / lichess)",
   "copy PGN": "copier le PGN",
@@ -69,7 +69,7 @@ registerFr({
   "threefold repetition": "triple répétition", "Threefold repetition": "triple répétition",
   // coach's take
   "Coach's take": "L’œil du coach",
-  "↻ redo": "↻ refaire",
+  "redo": "refaire",
   "the coach is writing this game's debrief…":
     "le coach est en train d’écrire le commentaire de cette partie…",
   "No game-level debrief yet.": "Pas encore de commentaire de partie.",
@@ -78,8 +78,8 @@ registerFr({
   "the local engine pass only: your errors with their win-chance swings, the moment list, phase and clock stats. No LLM ever looks at raw play outside this summary; the writing itself is done by the model configured in Settings.":
     "uniquement la passe du moteur local : vos erreurs avec leurs variations de chances de victoire, la liste des moments, les statistiques de phase et d’horloge. Aucun LLM ne examine jamais les coups bruts en dehors de ce résumé ; la rédaction est faite par le modèle configuré dans les réglages.",
   "model · date": "modèle · date",
-  "which local model wrote it and when. ↻ redo re-runs it (the model is creative — wording changes between runs, the underlying numbers don't).":
-    "quel modèle local l’a écrit et quand. ↻ refaire le relance (le modèle est créatif — la formulation change entre les exécutions, les chiffres sous-jacents non).",
+  "which local model wrote it and when. redo re-runs it (the model is creative — wording changes between runs, the underlying numbers don't).":
+    "quel modèle local l’a écrit et quand. refaire le relance (le modèle est créatif — la formulation change entre les exécutions, les chiffres sous-jacents non).",
   "Back to top": "Retour en haut",
   // move quality + moments
   "Move quality": "Qualité des coups",
@@ -88,7 +88,7 @@ registerFr({
     "le coach rédige les explications… ({a}/{b})",
   "generation failed — retry": "échec de la génération — réessayez",
   "Explain all moments": "Expliquer tous les moments",
-  "↻ redo all": "↻ tout refaire",
+  "redo all": "tout refaire",
   "no significant moments flagged in this game.":
     "aucun moment marquant repéré dans cette partie.",
   "what makes a moment": "ce qui fait un moment",
@@ -98,8 +98,8 @@ registerFr({
   "your winning probability before and after the move, straight from the engine evaluation. The board shows your move in its label colour and the engine's best move as a green arrow.":
     "votre probabilité de victoire avant et après le coup, directement issue de l’évaluation du moteur. L’échiquier affiche votre coup dans la couleur de son libellé et le meilleur coup du moteur par une flèche verte.",
   explanations: "explications",
-  "written by the local coach model on request (Explain all moments); they are stored per game, ↻ redo regenerates them. The list holds your moments and opponent brilliants — the opponent's errors stay only as dots on the chart (ask the coach about one in the chat).":
-    "rédigées par le modèle coach local à la demande (Expliquer tous les moments) ; elles sont stockées par partie, ↻ refaire les régénère. La liste contient vos moments et les coups brillants de l'adversaire — les erreurs de l'adversaire restent de simples points sur le graphique (interrogez le coach dans le chat).",
+  "written by the local coach model on request (Explain all moments); they are stored per game, redo regenerates them. The list holds your moments and opponent brilliants — the opponent's errors stay only as dots on the chart (ask the coach about one in the chat).":
+    "rédigées par le modèle coach local à la demande (Expliquer tous les moments) ; elles sont stockées par partie, refaire les régénère. La liste contient vos moments et les coups brillants de l'adversaire — les erreurs de l'adversaire restent de simples points sur le graphique (interrogez le coach dans le chat).",
 });
 
 /** Public player page for the scraped source (pgn imports have none). */
@@ -145,8 +145,9 @@ function PlayerCard({ a, color, linked, onCheck }: {
             {p?.name && linked && profileUrl(a.source, p.name) ? (
               <a href={profileUrl(a.source, p.name)!} target="_blank" rel="noopener noreferrer"
                  title={t("open online profile")}
-                 className="hover:underline decoration-dotted underline-offset-2">
-                {p.name} ↗
+                 className="inline-flex items-center gap-0.5 hover:underline decoration-dotted underline-offset-2">
+                {p.name}
+                <ExternalLink className="size-3" aria-hidden />
               </a>
             ) : (p?.name ?? t(color))}
             {p?.watch_status && (
@@ -367,7 +368,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
     <div className="mx-auto max-w-6xl p-4 flex flex-col gap-4">
       {/* header */}
       <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" variant="ghost" onClick={onBack}>{t("← games")}</Button>
+        <Button size="sm" variant="ghost" onClick={onBack}><ArrowLeft />{t("games")}</Button>
         <h1 className="text-lg font-semibold">{t("Game #{n}", { n: a.my_game_no ?? a.game_id })}</h1>
         <SiteIcon site={a.source} className="size-5" />
         <TimeClassBadge timeClass={a.time_class} timeControl={a.time_control} />
@@ -380,13 +381,6 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
         )}
         {a.opening && <Badge variant="secondary">{a.opening.eco} · {a.opening.name}</Badge>}
         {a.termination && <span className="text-xs text-muted-foreground">{t(a.termination.replace(/_/g, " "))}</span>}
-        {a.url && (
-          <a href={a.url} target="_blank" rel="noopener"
-             className="text-xs text-muted-foreground hover:underline"
-             title={t("the original game on {site}", { site: a.source === "lichess" ? "lichess" : "chess.com" })}>
-            {t("view on {site} ↗", { site: a.source === "lichess" ? "lichess" : "chess.com" })}
-          </a>
-        )}
         <Button size="sm" variant="ghost" className="ml-auto"
                 title={a.favorited ? t("unfavorite") : t("favorite")}
                 aria-pressed={a.favorited}
@@ -400,22 +394,44 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
                 }}>
           <StarIcon on={!!a.favorited} size={16} />
         </Button>
-        <Button size="sm" variant="outline" onClick={openInLichess}
-                title={t("opens lichess.org/paste prefilled with this game — one click on Import game for the full replay with engine analysis")}>
-          {t("Analyze on Lichess ↗")}
-        </Button>
-        <Button size="sm" variant="outline" onClick={downloadPgn}
-                title={t("save this game as a PGN file (importable on chess.com / lichess)")}>
-          {t("PGN ↓")}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={copyPgn}
-                title={t("copy the PGN to the clipboard")}>
-          {pgnCopied ? t("copied!") : t("copy PGN")}
-        </Button>
+      </div>
+
+      {/* action row (second line): two joined clusters - open/analyze,
+          export PGN - then the standalone share card */}
+      <div className="flex flex-wrap items-center gap-2 -mt-2">
+        <ButtonGroup>
+          {a.url && (
+            <Button size="sm" variant="outline" asChild>
+              <a href={a.url} target="_blank" rel="noopener"
+                 title={t("the original game on {site}", { site: a.source === "lichess" ? "lichess" : "chess.com" })}>
+                <ExternalLink />
+                {t("View on {site}", { site: a.source === "lichess" ? "lichess" : "chess.com" })}
+              </a>
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={openInLichess}
+                  title={t("opens lichess.org/paste prefilled with this game — one click on Import game for the full replay with engine analysis")}>
+            <ExternalLink />
+            {t("Analyze on Lichess")}
+          </Button>
+        </ButtonGroup>
+        <ButtonGroup>
+          <Button size="sm" variant="outline" onClick={downloadPgn}
+                  title={t("save this game as a PGN file (importable on chess.com / lichess)")}>
+            <Download />
+            {t("PGN")}
+          </Button>
+          <Button size="sm" variant="outline" onClick={copyPgn}
+                  title={t("copy the PGN to the clipboard")}>
+            {pgnCopied ? <Check /> : <Copy />}
+            {pgnCopied ? t("copied!") : t("copy PGN")}
+          </Button>
+        </ButtonGroup>
         <Button size="sm" variant="outline" aria-pressed={shareOpen}
                 title={t("draw a shareable image of this game")}
                 onClick={() => setShareOpen((v) => !v)}>
-          {t("Share card")}{shareOpen ? " ✕" : " ↧"}
+          {shareOpen ? <X /> : <ImageDown />}
+          {t("Share card")}
         </Button>
       </div>
 
@@ -444,7 +460,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
             {debrief && (
               <Button size="sm" variant="outline" onClick={async () => {
                 const d = await api.coach(gameId, true); setDebrief(d);
-              }}>{t("↻ redo")}</Button>
+              }}><RefreshCw />{t("redo")}</Button>
             )}
           </div>
         </CardHeader>
@@ -468,7 +484,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
           <div className="mt-3">
             <How storeKey="chessstats.how.debrief">
               <Def term={t("what the coach sees")}>{t("the local engine pass only: your errors with their win-chance swings, the moment list, phase and clock stats. No LLM ever looks at raw play outside this summary; the writing itself is done by the model configured in Settings.")}</Def>
-              <Def term={t("model · date")}>{t("which local model wrote it and when. ↻ redo re-runs it (the model is creative — wording changes between runs, the underlying numbers don't).")}</Def>
+              <Def term={t("model · date")}>{t("which local model wrote it and when. redo re-runs it (the model is creative — wording changes between runs, the underlying numbers don't).")}</Def>
             </How>
           </div>
         </CardContent>
@@ -487,7 +503,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
           <Button size="sm" onClick={generateMoments}>{t("Explain all moments")}</Button>
         )}
         {status === "done" && Object.keys(moments).length > 0 && (
-          <Button size="sm" variant="outline" onClick={generateMoments}>{t("↻ redo all")}</Button>
+          <Button size="sm" variant="outline" onClick={generateMoments}><RefreshCw />{t("redo all")}</Button>
         )}
       </div>
       {shown.length === 0 && a.moves.length > 0 && (
@@ -496,7 +512,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
       <How storeKey="chessstats.how.moments">
         <Def term={t("what makes a moment")}>{t("every blunder, every brilliant move, and every missed win — you were winning (≥65%) and threw away ≥6 points of win chance without blundering. If the list is long, the worst mistakes fill the remaining slots (max 12), so the games' real turning points always make it.")}</Def>
         <Def term={t("win X → Y%")}>{t("your winning probability before and after the move, straight from the engine evaluation. The board shows your move in its label colour and the engine's best move as a green arrow.")}</Def>
-        <Def term={t("explanations")}>{t("written by the local coach model on request (Explain all moments); they are stored per game, ↻ redo regenerates them. Opponent errors keep only the engine facts — explanations cover your moments and opponent brilliants.")}</Def>
+        <Def term={t("explanations")}>{t("written by the local coach model on request (Explain all moments); they are stored per game, redo regenerates them. Opponent errors keep only the engine facts — explanations cover your moments and opponent brilliants.")}</Def>
       </How>
       <div className="flex flex-col gap-4">
         {shown.map((m) => {

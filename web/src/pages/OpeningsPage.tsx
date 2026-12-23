@@ -13,7 +13,7 @@ import { StatTile } from "@/components/StatTile";
 import { OpeningRepeatPeek, RepeatThumb, repeatColor } from "@/components/viewer/OpeningMistake";
 import {
   ArrowLeft, Swords, TrendingUp, AlertTriangle, Target, Sparkles,
-  NotebookPen, ChevronLeft, ChevronRight, ExternalLink,
+  NotebookPen, ChevronLeft, ChevronRight, ExternalLink, RefreshCw,
 } from "lucide-react";
 
 registerFr({
@@ -62,7 +62,8 @@ registerFr({
   "draw": "nulle",
   "back to openings": "retour aux ouvertures",
   "on average": "en moyenne",
-  "Analyze on Lichess ↗": "Analyser sur Lichess ↗",
+  "redo": "refaire",
+  "Analyze on Lichess": "Analyser sur Lichess",
   "white": "blancs",
   "black": "noirs",
 });
@@ -408,7 +409,7 @@ function OpeningDetailView({ user, eco, name, onOpen, onBack }: {
                           onClick={() => window.open(
                             `https://lichess.org/analysis/standard/${fen.replace(/ /g, "_")}`,
                             "_blank", "noopener")}>
-                    {t("Analyze on Lichess ↗")} <ExternalLink className="size-3.5" />
+                    <ExternalLink className="size-3.5" /> {t("Analyze on Lichess")}
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -473,7 +474,7 @@ function OpeningDetailView({ user, eco, name, onOpen, onBack }: {
           {d.doc.explanation_md && (
             <Button size="sm" variant="outline" disabled={explaining}
                     onClick={() => runExplain(true)}>
-              {explaining ? "…" : t("↻ redo")}
+              {explaining ? "…" : <><RefreshCw />{t("redo")}</>}
             </Button>
           )}
         </CardHeader>

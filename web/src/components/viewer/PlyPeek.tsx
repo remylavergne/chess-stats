@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { moveNo } from "@/components/viewer/bits";
 import { registerFr, useT } from "@/lib/i18n";
-import { X } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
 
 // panel-local FR entries (shared keys live in GamePage/MomentCard)
 registerFr({
@@ -19,6 +19,7 @@ registerFr({
   "ply {ply}": "coup {ply}",
   "click for details": "cliquez pour le détail",
   "Open game": "Ouvrir la partie",
+  "Analyze on Lichess": "Analyser sur Lichess",
   "moves to here": "coups jusqu'ici",
 });
 
@@ -233,7 +234,8 @@ export function PlyPeek({ move, ownerColor, players, sequence, timeClass, onOpen
                 </Button>
               )}
               <Button size="sm" variant="outline" onClick={openOnLichess}>
-                {t("Analyze on Lichess ↗")}
+                <ExternalLink />
+                {t("Analyze on Lichess")}
               </Button>
               {onShowOnChart && (
                 <Button size="sm" variant="outline" onClick={() => onShowOnChart(move.ply)}>

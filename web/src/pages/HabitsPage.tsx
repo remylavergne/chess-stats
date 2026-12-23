@@ -13,7 +13,7 @@ import { Md } from "@/components/markdown";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/date";
 import { usePersistentState } from "@/lib/store";
-import { AlertTriangle, Clock, Layers, LayoutGrid } from "lucide-react";
+import { AlertTriangle, ArrowRight, Clock, Layers, LayoutGrid, RefreshCw } from "lucide-react";
 
 type Tx = (en: string, vars?: Record<string, string | number>) => string;
 
@@ -38,7 +38,7 @@ registerFr({
   "Pattern report": "Rapport d’habitudes",
   "clusters or games changed since — regenerate": "groupes ou parties modifiés depuis — régénérer",
   "analyzing…": "analyse…",
-  "↻ redo": "↻ refaire",
+  "redo": "refaire",
   // page header
   "Patterns — where your mistakes live": "Habitudes — où vivent vos erreurs",
   "Every position you reached is fingerprinted (material, hanging pieces, pins, forks, pawn structure, king safety, phase) and grouped into recurring situation types by a deterministic clustering pass. The numbers below come straight from the engine labels; only the prose diagnosis is written by the configured chat model.":
@@ -102,7 +102,7 @@ registerFr({
   "put this cluster's worst positions at the front of your drill queue":
     "mettre les pires positions de ce groupe en tête de votre file de drill",
   "{n} positions in your drill queue": "{n} positions dans votre file de drill",
-  "open drills →": "ouvrir les drills →",
+  "open drills": "ouvrir les drills",
   "no drillable position in this cluster": "aucune position entraînable dans ce groupe",
   "could not queue for drills — try again": "impossible de mettre en file — réessayez",
 });
@@ -187,7 +187,7 @@ function PatternReportCard({ user, report, onGenerated }: {
           )}
           <Button size="sm" variant="outline" className="ml-auto"
                   onClick={() => generate(true)} disabled={busy}>
-            {busy ? t("analyzing…") : t("↻ redo")}
+            {busy ? t("analyzing…") : <><RefreshCw />{t("redo")}</>}
           </Button>
         </CardTitle>
       </CardHeader>
@@ -230,7 +230,7 @@ function ClusterDrillButton({ user, samples, onGoDrills }: {
           : t("no drillable position in this cluster")}
         {done > 0 && onGoDrills && (
           <Button size="sm" variant="outline" onClick={onGoDrills}>
-            {t("open drills →")}
+            {t("open drills")}<ArrowRight />
           </Button>
         )}
       </span>
