@@ -103,11 +103,12 @@ CAVEATS = [
     "bot-shape signals (timing_vs_difficulty, engine_line_deviation) only "
     "score on engine-level quality; a tuned low-depth bot with strong "
     "humanization can still blend in",
-    "quality signals need a reliable rating reference: an opponent whose "
-    "rating is unknown or whose peer band is thinner than MIN_BAND_SLOTS is "
-    "scored on clock/burst only (a global pool is not rating-conditioned, so "
-    "comparing a mid/high-rated opponent against it would inflate their "
-    "percentiles into false positives)",
+    "signals are banded to the opponent's rating (+/-300 Elo: accuracy, "
+    "perfect rate, Maia agreement, clock flatness, fast-perfect bursts, "
+    "engine-line share) - timing-vs-difficulty is rating-neutral (global); "
+    "an opponent whose rating is unknown or whose peer band is thinner than "
+    "MIN_BAND_SLOTS is scored on clock/burst only against the global pool "
+    "(not rating-conditioned: mid/high opponents' percentiles then drift)",
     "rating plausibility is an absolute low-Elo anchor, scored only below "
     "~600 Elo (above that the percentile band is the honest comparator)",
     "the reference pool is your analyzed library plus a Lichess open-database "
@@ -320,12 +321,20 @@ def _is_bot(name: str | None) -> bool:
 
 
 def _band_ref(stats: dict, rating: int | None, global_ref: dict) -> tuple[dict, dict | None]:
-    """acc/perfect percentiles restricted to slots within +/-BAND_ELO of
+    """Percentile references restricted to slots within +/-BAND_ELO of
     `rating`; returns (global reference, None) when the rating is unknown or
-    the band is too thin to be honest — the caller then scores NO band-quality
+    the band is too thin to be honest — the caller then scores NO band-relative
     signal for that slot (the global pool is low-Elo-dominated, so comparing
     a mid/high-rated opponent against it would inflate their percentiles into
-    false positives). cv/burst stay global (not rating-sensitive). The low-Elo
+    false positives).
+
+    Every rating-sensitive signal is banded: acc/perfect/maia AND the shape
+    signals that drift with rating in real data — clock_cv (medians 0.80 at
+    0-200 Elo -> 0.90 at 1000 -> 1.19 at 2200), fast-perfect burst (p95 2 at
+    400 -> 6 at 2200) and engine_line top-3 share (p95 0.47 at 400 -> 0.67 at
+    2200). An individual band array thinner than MIN_BAND_SLOTS keeps the
+    global reference for that signal only. timing_vs_difficulty (rho) shows no
+    rating drift (p5 ~ -0.40 in every band) and stays global. The low-Elo
     plausibility ceiling travels along. Returns (reference, band descriptor)."""
     if rating is None:
         return global_ref, None
@@ -338,11 +347,19 @@ def _band_ref(stats: dict, rating: int | None, global_ref: dict) -> tuple[dict, 
                      if s["perfect_rate"] is not None)
     maia = sorted(s["maia_top1_rate"] for s in band
                   if s.get("maia_top1_rate") is not None)
+    cv = sorted(s["clock_cv"] for s in band if s.get("clock_cv") is not None)
+    burst = sorted(s["burst"] for s in band if s.get("burst") is not None)
+    top3 = sorted(s["top3_share"] for s in band
+                  if s.get("top3_share") is not None)
     if len(acc) < MIN_BAND_SLOTS or len(perfect) < MIN_BAND_SLOTS:
         return global_ref, None
     return ({"acc": acc, "perfect": perfect, "maia": maia,
-             "cv": global_ref["cv"], "burst": global_ref["burst"],
-             "rho": global_ref["rho"], "top3": global_ref["top3"],
+             "cv": cv if len(cv) >= MIN_BAND_SLOTS else global_ref["cv"],
+             "burst": (burst if len(burst) >= MIN_BAND_SLOTS
+                       else global_ref["burst"]),
+             "top3": (top3 if len(top3) >= MIN_BAND_SLOTS
+                      else global_ref["top3"]),
+             "rho": global_ref["rho"],
              "perfect_share": global_ref["perfect_share"],
              "n_slots": len(band),
              "low_ceiling_acc": global_ref.get("low_ceiling_acc"),
@@ -362,7 +379,9 @@ def _score(st: dict, ref: dict, profile: dict | None = None,
     `profile` selects the threshold set (default strict). `band_ok=False`
     (rating unknown or peer band too thin) skips the band-relative quality
     signals and the bot-shape gate entirely — clock/burst (global reference)
-    and the absolute low-Elo plausibility ceiling still apply."""
+    and the absolute low-Elo plausibility ceiling still apply. When `ref` is
+    a band reference (`_band_ref`), cv/burst/top3 are already the band's own
+    arrays (per-signal fallback to global inside `_band_ref`); rho is global."""
     prof = profile or _PROFILES["strict"]
     signals, pts = [], 0
     def add(key, verdict, detail, points):

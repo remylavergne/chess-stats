@@ -5,6 +5,26 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-23
+- **Fair-play signals banded to the player's rating** (`_band_ref`) - qa
+  on the pool showed the shape signals drift with rating while still being
+  scored against the WHOLE pool (low-Elo-leaning): `clock_cv` p5/p50
+  0.576/0.844 at 400±300 -> 0.549/0.874 at 1000±300 -> 0.657/1.135 at
+  2200±300; `burst` p95 2 / 3 / 6; `top3_share` p95 0.474 / 0.545 / 0.667
+  (global p95 4 / 0.583 and p5 cv 0.584). So a normal 2200 slot with burst
+  4-5 or top-3 share 0.58-0.66 was flagged while its flat_clock was nearly
+  dead. `_band_ref` now builds banded `cv`/`burst`/`top3` arrays (per-signal
+  global fallback when the band array has < MIN_BAND_SLOTS values);
+  `timing_vs_difficulty` (rho, p5 ~ -0.40 in every band) stays global;
+  accuracy/perfect/maia + the bot-shape gate unchanged. Pool effect
+  (strict): watch+ 552 -> 541 of 5186; 1800+ bands watch 178 -> 147,
+  suspicious 15 -> 8; <600 band watch 97 -> 143 (low-Elo bursts of 3 now
+  judged against low-Elo peers). Benches re-run with the banded references:
+  chesscheat 87 % flagged / 37 % susp+ at 100 % usage (was 88 % / 27 %),
+  Chess Vision 100 % flagged at every fraction (susp+ 98-100 %),
+  ATLAS green 98 % flagged / 92 % susp+, blue 58/60 (97 %) / 25 % susp+
+  strict (97 % loose) - detection at the library's 400-500 Elo intact.
+  Tests: banded cv/burst/top3 arrays, per-signal thin fallback, burst at
+  2200 no longer flagged by the global tail. Docs + caveats updated.
 - **Unrated games: fetched + TYPE filter** - unrated games (chess.com
   `rated=false`, e.g. the 3 rapid games vs L_R13469 played after the last
   auto-sync) are ingested and analyzed like any other game; the sync job

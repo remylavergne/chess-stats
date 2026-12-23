@@ -225,14 +225,19 @@ Dates refer to when it shipped (see CHANGELOG.md).
   metronome clock
   (per-move TIME SPENT — chess.com only ships the remaining clock, so spend
   is derived; daily games have no running clock, so their spend is the raw
-  elapsed time), fast perfect-move bursts, two bot-shape signals gated
+  elapsed time), fast perfect-move bursts and the two bot-shape signals gated
   on engine-level quality (p95+ of the reference): thinking time vs
   position difficulty — a humanized auto-bot's delays ignore how hard the
-  position is — and imperfections still inside the engine's top-3 lines
-  (MultiPV-style « human-like » picks) — plus an absolute rating-plausibility
-  anchor: a sub-600 opponent whose accuracy or perfect-rate tops the 99th
-  percentile of the thick sub-500 pool plays beyond what that rating
-  produces, even when their own band is too thin to judge. Every move signal
+  position is, the one rating-neutral signal (kept on the whole pool) — and
+  imperfections still inside the engine's top-3 lines (MultiPV-style
+  « human-like » picks). Every rating-sensitive signal is banded: clock
+  flatness, bursts and engine-line share drift with rating in real data
+  (see `docs/fairplay.md`), so a 1000 is compared with 1000s and a 2200 with
+  2200s (per-signal fallback to the whole pool when a band array is thinner
+  than 40 slots) — plus an absolute rating-plausibility anchor: a sub-600
+  opponent whose accuracy or perfect-rate tops the 99th percentile of the
+  thick sub-500 pool plays beyond what that rating produces, even when their
+  own band is too thin to judge. Every move signal
   counts only contested positions (win chance 0.1-0.9): in a dead ending —
   lost or won — any quiet move is "engine-perfect", so shuffles there are
   noise. Known bots (lichess AI) never trip the clock signal. A strict pass
