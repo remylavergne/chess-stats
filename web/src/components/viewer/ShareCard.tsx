@@ -377,7 +377,8 @@ export function drawCard(cv: HTMLCanvasElement, a: Analysis, t: T, locale: strin
     lx += 8 + ctx.measureText(nm).width + 18;
   }
   ctx.font = `500 12px ${FONT}`; ctx.fillStyle = C.sub;
-  ctx.fillText(`game #${a.game_id}`, W - PAD - ctx.measureText(`game #${a.game_id}`).width, 682);
+  const gameNo = a.my_game_no ?? a.game_id;
+  ctx.fillText(`game #${gameNo}`, W - PAD - ctx.measureText(`game #${gameNo}`).width, 682);
 }
 
 const KIND_NAME_KEY = { blunder: "blunder", mistake: "mistake",
@@ -407,7 +408,7 @@ export function ShareCardPreview({ a }: { a: Analysis }) {
     drawCard(cv, a, t, locale, imgs);
     return { png: cv.toDataURL("image/png"), jpg: cv.toDataURL("image/jpeg", 0.92) };
   }, [a, t, locale, imgs]);
-  const name = `chess-stats-game-${a.game_id}`;
+  const name = `chess-stats-game-${a.my_game_no ?? a.game_id}`;
   return (
     <Card>
       <CardContent className="flex flex-col gap-3 pt-4">

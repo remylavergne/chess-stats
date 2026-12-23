@@ -458,7 +458,7 @@ function OpeningDetailView({ user, eco, name, onOpen, onBack }: {
                 {rep.example_game_id != null && (
                   <Button size="sm" variant="outline"
                           onClick={() => onOpen(rep.example_game_id!, rep.ply)}>
-                    {t("Open game")} #{rep.example_game_id}
+                    {t("Open game")} #{rep.example_game_no ?? rep.example_game_id}
                   </Button>
                 )}
               </div>

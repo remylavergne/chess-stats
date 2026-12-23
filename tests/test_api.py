@@ -250,6 +250,37 @@ def test_games_list_context_and_aggregates(client):
     assert rapid["games"] <= cnt
 
 
+def test_games_my_game_no_counts_only_my_games(client):
+    """my_game_no = the account's own games in chronological order, 1 = the
+    first game ever. It ignores the filters and the global game.id (which
+    also counts the reference sample / subject-check games)."""
+    c, db = client
+    conn = open_db(db)
+    pid = conn.execute("SELECT self_player_id FROM account WHERE username=?",
+                       (USERNAME,)).fetchone()[0]
+    mine = conn.execute(
+        "SELECT g.id FROM game g JOIN game_player gp ON gp.game_id=g.id"
+        " WHERE gp.player_id=? ORDER BY COALESCE(g.start_utc, 0), g.id",
+        (pid,)).fetchall()
+    conn.close()
+    rows = c.get("/games", params={"account": USERNAME, "limit": 500}).json()
+    assert len(rows) == len(mine)
+    by_id = {r["id"]: r["my_game_no"] for r in rows}
+    assert by_id == {r["id"]: i + 1 for i, r in enumerate(mine)}
+    assert sorted(by_id.values()) == list(range(1, len(mine) + 1))
+    starts = [(r["start_utc"] or 0) for r in sorted(rows, key=lambda r: r["my_game_no"])]
+    assert starts == sorted(starts)
+    # a filter narrows the list but keeps each game's number
+    tc = rows[0]["time_class"]
+    narrowed = c.get("/games", params={"account": USERNAME,
+                                       "time_class": tc, "limit": 500}).json()
+    assert narrowed and all(r["my_game_no"] == by_id[r["id"]] for r in narrowed)
+    # the analysis payload carries the same number
+    first = rows[0]
+    a = c.get(f"/games/{first['id']}/analysis").json()
+    assert a["my_game_no"] == first["my_game_no"]
+
+
 def test_games_list_orders_by_end_time(client):
     """A daily game started days before but finished last belongs at the top of
     the 'all' list — sorting by start_utc buried it under newer rapid/blitz
@@ -1124,8 +1155,9 @@ def test_fairplay_flagged_contract(client):
                  + body["counts"]["highly_suspicious"])
     assert len(body["flagged"]) == flagged_n
     for g in body["flagged"]:
-        assert set(g) == {"game_id", "source", "date", "opponent", "rating",
-                          "level", "level_loose", "dual"}
+        assert set(g) == {"game_id", "my_game_no", "source", "date",
+                          "opponent", "rating", "level", "level_loose", "dual"}
+        assert isinstance(g["my_game_no"], int) and g["my_game_no"] >= 1
         assert g["level"] in ("watch", "suspicious", "highly_suspicious")
         assert set(g["dual"]) == {"strict", "loose"}
     # worst level first

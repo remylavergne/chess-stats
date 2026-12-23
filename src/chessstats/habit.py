@@ -26,6 +26,7 @@ import numpy as np
 from sklearn.cluster import MiniBatchKMeans
 
 from .report import chat
+from . import gameno
 from . import llm_config
 from . import purge
 
@@ -516,10 +517,12 @@ def habits(conn: sqlite3.Connection, account: str, policy: str,
             SELECT cid, fen, san, label, game_id, ply FROM cand
             WHERE rn <= 4 ORDER BY cid, rn""", (*cids, pol, me)).fetchall()
     samples_by_cid: dict[int, list[dict]] = {}
+    nums = gameno.numbering(conn, me)
     for r in samples_rows:
         samples_by_cid.setdefault(r["cid"], []).append(
             {"fen": r["fen"], "san": r["san"], "label": r["label"],
-             "game_id": r["game_id"], "ply": r["ply"]})
+             "game_id": r["game_id"], "my_game_no": nums.get(r["game_id"]),
+             "ply": r["ply"]})
     counts_by_cid: dict[int, dict[str, int]] = {}
     for r in counts_rows:
         counts_by_cid.setdefault(r["cid"], {})[r["label"]] = r["n"]

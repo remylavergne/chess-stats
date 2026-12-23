@@ -247,7 +247,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
     const url = URL.createObjectURL(new Blob([gamePgn(a)], { type: "application/x-chess-pgn" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `chessstats-game-${a.game_id}.pgn`;
+    link.download = `chessstats-game-${a.my_game_no ?? a.game_id}.pgn`;
     // Firefox ignores clicks on detached anchors; Safari can race an
     // immediate revoke — append, click, remove, revoke after the handoff
     document.body.append(link);
@@ -368,7 +368,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
       {/* header */}
       <div className="flex flex-wrap items-center gap-3">
         <Button size="sm" variant="ghost" onClick={onBack}>{t("← games")}</Button>
-        <h1 className="text-lg font-semibold">{t("Game #{n}", { n: a.game_id })}</h1>
+        <h1 className="text-lg font-semibold">{t("Game #{n}", { n: a.my_game_no ?? a.game_id })}</h1>
         <SiteIcon site={a.source} className="size-5" />
         <TimeClassBadge timeClass={a.time_class} timeControl={a.time_control} />
         {a.start_utc && (

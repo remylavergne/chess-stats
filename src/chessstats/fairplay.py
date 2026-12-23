@@ -51,6 +51,8 @@ import sqlite3
 import statistics
 import threading
 
+from . import gameno
+
 MIN_MOVES = 16           # qualifying midgame moves needed for a verdict
 MIN_PERFECT_MOVES = 24   # perfect-rate needs a bigger sample to mean anything
 MIN_DEVIATIONS = 8      # non-perfect moves needed for the deviation-shape signal
@@ -852,6 +854,7 @@ def flagged_games(conn: sqlite3.Connection, self_player_id: int,
         return {"counts": counts, "flagged": [], "reference_slots": 0,
                 "reference": pool}
     stats, ref = _ref_stats(conn, policy)
+    nums = gameno.numbering(conn, self_player_id)
     flagged = []
     for r in obs:
         gid, sc = r["game_id"], r["my_color"]
@@ -867,7 +870,8 @@ def flagged_games(conn: sqlite3.Connection, self_player_id: int,
         loose = _decorate(_suspicion_side(stats, ref, gid, colors,
                                           _PROFILES["loose"]),
                           ref, gid, policy)
-        flagged.append({"game_id": gid, "source": r["source"],
+        flagged.append({"game_id": gid, "my_game_no": nums.get(gid),
+                        "source": r["source"],
                         "date": r["start_utc"], "opponent": r["username"],
                         "rating": r["rating"], "level": strict["level"],
                         "level_loose": loose["level"],

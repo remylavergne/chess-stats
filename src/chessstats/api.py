@@ -38,6 +38,7 @@ from . import drills
 from . import book as bookmod
 from . import fairplay
 from . import gamechat
+from . import gameno
 from . import habit
 from . import lichess_acc
 from . import llm_config
@@ -547,6 +548,11 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         games = [dict(r) for r in rows]
         if not games:
             return games
+        # my game number: 1 = my first game (chronological), independent of
+        # the filters - the internal id also counts reference/subject games
+        nums = gameno.numbering(conn, me)
+        for g in games:
+            g["my_game_no"] = nums.get(g["id"])
         ids = [g["id"] for g in games]
         marks = ",".join("?" * len(ids))
 
@@ -929,7 +935,8 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             raise HTTPException(404, "game not found")
         players = _game_players(conn, game_id)
         owner = conn.execute(
-            """SELECT gp.color FROM game_player gp JOIN player p ON p.id=gp.player_id
+            """SELECT gp.color, gp.player_id FROM game_player gp
+               JOIN player p ON p.id=gp.player_id
                WHERE gp.game_id=? AND p.account_id IS NOT NULL LIMIT 1""",
             (game_id,)).fetchone()
         op = conn.execute(
@@ -939,7 +946,11 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             game_url = json.loads(g["source_extra"] or "{}").get("url")
         except (ValueError, TypeError):
             game_url = None
+        # owner's number when the caller is not an account (the app always
+        # passes one: fav); a foreign/subject game has no number
+        owner_pid = fav if fav is not None else (owner["player_id"] if owner else None)
         base = {"game_id": game_id, "policy": policy,
+                "my_game_no": gameno.number(conn, owner_pid, game_id),
                 "start_fen": _start_fen(conn, game_id),
                 "source": g["source"],
                 "url": game_url,

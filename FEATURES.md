@@ -82,11 +82,13 @@ Dates refer to when it shipped (see CHANGELOG.md).
   Full spec lives in `DESIGN.md` at the repo root; the dark palette is live
   through the header theme switch (light / dark / system — 2026-12-13).
   *Use: a friendlier, more colourful app.*
-- **Favicon + logo mark** — the rook-with-stat-bars mark on a violet
-  gradient tile: web favicon (SVG), apple-touch-icon (180 px PNG),
-  in-app brand (header + login card) and landing brand/hero all share
-  the single `favicon.svg` asset. *Use: recognisable identity at any
-  size, tab bar to home screen.*
+- **Favicon + logo mark** (2026-12-23) — the kiwen-suwi knight (neverRare,
+  CC BY 4.0) on a paper tile with a hairline ring, switching to an ink
+  tile + white knight under `prefers-color-scheme: dark`: web favicon
+  (SVG), apple-touch-icon (180 px PNG, full-bleed paper), in-app brand
+  (header + login card) and landing brand/hero all share the single
+  `favicon.svg` asset. *Use: recognisable identity at any size, tab bar
+  to home screen.*
 
 ## Landing page — GitHub Pages (2026-12-10)
 - **Public one-page showcase** — `landing/index.html`, deployed by
@@ -191,6 +193,14 @@ Dates refer to when it shipped (see CHANGELOG.md).
   as the hero line, opening ECO/name, clock, a big accuracy stat (with lich
   figure and tinted `??`/`?!` chips below it), 🧠 debrief / ✦ coached-moments
   chips. *Use: find a game, see at a glance how it went.*
+- **My game number `#N`** — 1 = your first game ever, counted in
+  chronological order over your own games (chess.com + lichess merged).
+  Shown next to the date on every game card, as `Game #N` in the game
+  page title, `game #N` in the share-card PNG footer (and download
+  names), "Open game #N" in the opening coach, and the habit / drill /
+  fair-play fallbacks. Unlike the internal `game.id` (which also counts
+  the Lichess reference sample and subject-check games), it tells you
+  how many games you have played. *Use: know your game count at a glance.*
 - **NEW badge + unseen filter** (2026-12-02) — games imported but never opened
   by you get a green `new`; chips filter all/unseen/opened, the stats strip
   shows a clickable "N unseen". *Use: after the nightly auto-sync, see exactly
