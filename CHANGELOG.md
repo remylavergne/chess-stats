@@ -5,6 +5,15 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-23
+- **New logo / app icon** - replaced the violet gradient tile + hand-drawn
+  rook-bars with the K9 proposal: the kiwen-suwi knight (neverRare,
+  CC BY 4.0 - credited in the landing footer) on a paper tile
+  (#f4efe4, hairline ring), switching to an ink tile (#1b1f27) + white
+  knight under `prefers-color-scheme: dark`. `web/public/favicon.svg` +
+  `landing/assets/favicon.svg` (same SVG), `web/public/apple-touch-icon.png`
+  regenerated 180x180 (full-bleed paper), app header/login pick the new
+  favicon automatically; landing logo alt text + credit updated.
+  Proposals board kept in `var/logo-proposals/` (untracked).
 - **Fair-play signals banded to the player's rating** (`_band_ref`) - qa
   on the pool showed the shape signals drift with rating while still being
   scored against the WHOLE pool (low-Elo-leaning): `clock_cv` p5/p50
