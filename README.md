@@ -147,3 +147,6 @@ React + Vite + TS + Tailwind + shadcn/ui + Chessground · any OpenAI-compatible
 LLM endpoint + embeddings endpoint (OpenAI-compat `/v1/embeddings` or
 Ollama-native; qwen3-embedding GGUF via llama.cpp) for habit
 clustering — both supplied by you, both optional.
+
+Logo: knight from the [kiwen-suwi](https://github.com/neverRare/kiwen-suwi)
+chess piece set by neverRare (CC BY 4.0).
