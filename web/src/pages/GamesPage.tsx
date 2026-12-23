@@ -121,8 +121,9 @@ registerFr({
     "aucune partie ne correspond aux filtres — ✕ tout effacer pour réinitialiser",
   "no games yet — hit ↻ refresh to fetch.":
     "aucune partie pour l’instant — cliquez sur ↻ actualiser pour récupérer.",
-  "no games in {tc} yet — hit ↻ refresh to fetch.":
-    "aucune partie en {tc} pour l’instant — cliquez sur ↻ actualiser pour récupérer.",
+ "your game number (chronological)": "numéro de votre partie (chronologique)",
+ "no games in {tc} yet - hit ↻ refresh to fetch.":
+ "aucune partie en {tc} pour l'instant - cliquez sur ↻ actualiser pour récupérer.",
   "← prev": "← précédent",
   "next →": "suivant →",
   "of {n}": "sur {n}",
@@ -211,6 +212,10 @@ function GameCard({ g, onOpen, onFav }: {
             </span>
           )}
           <span className="text-[11px] text-muted-foreground tabular-nums">{when(g.end_utc ?? g.start_utc, locale)}</span>
+          {g.my_game_no != null && (
+            <span title={t("your game number (chronological)")}
+                  className="text-[11px] text-muted-foreground/80 tabular-nums">#{g.my_game_no}</span>
+          )}
           {g.last_opened_utc == null && (
             <span title={t("you have not opened this game yet")}
                   className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"

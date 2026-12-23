@@ -5,6 +5,20 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-23
+- **My game number (`#N`, 1 = first game)** - `game.id` is the global key
+  (also counts the Lichess reference sample + subject-check games, so a
+  700-game library shows ids above 2800). New `chessstats.gameno` derives
+  the account's own chronological number (start_utc, then id; 1..N, read
+  time). `/games` rows and `/games/{id}/analysis` now carry `my_game_no`
+  (analysis falls back to the owner player when no account is passed);
+  the opening-coach repeat (`example_game_no`), habit samples, drill
+  items and fair-play flagged rows too. UI: `#617` next to the date on
+  every card, `Game #617` in the game page title, `game #617` in the
+  share-card PNG footer + download names, "Open game #617" (openings),
+  habits/drills/fair-play fallbacks - internal id stays the URL key.
+  Tests: `tests/test_gameno.py` (chronological order, ties, undated
+  games, foreign games have no number) + `test_games_my_game_no_counts_
+  only_my_games` (series, filter independence, analysis payload).
 - **Logo easter egg** - five quick clicks on the chess-stats knight (header,
   login card or the landing page logo/header brand) make it pop (scale
   ~3.6x), spin twice and settle back in place in ~0.95 s: transform-only so

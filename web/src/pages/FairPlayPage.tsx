@@ -234,7 +234,7 @@ export function FairPlayPage({ user, onOpen }:
                         onClick={() => onOpen(g.game_id)}>
                   {g.date
                     ? formatDate(g.date)
-                    : `#${g.game_id}`}
+                    : `#${g.my_game_no ?? g.game_id}`}
                 </button>
                 <SiteIcon site={g.source} />
                 <span className="font-mono text-xs">{g.opponent ?? "—"}</span>

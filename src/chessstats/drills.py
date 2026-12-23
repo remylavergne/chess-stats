@@ -25,6 +25,7 @@ import chess
 
 from .labeling import ChessComLikeV2
 from .stats import _policy, _self_player
+from . import gameno
 
 DRILL_DEPTH = 16                       # == STANDARD_PARAMS depth: grading
                                        # uses the same strength as the labels
@@ -131,11 +132,13 @@ def queue(conn, account: str, limit: int = 20,
     hot = [r for r in rows if r["priority"]]
     rest = _spread_same_game([r for r in rows if not r["priority"]])
     rows = (hot + rest)[:limit]
+    nums = gameno.numbering(conn, me)
     items = []
     for r in rows:
         tier2 = r["interval_min"] > 0 and r["due_utc"] > now
         items.append({
-            "move_id": r["move_id"], "game_id": r["game_id"], "ply": r["ply"],
+            "move_id": r["move_id"], "game_id": r["game_id"],
+            "my_game_no": nums.get(r["game_id"]), "ply": r["ply"],
             "before_fen": r["before_fen"], "color": r["color"],
             "played_san": r["played_san"], "label": r["label"],
             "wc_loss": round(r["wc_loss"], 4),

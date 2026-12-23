@@ -449,14 +449,14 @@ export function HabitsPage({ user, onOpen, onGoDrills }: {
                             className="text-left rounded-xl border bg-card p-2 flex flex-col gap-1
                                        transition-[transform,box-shadow,border-color] duration-150
                                        hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/5 hover:border-primary/40"
-                            title={t("open game {id}", { id: s.game_id })}>
+                            title={t("open game {id}", { id: s.my_game_no ?? s.game_id })}>
                       <Board fen={s.fen} orientation={side === "w" ? "white" : "black"} marks={null} />
                       <span className="flex items-center gap-1 text-xs">
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
                               style={{ background: LABELS[s.label].bg, color: LABELS[s.label].fg }}>
                           {s.san}
                         </span>
-                        <span className="text-muted-foreground">{t("game {id} · move {n}", { id: s.game_id, n: Math.floor(s.ply / 2) + 1 })}</span>
+                        <span className="text-muted-foreground">{t("game {id} · move {n}", { id: s.my_game_no ?? s.game_id, n: Math.floor(s.ply / 2) + 1 })}</span>
                       </span>
                     </button>
                   );

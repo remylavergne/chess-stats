@@ -23,6 +23,7 @@ export interface GameDebrief {
 }
 export interface Analysis {
   game_id: number; policy: string; eval_run_id: number | null;
+  my_game_no?: number | null;
   start_fen: string; moves: Move[];
   time_class: string; time_control: string | null;
   url: string | null;
@@ -76,7 +77,8 @@ export interface RepeatOffender {
 }
 
 export interface FairPlayFlaggedGame {
-  game_id: number; source: string; date: number | null;
+  game_id: number; my_game_no?: number | null;
+  source: string; date: number | null;
   opponent: string | null; rating: number | null;
   level: FairPlayLevel; level_loose: FairPlayLevel;
   dual: { strict: FairPlay; loose: FairPlay };
@@ -150,7 +152,8 @@ export interface ChatTurn {
   focus_ply: number | null; created_utc: number;
 }
 export interface GameRow {
-  id: number; source: string; source_game_id: string; rules: string;
+  id: number; my_game_no?: number | null;
+  source: string; source_game_id: string; rules: string;
   time_class: string; time_control: string | null; start_utc: number | null;
   end_utc: number | null; result: string; plies: number | null; rated: number | null;
   termination: string | null; white_rating: number | null; black_rating: number | null;
@@ -251,7 +254,8 @@ export interface HabitCluster {
   big: number; big_rate: number; accuracy: number | null; damage: number;
   labels: Record<string, number>;
   tagline: string;
-  samples: { fen: string; san: string; label: Label; game_id: number; ply: number }[];
+  samples: { fen: string; san: string; label: Label; game_id: number;
+             my_game_no?: number | null; ply: number }[];
 }
 export interface PatternsSummary {
   fit_utc: number | null; latest_game_utc: number | null; missing_games: number;
@@ -342,7 +346,7 @@ export interface DeepAnalysis {
 export type DrillVerdict =
   | "best" | "excellent" | "good" | "inaccuracy" | "mistake" | "blunder";
 export interface DrillItem {
-  move_id: number; game_id: number; ply: number;
+  move_id: number; game_id: number; my_game_no?: number | null; ply: number;
   before_fen: string; color: "white" | "black";
   played_san: string; label: Extract<Label, "blunder" | "mistake">;
   wc_loss: number; best_uci: string; engine_line: string | null; eco: string | null; opening: string | null;
@@ -417,6 +421,7 @@ export interface OpeningCoachRepeat {
   time_class?: string | null;
   best_line?: string | null;
   example_game_id?: number | null;
+  example_game_no?: number | null;
   example_start_utc?: number | null;
   sequence?: { ply: number; san: string; fen?: string }[];
 }

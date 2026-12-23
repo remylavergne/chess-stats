@@ -570,7 +570,7 @@ export function DrillsPage({ user }: { user: string }) {
           {upcoming.length > 0 && (
             <div className="text-xs text-muted-foreground">
               {t("queued for later today: ")}{upcoming.map((it) =>
-                `${it.opening ?? it.eco ?? t("game {id}", { id: it.game_id })} (${scheduledText(t, it.due_in_min ?? 0)})`).join(" · ")}
+                `${it.opening ?? it.eco ?? t("game {id}", { id: it.my_game_no ?? it.game_id })} (${scheduledText(t, it.due_in_min ?? 0)})`).join(" · ")}
             </div>
           )}
         </div>

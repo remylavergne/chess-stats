@@ -17,6 +17,7 @@ import threading
 import time
 
 from chessstats.db import session_for
+from . import gameno
 
 ACC_SQL = "100.0 * (1.0 - AVG(MIN(1.5, 10.0 * MAX(0.0, ml.wc_loss))))"
 
@@ -993,6 +994,7 @@ def _repeat_detail(conn: sqlite3.Connection, me: int, pol_id: int,
         "time_class": row["time_class"],
         "best_line": row["best_line"] or reason.get("engine_line"),
         "example_game_id": row["game_id"],
+        "example_game_no": gameno.number(conn, me, row["game_id"]),
         "example_start_utc": row["start_utc"],
         "sequence": [{"ply": s["ply"], "san": s["san"], "fen": s["fen"]}
                      for s in seq],
