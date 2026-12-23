@@ -37,6 +37,7 @@ registerFr({
   fav: "favoris",
   speed: "cadence", site: "site", result: "résultat", opp: "intégrité",
   engine: "moteur", coach: "coach", seen: "vues",
+  type: "type", rated: "classée", unrated: "non classée",
   // game card
   "you have not opened this game yet": "vous n’avez pas encore ouvert cette partie",
   new: "nouvelle",
@@ -203,6 +204,12 @@ function GameCard({ g, onOpen, onFav }: {
           <SiteIcon site={g.source} className="size-4" />
           <TimeClassBadge timeClass={g.time_class} timeControl={g.time_control}
                           className="text-[10px] px-1.5 py-0" />
+          {g.rated === 0 && (
+            <span title={t("unrated")}
+                  className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground ring-1 ring-border">
+              {t("unrated")}
+            </span>
+          )}
           <span className="text-[11px] text-muted-foreground tabular-nums">{when(g.end_utc ?? g.start_utc, locale)}</span>
           {g.last_opened_utc == null && (
             <span title={t("you have not opened this game yet")}
@@ -362,6 +369,11 @@ const SITE_OPTS: SegOpt[] = [
   { v: "chesscom", label: "chess.com", icon: <SiteIcon site="chesscom" className="size-3.5" /> },
   { v: "lichess", label: "lichess", icon: <SiteIcon site="lichess" className="size-3.5" /> },
 ];
+const RATED_OPTS: SegOpt[] = [
+  { v: "all", label: "all" },
+  { v: "rated", label: "rated" },
+  { v: "unrated", label: "unrated" },
+];
 
 export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number) => void }) {
   const t = useT();
@@ -380,6 +392,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
   const [seen, setSeen] = usePersistentState("chessstats.games.seen", "all");
   const [fav, setFav] = usePersistentState("chessstats.games.fav", "all");
   const [site, setSite] = usePersistentState("chessstats.games.site", "all");
+  const [rated, setRated] = usePersistentState("chessstats.games.rated", "all");
   const [q, setQ] = usePersistentState("chessstats.games.q", "");
   // debounced copy of the search term — the input stays instant, but fetches
   // use this so typing doesn't fire a library scan per keystroke
@@ -400,6 +413,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
     if (debrief !== "all") f.debrief = debrief;
     if (seen !== "all") f.seen = seen;
     if (fav !== "all") f.fav = fav;
+    if (rated !== "all") f.rated = rated;
     if (qD) f.q = qD;
     const myId = ++reqId.current;
     api.games({ ...f, limit: PAGE, offset })
@@ -407,10 +421,10 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
     api.gamesCount(f)
       .then((c) => { if (myId === reqId.current) setCounts(c); }).catch(() => {});
     api.gamesStats(user, tc === "all" ? undefined : tc).then(setStats).catch(() => {});
-  }, [user, tc, site, result, flag, analysis, debrief, seen, fav, qD, offset]);
+  }, [user, tc, site, result, flag, analysis, debrief, seen, fav, rated, qD, offset]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setOffset(0); }, [result, flag, analysis, debrief, seen, fav, site, qD]);
+  useEffect(() => { setOffset(0); }, [result, flag, analysis, debrief, seen, fav, site, rated, qD]);
   // debounce: qD lags q by 300 ms so a burst of keystrokes triggers one fetch,
   // not one per character
   useEffect(() => {
@@ -441,7 +455,8 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
 
   const shown = rows;
   const anyFilter = result !== "all" || flag !== "all" || analysis !== "all"
-    || debrief !== "all" || seen !== "all" || fav !== "all" || site !== "all" || q !== "";
+    || debrief !== "all" || seen !== "all" || fav !== "all" || site !== "all"
+    || rated !== "all" || q !== "";
   const { unseen, faved } = counts;
 
   async function refresh() {
@@ -492,7 +507,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
             </div>
             {(anyFilter || tc !== "all") && (
               <Button size="sm" variant="ghost" className="h-7 text-xs px-2" title={t("reset every filter including the time class")}
-                      onClick={() => { setTc("all"); setResult("all"); setFlag("all"); setAnalysis("all"); setDebrief("all"); setSeen("all"); setFav("all"); setSite("all"); setQ(""); }}>
+                      onClick={() => { setTc("all"); setResult("all"); setFlag("all"); setAnalysis("all"); setDebrief("all"); setSeen("all"); setFav("all"); setSite("all"); setRated("all"); setQ(""); }}>
                 {t("✕ clear all")}
               </Button>
             )}
@@ -509,6 +524,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
                        onChange={(v) => { setTc(v); setOffset(0); }} options={opts(SPEED_OPTS)} />
             <Separator orientation="vertical" className="self-stretch opacity-60 hidden sm:block" />
             <Segmented label={t("site")} value={site} onChange={setSite} options={opts(SITE_OPTS)} />
+            <Segmented label={t("type")} value={rated} onChange={setRated} options={opts(RATED_OPTS)} />
             <Segmented label={t("result")} value={result} onChange={setResult} options={opts(RESULT_OPTS)} />
             <Segmented label={t("opp")} value={flag} onChange={setFlag} options={opts(FLAG_OPTS)} />
             <Segmented label={t("engine")} value={analysis} onChange={setAnalysis} options={opts(ENGINE_OPTS)} />

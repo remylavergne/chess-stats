@@ -204,10 +204,12 @@ Dates refer to when it shipped (see CHANGELOG.md).
   games and a clickable "N faved" counter sits in the stats strip. Per-account,
   stored in `game_favorite`; survives refresh and restart. *Use: keep your
   classic wins and the games your coach keeps mentioning one click away.*
-- **Filtering** — by time class, result, flagged-for-fair-play, analyzed vs
-  pending, debriefed, seen, favorites, site (all / chess.com / lichess);
-  search box; pagination; "✕ clear" resets
-  all. All filters survive a page refresh. *Use: "show me my unanalyzed blitz
+- **Filtering** — by time class, result, type (all / rated / unrated),
+  flagged-for-fair-play, analyzed vs pending, debriefed, seen, favorites,
+  site (all / chess.com / lichess); search box; pagination; "✕ clear" resets
+  all. All filters survive a page refresh; unrated games carry an UNRATED
+  tag on their card (they are ingested + analyzed like any other game, a
+  NULL rated flag counts as unrated). *Use: "show me my unanalyzed blitz
   losses" — tomorrow they're still set.*
 - **Fair-play suspicion dot** (2026-12-07; Elo-banded + bot-aware 2026-12-09;
   daily-clock fix 2026-12-10; bot-shape signals, rating plausibility and a
