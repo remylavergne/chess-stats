@@ -8,6 +8,7 @@ import { Def, How } from "@/components/How";
 import { Md } from "@/components/markdown";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/date";
+import { RefreshCw } from "lucide-react";
 
 const DAY_OPTS = [7, 30, 90];
 
@@ -23,7 +24,7 @@ registerFr({
     ", jugés par le moteur et racontés par le modèle de chat configuré. C’est l’axe temporel — la page Habitudes couvre l’axe intemporel (quels types de situation vous pénalisent sur toutes vos parties). Chaque affirmation renvoie à l’instantané de stats stocké transmis au modèle.",
   window: "période",
   "analyzing…": "analyse…",
-  "↻ regenerate": "↻ régénérer",
+  "regenerate": "régénérer",
   "Generate report": "Générer le rapport",
   // how to read this
   "what the model sees": "ce que voit le modèle",
@@ -131,7 +132,7 @@ export function CoachPage({ user, onOpen }: {
                    onChange={(v) => setDays(Number(v))}
                    options={DAY_OPTS.map((d) => ({ v: String(d), label: `${d}d` }))} />
         <Button onClick={generate} disabled={busy}>
-          {busy ? t("analyzing…") : rep ? t("↻ regenerate") : t("Generate report")}
+          {busy ? t("analyzing…") : rep ? <><RefreshCw />{t("regenerate")}</> : t("Generate report")}
         </Button>
         {rep && !busy && (
           <span className="ml-auto text-xs text-muted-foreground">

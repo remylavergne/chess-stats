@@ -15,6 +15,7 @@ import { StarIcon } from "@/components/StarToggle";
 import { Def, How } from "@/components/How";
 import { usePersistentState } from "@/lib/store";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
+import { ArrowLeft, ArrowRight, RefreshCw } from "lucide-react";
 
 const TIME_CLASSES = ["all", "bullet", "blitz", "rapid", "daily", "classical"];
 const PAGE = 12;
@@ -65,8 +66,8 @@ registerFr({
   "✕ clear all": "✕ tout effacer",
   "reset every filter including the time class":
     "réinitialiser tous les filtres, y compris la cadence",
-  "↻ fetching…": "↻ récupération…",
-  "↻ refresh": "↻ actualiser",
+  "fetching…": "récupération…",
+  "refresh": "actualiser",
   "fetch new games from chess.com and lichess":
     "récupérer les nouvelles parties depuis chess.com et lichess",
   "{a} of {b} games": "{a} parties sur {b}",
@@ -119,13 +120,13 @@ registerFr({
   // empty states + pager
   "no games match the filters — ✕ clear all to reset":
     "aucune partie ne correspond aux filtres — ✕ tout effacer pour réinitialiser",
-  "no games yet — hit ↻ refresh to fetch.":
-    "aucune partie pour l’instant — cliquez sur ↻ actualiser pour récupérer.",
+  "no games yet — hit refresh to fetch.":
+    "aucune partie pour l’instant — cliquez sur actualiser pour récupérer.",
  "your game number (chronological)": "numéro de votre partie (chronologique)",
- "no games in {tc} yet - hit ↻ refresh to fetch.":
- "aucune partie en {tc} pour l'instant - cliquez sur ↻ actualiser pour récupérer.",
-  "← prev": "← précédent",
-  "next →": "suivant →",
+  "no games in {tc} yet — hit refresh to fetch.":
+    "aucune partie en {tc} pour l'instant — cliquez sur actualiser pour récupérer.",
+  "prev": "précédent",
+  "next": "suivant",
   "of {n}": "sur {n}",
   "({n} total)": "({n} au total)",
   // how-to-read panel
@@ -521,7 +522,7 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
             </span>
             <Button size="sm" variant="outline" className="h-7 text-xs px-2.5" title={t("fetch new games from chess.com and lichess")}
                     onClick={refresh} disabled={active}>
-              {t("↻ refresh")}
+              <RefreshCw />{t("refresh")}
             </Button>
           </div>
           <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
@@ -650,8 +651,8 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
       {shown.length === 0 ? (
         <Card><CardContent className="p-6 text-center text-sm text-muted-foreground">
           {anyFilter || tc !== "all" ? t("no games match the filters — ✕ clear all to reset")
-            : tc !== "all" ? t("no games in {tc} yet — hit ↻ refresh to fetch.", { tc })
-              : t("no games yet — hit ↻ refresh to fetch.")}
+            : tc !== "all" ? t("no games in {tc} yet — hit refresh to fetch.", { tc })
+              : t("no games yet — hit refresh to fetch.")}
         </CardContent></Card>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -661,14 +662,14 @@ export function GamesPage({ user, onOpen }: { user: string; onOpen: (id: number)
 
       <div className="flex gap-2 justify-center">
         <Button variant="outline" size="sm" disabled={offset === 0}
-                onClick={() => setOffset((o) => Math.max(0, o - PAGE))}>{t("← prev")}</Button>
+                onClick={() => setOffset((o) => Math.max(0, o - PAGE))}><ArrowLeft />{t("prev")}</Button>
         <span className="text-sm text-muted-foreground py-1">
           {shown.length ? `${offset + 1}–${offset + shown.length}` : "0"}
           {` ${t("of {n}", { n: counts.filtered })}`}
           {counts.filtered !== counts.count ? ` ${t("({n} total)", { n: counts.count })}` : ""}
         </span>
         <Button variant="outline" size="sm" disabled={offset + PAGE >= counts.filtered}
-                onClick={() => setOffset((o) => o + PAGE)}>{t("next →")}</Button>
+                onClick={() => setOffset((o) => o + PAGE)}>{t("next")}<ArrowRight /></Button>
       </div>
     </div>
   );

@@ -108,10 +108,10 @@ registerFr({
   "Automatic sync": "Synchronisation automatique",
   "Fetch + analyze new games automatically": "Récupérer et analyser les nouvelles parties automatiquement",
   "Interval (hours)": "Intervalle (heures)",
-  "1–168. Timer restarts on every sync, manual ↻ included.":
-    "1–168. Le minuteur repart à chaque synchronisation, ↻ manuel compris.",
-  "The server checks every minute and runs the same fetch + engine analysis as the ↻ refresh button. Takes effect without a restart. Applies to this session only — each account syncs on its own schedule.":
-    "Le serveur vérifie chaque minute et lance la même récupération + analyse moteur que le bouton de rafraîchissement ↻. Effectif sans redémarrage. Ne s’applique qu’à cette session — chaque compte se synchronise à son propre rythme.",
+  "1–168. Timer restarts on every sync, manual refresh included.":
+    "1–168. Le minuteur repart à chaque synchronisation, rafraîchissement manuel compris.",
+  "The server checks every minute and runs the same fetch + engine analysis as the refresh button. Takes effect without a restart. Applies to this session only — each account syncs on its own schedule.":
+    "Le serveur vérifie chaque minute et lance la même récupération + analyse moteur que le bouton actualiser. Effectif sans redémarrage. Ne s’applique qu’à cette session — chaque compte se synchronise à son propre rythme.",
   "Auto-coach (most recent games)": "Auto-coach (parties les plus récentes)",
   "0–10000. 0 turns the auto-coach off.": "0–10000. 0 désactive l’auto-coach.",
   "Every sync analyzes all new games locally (engine — free, fast), but the AI coach is only paid for the most recent ones: after each sync, debrief + moment explanations are generated for up to N new games, newest first. A first bulk import of thousands of games never queues thousands of debriefs — statistics, journey and drills cover everything regardless. The endpoint is probed once before the queue starts; unreachable means the sync stays complete, the queue is skipped. Older games keep the per-game Debrief button in the viewer, and the rest can be caught up with a raise of N. What is needed: the chat model configured and tested in the card above.":
@@ -210,8 +210,8 @@ registerFr({
   "nothing older than the window to clear": "rien de plus ancien que la fenêtre à nettoyer",
   " and ": " et ",
   "Danger zone": "Zone sensible",
-  "Erases EVERY game, move, engine analysis, coach text, chat, drill, visit, favourite and rating linked to {user} — on every site where this account plays (chess.com, lichess…). Data belonging to another login is untouched. The login stays (↻ re-sync can rebuild it). Blocked while a sync runs. No undo.":
-    "Efface TOUTES les parties, coups, analyses moteur, textes du coach, chats, drills, visites, favoris et classements liés à {user} — sur chaque site où ce compte joue (chess.com, lichess…). Les données d'un autre identifiant ne sont pas touchées. La connexion reste (↻ une synchro peut la reconstruire). Bloqué tant qu'une synchro tourne. Aucun retour en arrière.",
+  "Erases EVERY game, move, engine analysis, coach text, chat, drill, visit, favourite and rating linked to {user} — on every site where this account plays (chess.com, lichess…). Data belonging to another login is untouched. The login stays (a re-sync can rebuild it). Blocked while a sync runs. No undo.":
+    "Efface TOUTES les parties, coups, analyses moteur, textes du coach, chats, drills, visites, favoris et classements liés à {user} — sur chaque site où ce compte joue (chess.com, lichess…). Les données d'un autre identifiant ne sont pas touchées. La connexion reste (une synchro peut la reconstruire). Bloqué tant qu'une synchro tourne. Aucun retour en arrière.",
   "Also erase this account's settings (LLM, language, sync schedules)": "Effacer aussi les réglages de ce compte (LLM, langue, horaires de synchro)",
   "Type {word} to confirm": "Saisissez {word} pour confirmer",
   "Delete {user}'s data": "Supprimer les données de {user}",
@@ -564,7 +564,7 @@ function DangerZoneCard({ user, displayName, onSettingsReset }: {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <p className="text-xs text-muted-foreground">
-          {t("Erases EVERY game, move, engine analysis, coach text, chat, drill, visit, favourite and rating linked to {user} — on every site where this account plays (chess.com, lichess…). Data belonging to another login is untouched. The login stays (↻ re-sync can rebuild it). Blocked while a sync runs. No undo.", { user: who })}
+          {t("Erases EVERY game, move, engine analysis, coach text, chat, drill, visit, favourite and rating linked to {user} — on every site where this account plays (chess.com, lichess…). Data belonging to another login is untouched. The login stays (a re-sync can rebuild it). Blocked while a sync runs. No undo.", { user: who })}
         </p>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={alsoSettings}
@@ -1480,7 +1480,7 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
           <Field label={t("Interval (hours)")} type="number" value={String(s.auto_sync_interval_hours)}
                  placeholder={String(defaults?.auto_sync_interval_hours)}
                  onChange={(v) => set("auto_sync_interval_hours", Number(v))}
-                 hint={t("1–168. Timer restarts on every sync, manual ↻ included.")} />
+                 hint={t("1–168. Timer restarts on every sync, manual refresh included.")} />
           <Field label={t("Auto-coach (most recent games)")} type="number" value={String(s.auto_coach_last_n)}
                  placeholder={String(defaults?.auto_coach_last_n)}
                  onChange={(v) => set("auto_coach_last_n", Number(v))}
@@ -1489,7 +1489,7 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
             {t("Every sync analyzes all new games locally (engine — free, fast), but the AI coach is only paid for the most recent ones: after each sync, debrief + moment explanations are generated for up to N new games, newest first. A first bulk import of thousands of games never queues thousands of debriefs — statistics, journey and drills cover everything regardless. The endpoint is probed once before the queue starts; unreachable means the sync stays complete, the queue is skipped. Older games keep the per-game Debrief button in the viewer, and the rest can be caught up with a raise of N. What is needed: the chat model configured and tested in the card above.")}
           </p>
           <p className="text-xs text-muted-foreground">
-            {t("The server checks every minute and runs the same fetch + engine analysis as the ↻ refresh button. Takes effect without a restart. Applies to this session only — each account syncs on its own schedule.")}
+            {t("The server checks every minute and runs the same fetch + engine analysis as the refresh button. Takes effect without a restart. Applies to this session only — each account syncs on its own schedule.")}
           </p>
         </CardContent>
       </Card>
