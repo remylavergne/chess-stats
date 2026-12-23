@@ -2099,6 +2099,27 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                          daemon=True).start()
         return {"job_id": job_id, "status": "queued"}
 
+    def _kick_country_backfill(path: str | Path) -> None:
+        """Background, polite: read the public profile of opponents whose
+        country was never checked (a sync brings new opponents — without
+        this the flag only appeared after a manual Settings sweep). Skips
+        when a country sweep already runs."""
+        if not _COUNTRY_SWEEP_LOCK.acquire(blocking=False):
+            return
+
+        def run() -> None:
+            c = open_db(path)
+            try:
+                c.execute("PRAGMA busy_timeout = 15000;")
+                opponents.refresh_countries(c)
+            except Exception:
+                pass
+            finally:
+                c.close()
+                _COUNTRY_SWEEP_LOCK.release()
+
+        threading.Thread(target=run, daemon=True).start()
+
     def _run_country_sweep(job_id: int, max_new: int,
                            path: str | Path) -> None:
         if not _COUNTRY_SWEEP_LOCK.acquire(blocking=False):
@@ -2275,6 +2296,10 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 # book is standard-start only and cheap (~0.7 s / 524 games):
                 # blanket idempotent (re)assign covers new games + new book
                 assign_openings(jconn)
+                # new games bring new opponents: fetch their missing country
+                # flag in the background (the flags would otherwise stay
+                # empty until a manual Settings sweep)
+                _kick_country_backfill(path)
                 # a sync that added games moves the whole-library numbers the
                 # deep analysis report embeds (stats.overview: counts, score,
                 # trends); drop the memo so the Analysis page reflects the new

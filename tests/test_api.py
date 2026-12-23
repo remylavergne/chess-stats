@@ -139,6 +139,71 @@ def test_refresh_twice_second_is_noop(client):
     conn.close()
 
 
+def test_refresh_fills_opponent_country_flags(tmp_path, monkeypatch):
+    """A sync that adds games adds opponents: their profile country is read
+    in the background so the flag shows next to their name (regression: every
+    opponent met after the one-off backfill had country NULL -> no flag on
+    the game cards / player cards)."""
+    from chessstats import opponents as opponents_mod
+
+    class _Resp:
+        def __init__(self, code, payload):
+            self.status_code = code
+            self._payload = payload
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self):
+            return self._payload
+
+    class _Client:
+        def get(self, url, headers=None):
+            if "/pub/player/" in url:
+                return _Resp(200, {"player_id": 99,
+                                   "country": "https://api.chess.com/pub/country/FR"})
+            return _Resp(404, None)
+
+    class _Adapter:
+        _client = _Client()
+
+    monkeypatch.setattr(
+        opponents_mod, "_clients",
+        lambda: {"chesscom": _Adapter(), "lichess": _Adapter()})
+    db = tmp_path / "flags.db"
+    c = TestClient(create_app(db, adapter_factory=StubAdapter,
+                              standard_params=FAST_STANDARD,
+                              brilliant_params=FAST_BRILLIANT,
+                              auto_coach=False))
+    r = c.post("/refresh", json={"username": USERNAME, "analyze": True})
+    job = _wait_job(c, r.json()["job_id"])
+    assert job["status"] == "complete", job["error"]
+
+    # the country backfill runs in a background thread: wait for it
+    conn = open_db(db)
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        rows = conn.execute(
+            "SELECT country, country_checked_utc FROM player"
+            " WHERE account_id IS NULL").fetchall()
+        if rows and all(x["country_checked_utc"] is not None for x in rows):
+            break
+        time.sleep(0.1)
+    conn.close()
+    assert rows, "no opponents in the test DB"
+    assert all(x["country"] == "FR" for x in rows), [dict(x) for x in rows]
+
+    games = c.get("/games", params={"account": USERNAME, "limit": 50}).json()
+    assert games and all(g["opp_country"] == "FR" for g in games)
+    a = c.get(f"/games/{games[0]['id']}/analysis").json()
+    opp_color = "black" if a["owner_color"] == "white" else "white"
+    assert a["players"][opp_color]["country"] == "FR"
+    summary = c.get("/countries", params={"account": USERNAME}).json()
+    assert summary["unknown_games"] == 0
+    assert summary["total_countries"] == 1
+
+
 def test_unknown_game_and_policy_404(client):
     c, _ = client
     assert c.get("/games/999999/analysis").status_code == 404
@@ -213,6 +278,44 @@ def test_games_list_orders_by_end_time(client):
         conn.commit()
         conn.close()
 
+
+def test_games_daily_visible_unfiltered_and_counted(client):
+    """Regression guard for "daily games missing from the main list": the
+    default Games-tab request (no time_class) returns a just-finished daily
+    at its finish date, the daily chip returns it too, and the per-class
+    counts add up to the unfiltered total."""
+    c, db = client
+    conn = open_db(db)
+    pid = conn.execute("SELECT self_player_id FROM account WHERE username=?",
+                       (USERNAME,)).fetchone()[0]
+    now = int(time.time() * 1000)
+    conn.execute(
+        "INSERT INTO game (id, source, source_game_id, rules, time_class,"
+        " start_utc, end_utc, result) VALUES (?,?,?,?,?,?,?,?)",
+        (99002, "chesscom", "daily-main-list", "chess", "daily",
+         now - 5 * 86_400_000, now - 60_000, "white"))
+    conn.execute("INSERT INTO game_player (game_id, player_id, color)"
+                 " VALUES (?,?,?)", (99002, pid, "white"))
+    conn.commit()
+    try:
+        rows = c.get("/games", params={"account": USERNAME, "limit": 12}).json()
+        assert any(r["id"] == 99002 and r["time_class"] == "daily" for r in rows)
+        daily = c.get("/games", params={"account": USERNAME,
+                                        "time_class": "daily",
+                                        "limit": 500}).json()
+        assert 99002 in [r["id"] for r in daily]
+        total = c.get("/games/count",
+                      params={"account": USERNAME}).json()["count"]
+        by_class = sum(
+            c.get("/games/count", params={"account": USERNAME,
+                                          "time_class": tc}).json()["filtered"]
+            for tc in ("bullet", "blitz", "rapid", "daily", "classical"))
+        assert by_class == total
+    finally:
+        conn.execute("DELETE FROM game_player WHERE game_id=99002")
+        conn.execute("DELETE FROM game WHERE id=99002")
+        conn.commit()
+        conn.close()
 
 
 def test_games_flag_closed_and_gone(client):

@@ -159,6 +159,38 @@ def test_refresh_countries_stores_and_marks_checked(tmp_path):
     assert a["lichess"]._client.calls[before:] == ["goneguy"]
 
 
+def test_refresh_countries_picks_up_new_opponents(tmp_path):
+    """New games bring new opponents: a later backfill pass must visit the
+    newly-added unchecked handle (their flag would otherwise stay empty)."""
+    conn = _db(tmp_path)
+    a = _adapters(*_profiles())
+    opponents.refresh_countries(conn, sleep_s={}, adapters=a, now_ms=NOW)
+    assert set(a["chesscom"]._client.calls) == {"frenchguy", "noccguy"}
+    # a sync adds a new opponent and one of his games
+    conn.execute(
+        """INSERT INTO player(id,name,kind,account_id,source,source_username)
+           VALUES(6,'newguy','opponent',NULL,'chesscom','newguy')""")
+    conn.execute(
+        """INSERT INTO game(id,source,source_game_id,start_utc,result)
+           VALUES(60,'chesscom','g60',?,'white')""", (NOW - 60,))
+    conn.execute("INSERT INTO game_player(game_id,player_id,color)"
+                 " VALUES(60,1,'white')")
+    conn.execute("INSERT INTO game_player(game_id,player_id,color)"
+                 " VALUES(60,6,'black')")
+    conn.commit()
+    a["chesscom"]._client._table["newguy"] = {
+        "player_id": 6, "country": "https://api.chess.com/pub/country/DE"}
+    before = len(a["chesscom"]._client.calls)
+    res = opponents.refresh_countries(conn, sleep_s={}, adapters=a,
+                                      now_ms=NOW + 2)
+    assert res["checked"] == 1 and res["with_country"] == 1
+    assert a["chesscom"]._client.calls[before:] == ["newguy"]
+    row = conn.execute(
+        "SELECT country, country_checked_utc FROM player WHERE id=6"
+    ).fetchone()
+    assert row["country"] == "DE" and row["country_checked_utc"] == NOW + 2
+
+
 def test_sweep_stores_country_from_profile(tmp_path):
     conn = _db(tmp_path)
     a = _adapters(*_profiles())
