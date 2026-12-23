@@ -5,6 +5,22 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-23
+- **Opponent flags back after syncs + on the share card PNG** - flags had
+  vanished before the names of every opponent met after the one-off country
+  backfill (new players are inserted with country NULL and nothing fetched
+  them): `_run_refresh` now kicks `_kick_country_backfill` (background
+  thread running `opponents.refresh_countries`, same polite sweep as the
+  Settings button, shared lock, skipped while another sweep runs). Live DB
+  backfilled: 33 opponents checked (2 chess.com handles still 404, lichess
+  AI bots excluded by design) -> flags back on the games list and player
+  cards. The game share card PNG now draws the player flags next to the
+  names (flag SVG data URL read from the bundled flag-icons CSS via
+  `flagImageSrc`); flag code logic moved to pure `web/src/lib/flags.ts`.
+  Tests: `test_refresh_fills_opponent_country_flags` (sync -> opp_country +
+  analysis players.country), `test_refresh_countries_picks_up_new_opponents`,
+  `web/tests/flags.test.ts`, `tests/conftest.py` offline stub for country
+  profile lookups; plus `test_games_daily_visible_unfiltered_and_counted`
+  (daily games in the default list - guarded now).
 - **Maia-3 agreement signal** (`maia_agreement`) - the ATLAS bench showed
   the extension's "move at your rating" (Maia) blue arrow slipping through
   the Stockfish-only signals, so fair-play now scores a new rating-band

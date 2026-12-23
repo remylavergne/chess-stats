@@ -324,15 +324,17 @@ Dates refer to when it shipped (see CHANGELOG.md).
   chess.com/lichess. Neither site publishes a "flagged as cheater" state
   — this is the detectable part. *Use: see whether a suspicious
   opponent's account later closed, and find the games against them.*
-- **Opponent country flags** (2026-12-17) — every opponent's flag (ISO-2
-  country read from the site profile: chess.com country URL, lichess
-  profile.flag) shows next to their name on game cards, the game page
-  player card and the Opponents report. Bundled SVG flags (flag-icons) so
-  Windows sees real flags, not emoji letters; codes with no flag (XG
-  Galicia, XX International) get a tiny text badge. Settings → Opponent
-  accounts → **Fetch flags** backfills opponents never checked, politely
-  in the background; the account sweep also stores it for free. *Use: see
-  where your opponents play from at a glance.*
+- **Opponent country flags** (2026-12-17; auto-refresh 2026-12-23) — every
+  opponent's flag (ISO-2 country read from the site profile: chess.com
+  country URL, lichess profile.flag) shows next to their name on game
+  cards, the game page player card, the Opponents report and the game
+  **share card PNG**. Bundled SVG flags (flag-icons) so Windows sees real
+  flags, not emoji letters; codes with no flag (XG Galicia, XX
+  International) get a tiny text badge. A sync now reads the country of
+  every new opponent in the background (polite, one request per handle);
+  Settings → Opponent accounts → **Fetch flags** still backfills anything
+  missed, and the account sweep stores it for free. *Use: see where your
+  opponents play from at a glance.*
 - **Countries met** (2026-12-17) — a Journey card listing the countries
   you played most (flag + localized name + games, top 12, sorted by games
   played), with the count of games against opponents whose profile has no

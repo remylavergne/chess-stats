@@ -5,6 +5,7 @@ import { LABELS, type Label } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FILLS, ICONS, tcLabel } from "@/components/TimeClassBadge";
+import { flagImageSrc } from "@/components/Flag";
 import { KIND_COLOR, evalSeries, phaseBands } from "@/components/viewer/chart";
 import { type Analysis } from "@/lib/api";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
@@ -126,8 +127,12 @@ function loadImages(srcs: (string | null)[]): Promise<(HTMLImageElement | null)[
   }));
 }
 
-/** site logo + time-class icon, preloaded via loadImages before drawCard */
-export type CardImages = { site: HTMLImageElement | null; icon: HTMLImageElement | null };
+/** site logo + time-class icon + the two player flags, preloaded via
+ * loadImages before drawCard */
+export type CardImages = {
+  site: HTMLImageElement | null; icon: HTMLImageElement | null;
+  flags?: { white: HTMLImageElement | null; black: HTMLImageElement | null };
+};
 
 export function drawCard(cv: HTMLCanvasElement, a: Analysis, t: T, locale: string,
                          imgs: CardImages): void {
@@ -180,16 +185,19 @@ export function drawCard(cv: HTMLCanvasElement, a: Analysis, t: T, locale: strin
     ctx.beginPath(); ctx.arc(PAD + 9, r.y - 6, 9, 0, Math.PI * 2);
     ctx.fill(); ctx.stroke();
     if (imgs.site) ctx.drawImage(imgs.site, PAD + 26, r.y - 17, 22, 22);
+    const flag = imgs.flags?.[r.color] ?? null;
+    if (flag) ctx.drawImage(flag, PAD + 51, r.y - 19, 27, 20);
+    const nameX = PAD + (flag ? 84 : 56);
     ctx.font = `650 26px ${FONT}`;
     ctx.fillStyle = C.ink;
     const you = a.owner_color === r.color;
-    const name = clip(ctx, p?.name ?? t(r.color), you ? 444 : 494);
-    ctx.fillText(name, PAD + 56, r.y);
+    const name = clip(ctx, p?.name ?? t(r.color), you ? 416 : 466);
+    ctx.fillText(name, nameX, r.y);
     if (you) {
       const nameW = ctx.measureText(name).width;
       ctx.font = `500 15px ${FONT}`;
       ctx.fillStyle = C.gold;
-      ctx.fillText(`(${t("you")})`, PAD + 66 + nameW, r.y - 1);
+      ctx.fillText(`(${t("you")})`, nameX + 10 + nameW, r.y - 1);
     }
     ctx.font = `500 19px ${FONT}`;
     ctx.fillStyle = C.sub;
@@ -380,15 +388,19 @@ export function ShareCardPreview({ a }: { a: Analysis }) {
   const t = useT();
   const locale = useLocale();
   const [imgs, setImgs] = useState<CardImages | null>(null);
-  useEffect(() => {                       // site logo + time icon (both same-origin)
+  useEffect(() => {                       // site logo + time icon + player flags
     let live = true;
     const svg = timeIconSvg(a.time_class);
     loadImages([
       `/${a.source}.png`,
       svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : null,
-    ]).then(([site, icon]) => live && setImgs({ site, icon }));
+      flagImageSrc(a.players?.white?.country),
+      flagImageSrc(a.players?.black?.country),
+    ]).then(([site, icon, fw, fb]) => live && setImgs({
+      site, icon, flags: { white: fw, black: fb },
+    }));
     return () => { live = false; };
-  }, [a.source, a.time_class]);
+  }, [a.source, a.time_class, a.players?.white?.country, a.players?.black?.country]);
   const { png, jpg } = useMemo(() => {
     if (!imgs) return { png: "", jpg: "" };
     const cv = document.createElement("canvas");
