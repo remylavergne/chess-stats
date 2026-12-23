@@ -5,6 +5,15 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-23
+- **Games list — closed/gone OPP chips restored** — commit 0520e42 moved
+  the games filters server-side and only ported `flagged`/`clear`; the
+  client-side `closed`/`gone` predicates were dropped, so both chips
+  returned the whole list. `_game_list_where` now adds an
+  `opponent_watch` EXISTS clause (same join as the card badge:
+  opponent row `account_id IS NULL`, `source` + `source_username`,
+  `status = closed|gone`); `/games` and `/games/count` both apply it.
+  Live: `closed` → 2 games (blinow #631, AUSTRIAN_PAINTER0 #558),
+  `gone` → 0; regression test `test_games_flag_closed_and_gone`.
 - **Cheat-simulator bench** (`scripts/cheat_sim_bench.py`) — replays the
   public `Eugenenoble2005/chesscheat` browser-extension policy on positions
   from the fair-play reference pool and scores the simulated player through

@@ -214,6 +214,51 @@ def test_games_list_orders_by_end_time(client):
         conn.close()
 
 
+
+def test_games_flag_closed_and_gone(client):
+    """The OPP chips closed/gone filter by the opponent account-watch status
+    (regression: server-side pagination dropped the client-side predicates,
+    so both chips silently returned the whole list)."""
+    c, db = client
+    conn = open_db(db)
+    pid = conn.execute("SELECT self_player_id FROM account WHERE username=?",
+                       (USERNAME,)).fetchone()[0]
+    gid, opp_src, opp_user = conn.execute(
+        "SELECT g.id, g.source, p.source_username FROM game g"
+        " JOIN game_player gp ON gp.game_id=g.id"
+        " JOIN player p ON p.id=gp.player_id"
+        " WHERE gp.player_id<>? AND p.account_id IS NULL"
+        " ORDER BY g.id LIMIT 1", (pid,)).fetchone()
+    conn.execute(
+        "INSERT INTO opponent_watch(source, username, status,"
+        " first_seen_utc, last_checked_utc) VALUES (?,?,?,0,0)",
+        (opp_src, opp_user, "closed"))
+    conn.commit()
+    try:
+        closed = c.get("/games", params={"account": USERNAME,
+                                         "flag": "closed", "limit": 500}).json()
+        assert closed
+        assert any(g["id"] == gid for g in closed)
+        assert all(g["opponent_watch_status"] == "closed" for g in closed)
+        cnt = c.get("/games/count", params={"account": USERNAME,
+                                            "flag": "closed"}).json()
+        assert cnt["filtered"] == len(closed)
+
+        gone = c.get("/games", params={"account": USERNAME,
+                                       "flag": "gone", "limit": 500}).json()
+        assert gone == []
+        gone_cnt = c.get("/games/count", params={"account": USERNAME,
+                                                 "flag": "gone"}).json()
+        assert gone_cnt["filtered"] == 0
+
+        every = c.get("/games", params={"account": USERNAME, "limit": 500}).json()
+        assert len(every) > len(closed)
+    finally:
+        conn.execute("DELETE FROM opponent_watch WHERE source=? AND username=?",
+                     (opp_src, opp_user))
+        conn.commit()
+        conn.close()
+
 def test_favorite_toggle(client):
     """★ favorites are per-account: POST/DELETE /games/{id}/favorite flips
     `favorited` on the list rows and the analysis payload; both idempotent;

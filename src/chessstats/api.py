@@ -520,7 +520,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     ) -> list[dict]:
         where, params, me = _game_list_where(conn, account, time_class, site,
                                              result, analysis, debrief, seen,
-                                             fav, q)
+                                             fav, q, flag)
         clause = ("WHERE " + " AND ".join(where)) if where else ""
         if flag in ("flagged", "clear"):
             # the fair-play verdict is an engine judgment computed in Python:
@@ -675,7 +675,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         `filtered` drives pagination, `unseen`/`faved` are the two badges."""
         where, params, me = _game_list_where(conn, account, time_class, site,
                                              result, analysis, debrief, seen,
-                                             fav, q)
+                                             fav, q, flag)
         if flag in ("flagged", "clear"):
             filtered = len(_game_flagged_clear_ids(conn, account, time_class,
                                                    site, result, analysis,
@@ -2664,7 +2664,7 @@ def _game_scope(conn: sqlite3.Connection, account: Optional[str],
 def _game_list_where(conn: sqlite3.Connection, account: Optional[str],
                      time_class: Optional[str], site: str, result: str,
                      analysis: str, debrief: str, seen: str, fav: str,
-                     q: Optional[str]):
+                     q: Optional[str], flag: str = "all"):
     """WHERE fragments for the games-page chips on top of _game_scope.
     fair-play flagged/clear is NOT handled here — its level is a Python-side
     engine verdict (see _game_flagged_clear_ids). Param order matches
@@ -2673,6 +2673,17 @@ def _game_list_where(conn: sqlite3.Connection, account: Optional[str],
     if site and site != "all":
         where.append("g.source=?")
         params.append(site)
+    if flag in ("closed", "gone"):
+        # opponent account watch (Settings): the opponent player row of the
+        # game (account_id NULL, same join as the card badge) has that status
+        where.append(
+            "EXISTS(SELECT 1 FROM game_player gpo"
+            " JOIN player po ON po.id=gpo.player_id"
+            " JOIN opponent_watch ow ON ow.source=g.source"
+            "      AND ow.username=po.source_username"
+            " WHERE gpo.game_id=g.id AND po.account_id IS NULL"
+            " AND ow.status=?)")
+        params.append(flag)
     if result and result != "all" and me is not None:
         # gpw/gpb are the white/black game_player rows and "me" is one of them
         # (the account filter guarantees it), so my POV = side played + result
