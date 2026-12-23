@@ -94,6 +94,41 @@
   `drill_day` from the surviving rows. NEVER `DELETE FROM drill_state` /
   `drill_day` wholesale — it wipes the user's own attempts too.
 
+## Test infrastructure map (keep current)
+
+- **Backend** — 34 `tests/test_*.py`, 648 tests (639 passed / 9 conditional
+  skips). Full: `CHESSSTATS_EMBED_URL="" .venv/bin/python -m pytest tests/ -q`
+  (~3 min; ~3m45 under coverage). Coverage (`coverage>=7` in dev deps):
+  `.venv/bin/python -m coverage run --data-file=/tmp/cov
+  --source=src/chessstats -m pytest tests/ -q` then `coverage report
+  --data-file=/tmp/cov -m`; floor ~99 % lines (6 671 / 6 737). Offline by
+  contract: `tests/conftest.py` stubs opponent profiles,
+  `CHESSSTATS_EMBED_URL=""` disables embeddings, HTTP via
+  `httpx.MockTransport`, subprocess mocked, SQLite only under `tmp_path` /
+  memory — never `var/chessstats.db`. Dedicated files:
+  `test_maia.py`, `test_explain.py`, `test_llm_config.py`, `test_db.py`,
+  `test_wipe.py`; transversal set above. Remaining uncovered: concurrency /
+  defensive lines in `api.py` (96 %) and a few defensive lines elsewhere.
+- **Frontend** — vitest 5 + jsdom + RTL 16 + user-event + jest-dom;
+  `web/vite.config.ts` (`tests/**/*.test.{ts,tsx}`, env `node`, setup
+  `tests/setup.ts` cleanup + localStorage clear, restoreMocks /
+  unstubGlobals). 34 files / 505 tests (~3.5 s): `cd web && npm test`
+  (`vitest run`), `npm run test:watch`, `make test-web`; `npx tsc -b`
+  typechecks tests. UI files start with `// @vitest-environment jsdom`;
+  partial `@/lib/api` mocks use the typed `ApiModule` from
+  `tests/helpers/api.ts`; `api.test.ts` is the 81-method contract table.
+  Coverage v8 (ad hoc, not a script): 98.1 % lines / 95.9 % stmts /
+  87.1 % branches. jsdom limits: React 19 never delivers `animationend`
+  (`BrandLogo` spin end untestable), Radix needs pointer-capture /
+  scrollIntoView stubs; existing silent catches in Games / Openings /
+  Dashboard / Coach / Habits pages are pinned as-is.
+- **Regression pins** — frontend: FR special country names (`flags.ts`),
+  ShareCard two-digit move count; backend: `_pgn_termination` optional
+  header, `explain.line_to_san` PV replay, `coach._move_facts` TEXT pv.
+- **No automation outside the agent** — no git hooks, no GitHub test CI
+  (web CI only typecheck / build / size). The agent runs the tests per the
+  rules above.
+
 ## Backlog / ideas not taken (with reasons)
 - Opponent scouting: rejected from data — 489 distinct opponents, only 3 with
   ≥5 games; you rarely meet the same human twice.
