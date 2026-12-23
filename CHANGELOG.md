@@ -31,6 +31,26 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   in 8 / 2 213); no bot-shape signal fires (engine think time 10–71 s →
   CV ≈ pool median; timing rho ≈ 0 = pool median; burst 0; top3_share
   undefined with 92 % perfect moves). Read-only DB (`mode=ro`).
+- **Cheat-simulator bench — Chess Vision extension** (`scripts/cheat_vision_bench.py`) —
+  CRX of the Chrome Web Store extension `endcogcpeccopgncncncmkcpjdbdpmlh`
+  ("Chess Vision - Stockfish Engine & Move Assistant", v2.0.2) downloaded and
+  unpacked read-only in `/tmp` (never installed). Its policy from `content.js`:
+  reads the **full** FEN (`game.getFEN()`, castling + ep kept); default engine
+  "cloud" = chess-api.com/v1 (SF18) at depth 18 (min(depth,18)), local fallback =
+  bundled Stockfish asm.js `go depth 18` (Hash 16, Skill 20); `autoMove` is
+  **true** by default — it plays the best move itself via `game.move()`, with
+  `minDelay`/`maxDelay` 0 (randomized delay is an option). Bench replayed that
+  policy on the user's 60 most recent judgeable self rapid/blitz slots
+  (ratings 184..809, 2 085 contested midgame moves): tool move = engine top-1
+  in 73–75 % of moves (in top-3 95–96 %), wc_loss ≤ 0.02 on 95.3–95.5 %.
+  Default timing (engine 0.5 s + 0.2–1.2 s latency): strict flags 60/60 at
+  every cheat fraction (25–100 %), suspicious+ 75 %→100 %; loose 100 %
+  suspicious+ everywhere. With the extension's Randomized Delay 2–8 s
+  (anti-detection knob): strict flagged 60/60, suspicious+ 22 %→98 %; the
+  clock signals (flat_clock still ~0.29 CV vs honest 0.82, burst gone) and
+  quality signals (midgame accuracy, perfect rate, rating plausibility) still
+  carry it. Honest baseline on the same 60 slots: strict clear 51 / watch 7 /
+  suspicious 1 / highly 1. Read-only DB (`mode=ro`).
 - **Subject check — the standout star explained** —
   a legend under "Per-game verdicts" now says what the ☆ means
   (a game beyond the top 5% of the rating band, by midgame accuracy or
