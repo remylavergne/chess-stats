@@ -1,5 +1,10 @@
 """Reference-sample tests: header filter, sampler quotas, reference ingest
 mode (is_reference + self-handle exclusion), and the per-band pool summary."""
+import io
+import json
+from types import SimpleNamespace
+
+import httpx
 import pytest
 
 from chessstats import fairplay, reference
@@ -263,3 +268,637 @@ def test_purge_removes_reference_sample_only(tmp_path):
         assert reference.purge(db)["games"] == 0
     finally:
         db.close()
+
+# ---------------------------------------------------------- sampling/network
+
+
+def _index_html(*months):
+    rows = "".join(
+        f'<a href="standard/lichess_db_standard_rated_{m}.pgn.zst">'
+        f"lichess_db_standard_rated_{m}.pgn.zst</a>"
+        for m in months)
+    return f"<html><body>{rows}</body></html>"
+
+
+def test_latest_month_mocked_index_and_errors():
+    def handler(request):
+        assert str(request.url) == reference.INDEX_URL
+        return httpx.Response(200, text=_index_html(
+            "2026-09", "2026-11", "2026-10", "2026-11"))
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert reference.latest_month(client) == "2026-11"
+        assert not client.is_closed            # caller-owned client is kept
+
+    with httpx.Client(transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, text="<html>no dumps</html>"))) as c:
+        with pytest.raises(RuntimeError, match="no standard games dump"):
+            reference.latest_month(c)
+
+    with httpx.Client(transport=httpx.MockTransport(
+            lambda r: httpx.Response(503, text="down"))) as c:
+        with pytest.raises(httpx.HTTPStatusError):
+            reference.latest_month(c)
+
+
+def test_latest_month_owned_client_is_closed(monkeypatch):
+    created = []
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.closed = False
+            created.append(self)
+
+        def get(self, url):
+            assert url == reference.INDEX_URL
+            req = httpx.Request("GET", url)
+            return httpx.Response(
+                200, text=_index_html("2025-01", "2026-12"), request=req)
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(reference.httpx, "Client", FakeClient)
+    assert reference.latest_month() == "2026-12"
+    assert len(created) == 1
+    assert created[0].closed is True
+    assert created[0].kwargs["headers"] == reference.UA
+    assert created[0].kwargs["timeout"] == 60.0
+
+
+def test_dump_url_builds_standard_month_path():
+    assert reference.dump_url("2026-11") == (
+        "https://database.lichess.org/standard/"
+        "lichess_db_standard_rated_2026-11.pgn.zst")
+
+
+def test_download_slice_caps_streams_and_reports_progress(tmp_path):
+    seen = {}
+
+    def handler(request):
+        seen["range"] = request.headers.get("range")
+        assert request.url == reference.dump_url("2026-11")
+        return httpx.Response(200, content=b"abcdefghij")   # ignores Range
+
+    dest = tmp_path / "slice.zst"
+    progress = []
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        got = reference.download_slice(
+            reference.dump_url("2026-11"), 5, dest,
+            progress=lambda n, total: progress.append((n, total)),
+            client=client)
+        assert not client.is_closed
+    assert got == 5
+    assert dest.read_bytes() == b"abcde"
+    assert seen["range"] == "bytes=0-4"
+    assert progress == [(5, 5)]
+
+    # short server response: whole body kept, no cap hit, dest overwritten
+    with httpx.Client(transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, content=b"abc"))) as client:
+        got = reference.download_slice("https://x/y.zst", 10, dest, client=client)
+    assert got == 3 and dest.read_bytes() == b"abc"
+
+
+def test_download_slice_owned_client_streams_and_closes(tmp_path, monkeypatch):
+    created = []
+    real_client = httpx.Client
+    inner_transport = httpx.MockTransport(
+        lambda r: httpx.Response(200, content=b"hello world"))
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.inner = real_client(transport=inner_transport)
+            self.closed = False
+            created.append(self)
+
+        def stream(self, *a, **kw):
+            return self.inner.stream(*a, **kw)
+
+        def close(self):
+            self.closed = True
+            self.inner.close()
+
+    monkeypatch.setattr(reference.httpx, "Client", FakeClient)
+    dest = tmp_path / "owned.zst"
+    got = reference.download_slice("https://x/y.zst", 100, dest)
+    assert got == 11 and dest.read_bytes() == b"hello world"
+    assert len(created) == 1 and created[0].closed is True
+    assert created[0].kwargs["follow_redirects"] is True
+    assert created[0].kwargs["timeout"] == 120.0
+
+
+def test_download_slice_skips_empty_chunks_and_raises_http_errors(tmp_path):
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+        def iter_bytes(self, n):
+            yield b""
+            yield b"ab"
+            yield b""
+            yield b"cd"
+            yield b"ef"
+
+    class StreamClient:
+        def stream(self, method, url, headers=None):
+            return Resp()
+
+    dest = tmp_path / "empty-chunks.zst"
+    got = reference.download_slice("https://x/y.zst", 4, dest,
+                                   client=StreamClient())
+    assert got == 4 and dest.read_bytes() == b"abcd"
+
+    with httpx.Client(transport=httpx.MockTransport(
+            lambda r: httpx.Response(500, text="boom"))) as client:
+        dest2 = tmp_path / "err.zst"
+        with pytest.raises(httpx.HTTPStatusError):
+            reference.download_slice("https://x/y.zst", 4, dest2, client=client)
+        assert not dest2.exists()
+
+
+# ---------------------------------------------------------- zstd line stream
+
+
+class _FakeProc:
+    def __init__(self, data, *, wait_raises=False, terminate_raises=False):
+        self.stdout = io.BytesIO(data)
+        self.wait_raises = wait_raises
+        self.terminate_raises = terminate_raises
+        self.terminated = False
+        self.killed = False
+        self.wait_timeout = None
+        self.cmd = None
+
+    def terminate(self):
+        self.terminated = True
+        if self.terminate_raises:
+            raise OSError("already gone")
+
+    def wait(self, timeout=None):
+        self.wait_timeout = timeout
+        if self.wait_raises:
+            raise reference.subprocess.TimeoutExpired("zstd", timeout)
+        return 0
+
+    def kill(self):
+        self.killed = True
+
+
+def test_decompressed_lines_streams_via_zstd(tmp_path, monkeypatch):
+    procs = []
+
+    def fake_popen(cmd, stdout=None, stderr=None):
+        p = _FakeProc(b"[Event \"Rapid\"]\n[Site \"x\"]\n\n1. e4 1-0\n")
+        p.cmd = cmd
+        procs.append(p)
+        return p
+
+    monkeypatch.setattr(reference.shutil, "which",
+                        lambda name: "/usr/bin/zstd" if name == "zstd" else None)
+    monkeypatch.setattr(reference.subprocess, "Popen", fake_popen)
+    path = tmp_path / "dump.zst"
+    lines = list(reference._decompressed_lines(path))
+    assert lines[0].strip() == '[Event "Rapid"]'
+    assert "1. e4 1-0" in lines[-1]
+    assert procs[0].cmd == ["/usr/bin/zstd", "-dc", str(path)]
+    assert procs[0].terminated is True
+    assert procs[0].wait_timeout == 5
+
+
+def test_decompressed_lines_zstdcat_and_kill_on_stuck_wait(tmp_path, monkeypatch):
+    procs = []
+
+    def fake_popen(cmd, stdout=None, stderr=None):
+        p = _FakeProc(b"[Site \"x\"]\n", wait_raises=True,
+                      terminate_raises=True)
+        p.cmd = cmd
+        procs.append(p)
+        return p
+
+    monkeypatch.setattr(reference.shutil, "which",
+                        lambda name: "/usr/bin/zstdcat" if name == "zstdcat"
+                        else None)
+    monkeypatch.setattr(reference.subprocess, "Popen", fake_popen)
+    path = tmp_path / "dump.zst"
+    assert list(reference._decompressed_lines(path)) == ['[Site "x"]\n']
+    assert procs[0].cmd == ["/usr/bin/zstdcat", str(path)]
+    assert procs[0].terminated is True
+    assert procs[0].killed is True
+
+
+def test_decompressed_lines_requires_zstd(monkeypatch, tmp_path):
+    monkeypatch.setattr(reference.shutil, "which", lambda name: None)
+    with pytest.raises(RuntimeError, match="zstd not found"):
+        list(reference._decompressed_lines(tmp_path / "x.zst"))
+
+
+# ---------------------------------------------------------- blocks and meta
+
+
+def test_iter_blocks_last_block_without_trailing_blank():
+    txt = _block("g1") + "\n" + _block("g2", wr=1500, br=1520).rstrip("\n")
+    blocks = list(reference.iter_blocks(txt.splitlines(keepends=True)))
+    assert len(blocks) == 2
+    assert '[Site "https://lichess.org/g2"]' in blocks[1]
+    assert "Nf3" in blocks[1]
+    # a trailing movetext chunk without a blank line stays with its game
+    lines = [
+        '[Site "https://lichess.org/g1"]\n',
+        "\n",
+        "1. e4 e5\n",
+        "1-0\n",
+    ]
+    out = list(reference.iter_blocks(lines))
+    assert len(out) == 1 and out[0].endswith("1. e4 e5\n1-0\n")
+    # a stream truncated: the last chunk is a tag block with no trailing blank
+    truncated = ['[Site "a"]\n', "\n", '[Site "b"]\n']
+    out2 = list(reference.iter_blocks(truncated))
+    assert out2 == ['[Site "a"]\n', '[Site "b"]\n']
+
+
+def test_game_meta_missing_headers_and_partial_bands():
+    base = _block("g1")
+
+    def drop(prefix):
+        return "\n".join(line for line in base.splitlines()
+                         if not line.startswith(prefix)) + "\n"
+
+    assert reference.game_meta(drop('[White "')) is None
+    assert reference.game_meta(drop('[Black "')) is None
+    # no Site and no GameId -> no identity to dedupe on
+    assert reference.game_meta(drop("[Site ")) is None
+    # black BOT title is rejected too
+    black_bot = base.replace('[Date "2026.11.01"]',
+                             '[BlackTitle "BOT"]\n[Date "2026.11.01"]')
+    assert reference.game_meta(black_bot) is None
+    # one player below the sampled range still samples the other player's band
+    one = reference.game_meta(_block("g1", wr=300, br=450))
+    assert one is not None and one["bands"] == [0]
+    # the top band is open-ended
+    top = reference.game_meta(_block("g1", wr=450, br=5000))
+    assert top is not None and top["bands"] == [0, len(reference.BANDS) - 1]
+    # both players below 400 -> no band at all
+    assert reference.game_meta(_block("g1", wr=300, br=350)) is None
+    # a lower-case "bot" title is a normal player
+    assert reference.game_meta(_block("g1", title="bot")) is not None
+
+
+def test_sampler_invalid_duplicate_and_full_completion():
+    s = reference.Sampler(per_band=2)       # slow quota 1, fast need 1
+    assert s.offer(_block("b0", tc="60+0", event="Rated Bullet")) is False
+    assert (s.scanned, s.eligible) == (1, 0)
+    assert s.offer(_block("slow1", 450, 470, "600+0")) is False
+    assert s.eligible == 1
+    assert s.offer(_block("slow1", 450, 470, "600+0")) is False
+    assert (s.scanned, s.eligible) == (3, 1)   # duplicate gid not counted
+    # per-band cap: extra fast games in the same band are not stored
+    for i in range(4):
+        s.offer(_block(f"fast{i}", 450, 470, "300+0", event="Rated Blitz"))
+    assert len(s.selected()) == 2
+
+    # fill every band: last offer reports completion via the return value
+    s2 = reference.Sampler(per_band=2)
+    done_flags = []
+    for i, (lo, hi) in enumerate(reference.BANDS):
+        rating = lo + 10
+        done_flags.append(s2.offer(
+            _block(f"s{i}", rating, rating, "600+0")))
+        done_flags.append(s2.offer(
+            _block(f"f{i}", rating, rating, "300+0", event="Rated Blitz")))
+    assert done_flags[-1] is True
+    assert s2.done() is True
+    assert all(c["selected"] == 2 for c in s2.band_counts())
+
+
+def test_band_label_formats_ranges():
+    assert reference._band_label(400, 600) == "400-599"
+    assert reference._band_label(0, 400) == "0-399"
+    assert reference._band_label(2400, None) == "2400+"
+
+
+def test_sample_from_dump_uses_mocks_and_removes_prefix(monkeypatch):
+    text = (_block("g1", 450, 470) + "\n"
+            + _block("g2", 1500, 1520))
+    calls = {}
+    tmp_paths = []
+
+    def fake_latest():
+        calls["latest"] = True
+        return "2026-10"
+
+    def fake_download(url, max_bytes, dest):
+        calls["download"] = (url, max_bytes, dest)
+        tmp_paths.append(dest)
+        dest.write_bytes(b"fake")
+        return 1234
+
+    def fake_lines(path):
+        assert path == tmp_paths[0]
+        yield from text.splitlines(keepends=True)
+
+    monkeypatch.setattr(reference, "latest_month", fake_latest)
+    monkeypatch.setattr(reference, "download_slice", fake_download)
+    monkeypatch.setattr(reference, "_decompressed_lines", fake_lines)
+    progress = []
+    month, selected, stats = reference.sample_from_dump(
+        per_band=2, progress=progress.append)
+    assert month == "2026-10"
+    assert calls["download"] == (
+        reference.dump_url("2026-10"), reference.MAX_COMPRESSED_BYTES,
+        tmp_paths[0])
+    assert len(selected) == 2
+    assert stats["month"] == "2026-10"
+    assert stats["selected"] == 2
+    assert stats["complete"] is False
+    assert len(stats["bands"]) == len(reference.BANDS)
+    assert any("downloaded" in m for m in progress)
+    assert not tmp_paths[0].exists()       # prefix unlinked
+
+
+# ---------------------------------------------------------- pool and purge
+
+
+def _label_all_games(db, policy="chesscom_like_v2"):
+    db.execute("INSERT OR IGNORE INTO label_policy(name,definition,"
+               "definition_hash,created_utc) VALUES (?,'{}',?,0)",
+               (policy, "h-" + policy))
+    pol = db.execute("SELECT id FROM label_policy WHERE name=?",
+                     (policy,)).fetchone()["id"]
+    db.execute("INSERT OR IGNORE INTO eval_run(provider,engine_name,"
+               "engine_version,params,params_hash,started_utc,status) VALUES "
+               "('stockfish','sf','sf','{}','ph',0,'complete')")
+    run = db.execute("SELECT id FROM eval_run").fetchone()["id"]
+    for m in db.execute("SELECT id FROM move"):
+        db.execute("INSERT OR IGNORE INTO move_label(move_id,eval_run_id,"
+                   "policy_id,label,cp_loss,wc_before,wc_after,wc_loss) "
+                   "VALUES (?,?,?,?,?,?,?,?)",
+                   (m["id"], run, pol, "good", 0.0, 0.5, 0.5, 0.0))
+    db.commit()
+
+
+def test_pool_bands_empty_policy_and_unrated_slots(tmp_path):
+    db = open_db(tmp_path / "pool2.db")
+    try:
+        assert reference.pool_bands(db) == {
+            "games": 0, "reference_games": 0, "slots": 0,
+            "reference_slots": 0, "bands": []}
+        assert reference.pool_bands(db, policy="missing")["bands"] == []
+
+        # policy exists, no labeled games yet -> empty counts but band rows
+        db.execute("INSERT INTO label_policy(name,definition,definition_hash,"
+                   "created_utc) VALUES ('other','{}','h-other',0)")
+        db.commit()
+        empty = reference.pool_bands(db, policy="other")
+        assert empty["games"] == 0 and empty["slots"] == 0
+        assert len(empty["bands"]) == len(reference.DISPLAY_BANDS)
+
+        # unrated white ("?") is skipped as a slot; rated black still counts
+        a = LichessAdapter()
+        g = a.parse_pgn_game(_block("u1", 450, 470, white="alice",
+                                    black="bob").replace(
+            '[WhiteElo "450"]', '[WhiteElo "?"]'))
+        Ingestor(db, {"lichess": "alice"}).ingest([], [g])
+        _label_all_games(db)
+        pool = reference.pool_bands(db)
+        assert pool["games"] == 1
+        assert pool["slots"] == 1
+        assert pool["reference_slots"] == 0
+        bands = {b["lo"]: b["slots"] for b in pool["bands"]}
+        assert bands[400] == 1 and bands[0] == 0
+    finally:
+        db.close()
+
+
+def test_purge_keeps_shared_payload_and_drops_dead_embeddings(tmp_path):
+    db = open_db(tmp_path / "purge2.db")
+    try:
+        a = LichessAdapter()
+        lib_block = _block("l1", 450, 1250)
+        ref_block = _block("l2", 1400, 2400, white="carol", black="dave").replace(
+            "2. Nf3 { [%clk 0:09:58] } 2... Nc6 { [%clk 0:09:55] }",
+            "2. Bc4 { [%clk 0:09:58] } 2... Nc6 { [%clk 0:09:55] }")
+        lib = a.parse_pgn_game(lib_block)
+        ref = a.parse_pgn_game(ref_block)
+        payload = RawPayload(kind="pgn", url="https://lichess.org/shared",
+                             content=lib_block.encode(), source="lichess",
+                             fetched_utc_ms=0, source_game_ids=["l1"])
+        Ingestor(db, {"lichess": "nobody"}).ingest([payload], [lib])
+        Ingestor(db, {}, reference=True).ingest([], [ref])
+        # link the same raw payload to the reference game too
+        pid = db.execute("SELECT id FROM raw_payload").fetchone()["id"]
+        ref_id = db.execute("SELECT id FROM game WHERE source_game_id='l2'"
+                            ).fetchone()["id"]
+        db.execute("INSERT INTO game_payload(game_id,payload_id) VALUES (?,?)",
+                   (ref_id, pid))
+        for p in db.execute("SELECT id FROM position"):
+            db.execute("INSERT INTO position_embedding(position_id,model,"
+                       "vector,dim) VALUES (?,'m',?,4)", (p["id"], b"\0" * 16))
+        db.commit()
+        res = reference.purge(db)
+        assert res["games"] == 1
+        assert res["payloads"] == 0          # payload still used by library
+        assert db.execute("SELECT COUNT(*) c FROM raw_payload"
+                          ).fetchone()["c"] == 1
+        # 5 positions remain (two reference-only positions were dropped) and
+        # their embeddings survive; dead embeddings were deleted
+        assert db.execute("SELECT COUNT(*) c FROM position"
+                          ).fetchone()["c"] == 5
+        assert db.execute("SELECT COUNT(*) c FROM position_embedding"
+                          ).fetchone()["c"] == 5
+        assert db.execute("SELECT COUNT(*) c FROM position_embedding "
+                          "WHERE position_id NOT IN "
+                          "(SELECT id FROM position)").fetchone()["c"] == 0
+    finally:
+        db.close()
+
+
+# ---------------------------------------------------------- self handles/build
+
+
+def test_self_handles_collects_self_and_linked_accounts(tmp_path):
+    db = open_db(tmp_path / "handles.db")
+    try:
+        db.execute("INSERT INTO player(name,kind,source,source_username) "
+                   "VALUES ('Me','self','lichess','Alice')")
+        db.execute("INSERT INTO player(name,kind,source,source_username) "
+                   "VALUES ('Me2','self','chesscom','')")
+        db.execute("INSERT INTO player(name,kind,source_username) "
+                   "VALUES ('NoHandle','self',NULL)")
+        db.execute("INSERT INTO account(source,username,added_utc) "
+                   "VALUES ('chesscom','Bob',0)")
+        db.execute("INSERT INTO account(source,username,added_utc) "
+                   "VALUES ('pgn','',0)")
+        db.execute("INSERT INTO player(name,kind,source,source_username) "
+                   "VALUES ('Opp','opponent','chesscom','Carol')")
+        db.commit()
+        handles = reference._self_handles(db)
+        assert sorted(handles) == ["Alice", "Bob"]
+        assert "Carol" not in handles and "" not in handles
+    finally:
+        db.close()
+
+
+class _FakePool:
+    instances = []
+
+    def __init__(self, n_workers, path=None, hash_mb=128):
+        self.n_workers = n_workers
+        self.hash_mb = hash_mb
+        self.closed = False
+        _FakePool.instances.append(self)
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeAnalyzer:
+    def __init__(self, conn, pool):
+        self.conn = conn
+        self.pool = pool
+        self.analyzed = []
+        self.labeled = []
+        self.marked = []
+
+    def analyze(self, run_params, game_ids=None, deadline_s=None):
+        self.analyzed.append((list(game_ids or []), deadline_s))
+        row = self.conn.execute("SELECT id FROM eval_run LIMIT 1").fetchone()
+        if row:
+            run_id = row["id"]
+        else:
+            cur = self.conn.execute(
+                "INSERT INTO eval_run(provider,engine_name,engine_version,"
+                "params,params_hash,started_utc,status) VALUES "
+                "('stockfish','sf','sf','{}','ph',0,'complete')")
+            run_id = cur.lastrowid
+        return SimpleNamespace(eval_run_id=run_id,
+                               positions_searched=len(game_ids or []) * 2)
+
+    def label_games(self, game_ids, run_id, policy):
+        self.labeled.append((list(game_ids), run_id))
+
+    def mark_done(self, game_ids, run_id):
+        self.marked.append(list(game_ids))
+        for gid in game_ids:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO analysis_state(game_id,eval_run_id,"
+                "status,plies_done,updated_utc) VALUES (?,?,'complete',4,0)",
+                (gid, run_id))
+
+
+def test_build_uses_cached_sample_batches_and_is_idempotent(tmp_path,
+                                                           monkeypatch):
+    db_path = tmp_path / "build.db"
+    cache = tmp_path / "sample.json"
+    blocks = [
+        _block("r1", 450, 470),
+        _block("r2", 700, 720, "300+0", event="Rated Blitz",
+               white="carol", black="dave"),
+        _block("bad", variant="Racing Kings", white="eve", black="frank"),
+    ]
+    cache.write_text(json.dumps(blocks))
+    _FakePool.instances.clear()
+    monkeypatch.setattr(reference, "StockfishPool", _FakePool)
+    monkeypatch.setattr(reference, "Analyzer", _FakeAnalyzer)
+    msgs = []
+    res = reference.build(db_path, per_band=2, cache=cache, workers=3,
+                          batch=1, progress=msgs.append)
+    assert res["sample"] == {"cached": True, "selected": 3}
+    assert res["parsed"] == 2          # Racing Kings -> UnsupportedGame skipped
+    assert res["ingested"] == 2
+    assert res["analyzed"] == 2
+    assert res["positions_searched"] == 4
+    assert res["db"] == str(db_path)
+    assert any("reusing cached sample" in m for m in msgs)
+    assert any("parsed 2/3 games" in m for m in msgs)
+    assert any("batch 2/2" in m for m in msgs)
+    assert any("sample:" in m for m in msgs)
+    assert _FakePool.instances[-1].closed is True
+    assert _FakePool.instances[-1].n_workers == 3
+
+    # second run: games already ingested and analyzed -> no new work
+    res2 = reference.build(db_path, per_band=2, cache=cache, workers=1,
+                           batch=100, progress=lambda _m: None)
+    assert res2["ingested"] == 0
+    assert res2["analyzed"] == 0
+    assert res2["positions_searched"] == 0
+
+
+def test_build_invalid_cache_samples_and_engine_failure(tmp_path, monkeypatch):
+    db_path = tmp_path / "build2.db"
+    cache = tmp_path / "bad.json"
+    cache.write_text("not json")
+    blocks = [_block("s1", 450, 470, white="carol", black="dave")]
+    sampled = {}
+
+    def fake_sample(**kwargs):
+        sampled.update(kwargs)
+        return "2026-11", blocks, {"selected": 1}
+
+    monkeypatch.setattr(reference, "sample_from_dump", fake_sample)
+    monkeypatch.setattr(reference, "StockfishPool", _FakePool)
+    monkeypatch.setattr(reference, "Analyzer", _FakeAnalyzer)
+    msgs = []
+    res = reference.build(db_path, per_band=2, month="2026-11",
+                          max_bytes=1234, cache=cache, workers=1,
+                          batch=10, progress=msgs.append)
+    assert sampled == {"per_band": 2, "month": "2026-11",
+                       "max_bytes": 1234, "self_handles": [],
+                       "progress": msgs.append}
+    assert res["sample"] == {"selected": 1}
+    assert res["parsed"] == 1 and res["ingested"] == 1 and res["analyzed"] == 1
+    assert json.loads(cache.read_text()) == blocks
+    assert any("sample cached to" in m for m in msgs)
+
+    # engine unavailable: build propagates and the DB connection is closed
+    class NoEngine:
+        def __init__(self, **kwargs):
+            raise RuntimeError("stockfish binary unavailable")
+
+    monkeypatch.setattr(reference, "StockfishPool", NoEngine)
+    cache.write_text(json.dumps(blocks))
+    with pytest.raises(RuntimeError, match="stockfish binary unavailable"):
+        reference.build(db_path, cache=cache, workers=1)
+
+
+def test_main_purge_and_build_argv(tmp_path, capsys, monkeypatch):
+    db_path = tmp_path / "cli.db"
+    assert reference.main(["--db", str(db_path), "--purge"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out == {"games": 0, "moves": 0, "positions": 0,
+                   "evaluations": 0, "payloads": 0}
+    assert db_path.exists()
+
+    calls = []
+
+    def fake_build(*args, **kwargs):
+        calls.append((args, kwargs))
+        return {"ok": True}
+
+    monkeypatch.setattr(reference, "build", fake_build)
+    assert reference.main([
+        "--db", str(db_path), "--per-band", "2", "--month", "2026-11",
+        "--max-mb", "3", "--workers", "1", "--batch", "5"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed == {"ok": True}
+    args, kwargs = calls[-1]
+    assert args == (db_path,)
+    assert kwargs == {
+        "per_band": 2, "month": "2026-11", "max_bytes": 3_000_000,
+        "workers": 1, "batch": 5,
+        "cache": db_path.parent / "reference_sample_2.json"}
+
+    custom = tmp_path / "custom.json"
+    assert reference.main(["--db", str(db_path), "--cache", str(custom),
+                           "--per-band", "5"]) == 0
+    capsys.readouterr()
+    assert calls[-1][1]["cache"] == str(custom)
+    assert calls[-1][1]["per_band"] == 5

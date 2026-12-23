@@ -5,6 +5,26 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-23
+- **Backend regression suite** - 287 new pytest tests (639 passed /
+  9 skipped, ~3m45 with coverage) raise statement coverage from 84 % to
+  **99.0 % lines** (6 671 / 6 737; 66 lines left, mostly concurrency and
+  defensive guards in `api.py`). Weak modules filled: `maia` 17 -> 99 %,
+  `reference` 55 -> 98 %, `habit` 62 -> 99 %, `sources/lichess` 65 -> 99 %,
+  `sources/chesscom` 85 -> 99 %, `llm_config` 75 -> 100 %, `gamechat`
+  77 -> 100 %, `explain` 83 -> 100 %, `api` 81 -> 96 %, `opponents` /
+  `db` / `backups` / `report` -> 100 %, `stats` / `book` / `opening` /
+  `fairplay` / `drills` / `subject` / `wipe` / `ingest` / `journey` /
+  `purge` / `deep_analysis` -> 100 %. New files: `test_maia.py`,
+  `test_explain.py`, `test_llm_config.py`, `test_db.py`, `test_wipe.py`.
+  All offline (HTTP/subprocess mocked, SQLite under `tmp_path`).
+- **Fixes found by the new backend tests** - `_pgn_termination` no longer
+  crashes (`AttributeError`) when a PGN lacks the `[Termination]` header
+  (affected chess.com archive and lichess export parsing); `explain.line_to_san`
+  now replays the PV with `board.push`, so multi-move engine lines render in
+  full instead of stopping after move 1; `coach._move_facts` no longer joins
+  the TEXT `evaluation.pv` with `" ".join()` (which inserted spaces between
+  every character and made `engine_line_san` always empty). Each has a
+  regression test.
 - **Frontend regression suite (vitest + Testing Library)** - `npm test`
   (`vitest run`; `npm run test:watch`, `make test-web`) replaces the
   4-file `node --test` runner: 34 files / 505 tests in ~3.5 s covering the

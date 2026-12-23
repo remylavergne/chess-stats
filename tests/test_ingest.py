@@ -146,3 +146,86 @@ def test_time_class_distribution(ingested):
         "SELECT time_class, COUNT(*) c FROM game GROUP BY time_class")}
     assert dist["rapid"] + dist["blitz"] + dist["daily"] == 525
     assert dist["blitz"] >= 1              # the 960 game is blitz
+
+
+def _mini_game(sid, white, black, moves=()):
+    import chess
+    from chessstats.core.contracts import (CanonicalGame, CanonicalMove,
+                                           CanonicalPlayerRef, GameResult,
+                                           Rules, TimeClass)
+    return CanonicalGame(
+        source="chesscom", source_game_id=sid, pgn="", rules=Rules.CHESS,
+        start_fen=chess.STARTING_FEN, time_class=TimeClass.RAPID,
+        time_control="600+0", rated=True, start_utc_ms=1000,
+        end_utc_ms=None, result=GameResult.WHITE, termination="Normal",
+        white=CanonicalPlayerRef("chesscom", white),
+        black=CanonicalPlayerRef("chesscom", black), moves=list(moves))
+
+
+def _move(ply, san, uci, frm, to, piece="p"):
+    from chessstats.core.contracts import CanonicalMove
+    return CanonicalMove(ply=ply, san=san, uci=uci, from_sq=frm, to_sq=to,
+                         piece=piece)
+
+
+def test_reference_mode_skips_own_handles_and_marks_rest(tmp_path):
+    db = open_db(tmp_path / "ref.db")
+    try:
+        ing = Ingestor(db, {"chesscom": "me"}, reference=True)
+        res = ing.ingest([], [_mini_game("own", "me", "opp2"),
+                              _mini_game("other", "a", "b")])
+        assert res.games_skipped == 1 and res.games_new == 1
+        rows = {r["source_game_id"]: r["is_reference"]
+                for r in db.execute("SELECT source_game_id, is_reference"
+                                    " FROM game")}
+        assert rows == {"other": 1}
+    finally:
+        db.close()
+
+
+def test_illegal_move_is_flagged_invalid(tmp_path):
+    db = open_db(tmp_path / "illegal.db")
+    try:
+        bad = _mini_game("bad", "me", "opp",
+                         [_move(0, "e4", "e2e5", "e2", "e5")])
+        res = Ingestor(db, "me").ingest([], [bad])
+        assert res.games_invalid == 1
+        row = db.execute("SELECT source_extra FROM game WHERE"
+                         " source_game_id='bad'").fetchone()
+        assert "illegal move ply 0" in row["source_extra"]
+    finally:
+        db.close()
+
+
+def test_missing_self_handle_flags_game_invalid(tmp_path):
+    db = open_db(tmp_path / "nohandle.db")
+    try:
+        res = Ingestor(db, {"lichess": "me"}).ingest(
+            [], [_mini_game("noh", "a", "b")])
+        assert res.games_invalid == 1
+        row = db.execute("SELECT source_extra FROM game WHERE"
+                         " source_game_id='noh'").fetchone()
+        assert "no self handle" in row["source_extra"]
+    finally:
+        db.close()
+
+
+def test_existing_self_player_row_reused_when_account_not_linked(tmp_path):
+    db = open_db(tmp_path / "linked.db")
+    try:
+        db.execute("INSERT INTO account(id,source,username,added_utc)"
+                   " VALUES (1,'chesscom','me',0)")
+        db.execute("INSERT INTO player(id,name,kind,account_id,source,"
+                   "source_username) VALUES (1,'me','self',1,'chesscom','me')")
+        db.commit()
+        res = Ingestor(db, "me").ingest(
+            [], [_mini_game("g1", "me", "opp",
+                            [_move(0, "e4", "e2e4", "e2", "e4")])])
+        assert res.games_new == 1
+        pid = db.execute("SELECT self_player_id FROM account WHERE id=1"
+                         ).fetchone()["self_player_id"]
+        assert pid == 1
+        assert db.execute("SELECT COUNT(*) c FROM player WHERE kind='self'"
+                          ).fetchone()["c"] == 1
+    finally:
+        db.close()

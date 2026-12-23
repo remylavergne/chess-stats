@@ -126,7 +126,7 @@ def _move_facts(conn: sqlite3.Connection, game_id: int, pol_id: int,
         gave_check=False)
     line = None
     if r["best_line"]:
-        line = line_to_san(r["before_fen"], " ".join(r["best_line"]))
+        line = line_to_san(r["before_fen"], r["best_line"])
     pc = r["piece_count"]
     clock = r["clock_ms"]
     # daily has no running clock: chess.com stores per-move ELAPSED time in

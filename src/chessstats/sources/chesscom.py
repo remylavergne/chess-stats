@@ -109,7 +109,7 @@ def _pgn_fen_header(pgn: str) -> Optional[str]:
 
 def _pgn_termination(pgn: str) -> Optional[str]:
     m = re.search(r'\[Termination "([^"]*)"\]', pgn)
-    return m.group(1) or None
+    return (m.group(1) or None) if m else None
 
 
 def _result_of(white: dict, black: dict) -> GameResult:

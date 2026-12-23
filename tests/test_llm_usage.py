@@ -211,3 +211,34 @@ def test_llm_usage_endpoint_and_price_override(tmp_path):
     r4 = c.post("/settings", json={"settings": {"llm_prices": {
         "deepseek-flash": {"input": 0.15}}}})
     assert r4.status_code == 422
+
+
+def test_validate_prices_rejects_bad_shapes():
+    with pytest.raises(ValueError, match="must be an object"):
+        llm_usage.validate_prices(["nope"])
+    with pytest.raises(ValueError, match="non-empty strings"):
+        llm_usage.validate_prices({"   ": {"input": 1, "input_cached": 0,
+                                           "output": 0, "peak_multiplier": 1}})
+    with pytest.raises(ValueError, match="must be an object"):
+        llm_usage.validate_prices({"m": 5})
+    with pytest.raises(ValueError, match="must be a number"):
+        llm_usage.validate_prices({"m": {"input": "abc", "input_cached": 0,
+                                         "output": 0, "peak_multiplier": 1}})
+    ok = llm_usage.validate_prices({" m ": {"input": 1, "input_cached": 0,
+                                            "output": 0, "peak_multiplier": 1}})
+    assert set(ok) == {"m"}
+
+
+def test_summary_filters_by_self_player(tmp_path):
+    conn = open_db(tmp_path / "own.db")
+    conn.execute("INSERT INTO player(id,name,kind) VALUES (1,'a','self')")
+    conn.execute("INSERT INTO player(id,name,kind) VALUES (2,'b','self')")
+    conn.commit()
+    noon = _ms(2026, 12, 18, 12)
+    for pid, purpose in ((1, "moment"), (2, "debrief")):
+        llm_usage.record(conn, purpose=purpose, model="llama3",
+                         self_player_id=pid, ts_utc=noon,
+                         usage={"prompt_tokens": 10, "completion_tokens": 5})
+    s = llm_usage.summary(conn, 1, now_ms=noon)
+    assert s["windows"]["all"]["calls"] == 1
+    assert [p["purpose"] for p in s["by_purpose"]] == ["moment"]

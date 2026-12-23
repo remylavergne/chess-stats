@@ -50,6 +50,7 @@ def line_to_san(fen: str, uci_line: str, max_moves: int = 6) -> str:
         if mv not in board.legal_moves:
             break
         out.append(board.san(mv))
+        board.push(mv)
     return " ".join(out)
 
 

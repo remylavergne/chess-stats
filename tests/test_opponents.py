@@ -4,6 +4,8 @@ unknown (a rename is a mechanism, not a status), and the closed-account
 report lists only bad accounts you actually played."""
 import time
 
+import pytest
+
 from chessstats import opponents
 from chessstats.db import open_db
 
@@ -324,3 +326,266 @@ def test_chesscom_gone_stays_gone_when_rename_unprovable(tmp_path):
     assert conn2.execute(
         "SELECT status FROM opponent_watch WHERE username='shellguy'"
     ).fetchone()["status"] == "gone"
+
+class _BoomClient(FakeClient):
+    """FakeClient whose matching URLs raise a network error."""
+    def __init__(self, table, archives=None, boom=()):
+        super().__init__(table, archives)
+        self._boom = tuple(boom)
+
+    def get(self, url, headers=None):
+        for token in self._boom:
+            if token in url:
+                raise OSError(f"network down: {url}")
+        return super().get(url, headers)
+
+
+class _BoomAdapter:
+    def __init__(self, table, archives=None, boom=()):
+        self._client = _BoomClient(table, archives, boom)
+
+
+class _CodeAdapter:
+    def __init__(self, code):
+        self.code = code
+        outer = self
+
+        class _Client:
+            def get(self, url, headers=None):
+                return FakeResp(outer.code, None)
+
+        self._client = _Client()
+
+
+def test_check_one_edge_cases_and_country_parsing():
+    a = _adapters(
+        {"ccfr": {"player_id": 1, "username": "ccfr",
+                  "country": "https://api.chess.com/pub/country/fr"},
+         "ccbad": {"player_id": 2, "username": "ccbad",
+                   "country": "https://example.org/nope"},
+         "ccshort": {"player_id": 3, "username": "ccshort",
+                     "country": "https://api.chess.com/pub/country/FRA"}},
+        {"lcus": {"id": "lcus", "username": "lcus",
+                  "profile": {"flag": " us "}},
+         "lcnoflag": {"id": "lcnoflag", "username": "lcnoflag"}})
+    st = opponents.check_one(a, "chesscom", "ccfr")
+    assert st["country"] == "FR" and st["profile"] is True
+    assert opponents.check_one(a, "chesscom", "ccbad")["country"] is None
+    assert opponents.check_one(a, "chesscom", "ccshort")["country"] is None
+    lc = opponents.check_one(a, "lichess", "lcus")
+    assert lc["country"] == "US" and lc["status"] == "open"
+    assert opponents.check_one(a, "lichess", "lcnoflag")["country"] is None
+    # lichess 404 resolves to gone (never unresolved)
+    gone = opponents.check_one(a, "lichess", "missing")
+    assert gone["status"] == "gone" and gone["profile"] is False
+    # a different lichess id under the queried handle is unresolved
+    unr = opponents.check_one(a, "lichess", "lcus", site_id="other")
+    assert unr["status"] == "unresolved" and unr["site_id"] is None
+    assert unr["country"] is None and unr["profile"] is False
+    # unknown source is honestly unknown, never open/gone
+    unk = opponents.check_one(a, "other", "x")
+    assert unk["status"] == "unknown"
+    # disabled lichess account is closed with detail
+    closed = opponents.check_one(
+        _adapters({}, {"lcus": {"id": "lcus", "disabled": True}}),
+        "lichess", "lcus")
+    assert closed["status"] == "closed"
+    assert closed["status_detail"] == "disabled"
+    assert closed["country"] is None
+
+
+def test_sweep_network_error_marks_unknown(tmp_path, monkeypatch):
+    conn = _db(tmp_path)
+    sleeps = []
+    monkeypatch.setattr(opponents.time, "sleep", sleeps.append)
+    adapters = {
+        "chesscom": _BoomAdapter(
+            {"closedguy": {"player_id": 900, "username": "closedguy"},
+             "shellguy": {"player_id": 111, "username": "shellguy"}},
+            boom=("/closedguy",)),
+        "lichess": FakeAdapter(
+            {"renamedguy": {"id": "renamedguy", "username": "renamedguy"}})}
+    r = opponents.sweep(conn, sleep_s={"chesscom": 0.0, "lichess": 0.0},
+                        adapters=adapters, now_ms=NOW)
+    assert r["unknown"] == 1 and r["open"] == 2
+    row = conn.execute(
+        "SELECT status, last_checked_utc FROM opponent_watch"
+        " WHERE username='closedguy'").fetchone()
+    assert row["status"] == "unknown"
+    assert row["last_checked_utc"] == NOW
+    assert sleeps == [0.0, 0.0, 0.0]
+
+
+def test_sweep_archive_and_second_lookup_errors_keep_gone(tmp_path, monkeypatch):
+    monkeypatch.setattr(opponents.time, "sleep", lambda s: None)
+    base = {"closedguy": {"player_id": 900, "isClosed": True,
+                          "username": "closedguy"},
+            "shellguy": {"player_id": 111, "username": "shellguy"}}
+    lc = {"renamedguy": {"id": "renamedguy", "username": "renamedguy"}}
+
+    # archive fetch raises: rename cannot be proven, stays gone
+    (tmp_path / "a").mkdir()
+    conn = _db(tmp_path / "a")
+    a = {"chesscom": _BoomAdapter({"closedguy": base["closedguy"]},
+                                  boom=("/games/",)),
+         "lichess": FakeAdapter(lc)}
+    opponents.sweep(conn, sleep_s={"chesscom": 0.0, "lichess": 0.0},
+                    adapters=a, now_ms=NOW)
+    assert conn.execute(
+        "SELECT status FROM opponent_watch WHERE username='shellguy'"
+    ).fetchone()["status"] == "gone"
+
+    # archive proves a new handle, but that handle's status check raises:
+    # an unknown answer must not convert gone into open
+    (tmp_path / "b").mkdir()
+    conn2 = _db(tmp_path / "b")
+    a2 = {"chesscom": _BoomAdapter(
+              {"closedguy": base["closedguy"]},
+              archives=_renamed_archives("newshell"),
+              boom=("/newshell",)),
+          "lichess": FakeAdapter(lc)}
+    opponents.sweep(conn2, sleep_s={"chesscom": 0.0, "lichess": 0.0},
+                    adapters=a2, now_ms=NOW)
+    assert conn2.execute(
+        "SELECT status FROM opponent_watch WHERE username='shellguy'"
+    ).fetchone()["status"] == "gone"
+
+
+def test_renamed_handle_edge_cases_and_cache(tmp_path):
+    conn = _db(tmp_path)
+    # no game row for a ghost handle
+    assert opponents._chesscom_renamed_handle(
+        conn, FakeAdapter({}), "ghost", {}) is None
+    # matching game but neither side names a different handle
+    same = {_archive_url(NOW - 3): {"games": [{
+        "uuid": "u2",
+        "white": {"username": "me"},
+        "black": {"username": "shellguy"}}]}}
+    assert opponents._chesscom_renamed_handle(
+        conn, FakeAdapter({}, same), "shellguy", {}) is None
+    same_self = {_archive_url(NOW - 3): {"games": [{
+        "uuid": "u2",
+        "white": {"username": "me"},
+        "black": {"username": "me"}}]}}
+    assert opponents._chesscom_renamed_handle(
+        conn, FakeAdapter({}, same_self), "shellguy", {}) is None
+    # a warm archive cache is used without any HTTP request
+    cache = {_archive_url(NOW - 3): [{
+        "uuid": "u2",
+        "white": {"username": "me"},
+        "black": {"username": "newshell"}}]}
+
+    class _NoGetClient:
+        def get(self, *a, **k):
+            raise AssertionError("cache should be used")
+
+    class _NoGetAdapter:
+        _client = _NoGetClient()
+
+    assert opponents._chesscom_renamed_handle(
+        conn, _NoGetAdapter(), "shellguy", cache) == "newshell"
+
+
+def test_fetch_country_and_refresh_edge_cases(tmp_path, monkeypatch):
+    conn = _db(tmp_path)
+    # a player in the player table who never played us is ignored
+    conn.execute(
+        """INSERT INTO player(id,name,kind,account_id,source,source_username,
+                              country)
+           VALUES(20,'extra','opponent',NULL,'chesscom','extra','FR')""")
+    conn.commit()
+
+    # pass 1: first two todo rows both fail (404 and network error),
+    # max_new bounds the pass; no sleep happens on failures
+    sleeps = []
+    monkeypatch.setattr(opponents.time, "sleep", sleeps.append)
+    failing = {
+        "chesscom": FakeAdapter(
+            {"shellguy": {"player_id": 111, "username": "shellguy"}}),
+        "lichess": _BoomAdapter({}, boom=("/renamedguy",))}
+    r1 = opponents.refresh_countries(
+        conn, max_new=2, now_ms=NOW,
+        sleep_s={"chesscom": 0.1, "lichess": 0.2}, adapters=failing)
+    assert r1 == {"checked": 0, "with_country": 0,
+                  "without_country": 0, "failed": 2, "remaining": 3}
+    assert sleeps == []
+    assert conn.execute(
+        "SELECT country_checked_utc FROM player WHERE id=2"
+    ).fetchone()[0] is None
+    assert opponents.countries_coverage(conn) == {
+        "countries_known": 0, "countries_unchecked": 3,
+        "opponents_total": 3}
+
+    # direct fetch_country: 200 with country, 200 without, 404 -> unread,
+    # 429/5xx raise for the caller to count as failed
+    working = _adapters(
+        {"closedguy": {"player_id": 900, "username": "closedguy",
+                       "country": "https://api.chess.com/pub/country/fr"},
+         "shellguy": {"player_id": 111, "username": "shellguy"}},
+        {"renamedguy": {"id": "renamedguy", "username": "renamedguy",
+                        "profile": {"flag": "us"}}})
+    assert opponents.fetch_country(working, "chesscom", "closedguy") == (
+        "FR", True)
+    assert opponents.fetch_country(working, "chesscom", "shellguy") == (
+        None, True)
+    assert opponents.fetch_country(working, "chesscom", "missing") == (
+        None, False)
+    assert opponents.fetch_country(working, "lichess", "missing") == (
+        None, False)
+    for code in (429, 500):
+        ad = {"chesscom": _CodeAdapter(code),
+              "lichess": _CodeAdapter(code)}
+        with pytest.raises(RuntimeError, match=f"HTTP {code}"):
+            opponents.fetch_country(ad, "chesscom", "closedguy")
+        with pytest.raises(RuntimeError, match=f"HTTP {code}"):
+            opponents.fetch_country(ad, "lichess", "closedguy")
+
+    # pass 2: profiles read; unknown country on a 200 is marked checked
+    sleeps.clear()
+    r2 = opponents.refresh_countries(
+        conn, now_ms=NOW, sleep_s={"chesscom": 0.1, "lichess": 0.2},
+        adapters=working)
+    assert r2 == {"checked": 3, "with_country": 2,
+                  "without_country": 1, "failed": 0, "remaining": 0}
+    assert sleeps == [0.1, 0.2, 0.1]
+    rows = {r["source_username"]: dict(r) for r in conn.execute(
+        "SELECT source_username, country, country_checked_utc FROM player"
+        " WHERE id IN (2,3,4)")}
+    assert rows["closedguy"]["country"] == "FR"
+    assert rows["renamedguy"]["country"] == "US"
+    assert rows["shellguy"]["country"] is None
+    assert all(r["country_checked_utc"] == NOW for r in rows.values())
+    assert opponents.countries_coverage(conn) == {
+        "countries_known": 2, "countries_unchecked": 0,
+        "opponents_total": 3}
+
+    # pass 3: every opponent is checked now, so nothing is fetched
+    sleeps.clear()
+    r3 = opponents.refresh_countries(
+        conn, now_ms=NOW + 1,
+        sleep_s={"chesscom": 0.1, "lichess": 0.2}, adapters=working)
+    assert r3 == {"checked": 0, "with_country": 0,
+                  "without_country": 0, "failed": 0, "remaining": 0}
+    assert sleeps == []
+
+
+def test_last_sweep_and_summary(tmp_path):
+    conn = _db(tmp_path)
+    assert opponents.last_sweep(conn) is None
+    # later non-matching jobs are ignored; failed/complete count
+    conn.execute(
+        "INSERT INTO job(kind,status,created_utc,finished_utc)"
+        " VALUES('opponent_sweep','complete',1,123)")
+    conn.execute(
+        "INSERT INTO job(kind,status,created_utc,finished_utc)"
+        " VALUES('opponent_sweep','running',2,999)")
+    conn.execute(
+        "INSERT INTO job(kind,status,created_utc,finished_utc)"
+        " VALUES('fetch','failed',3,888)")
+    conn.execute(
+        "INSERT INTO job(kind,status,created_utc,finished_utc)"
+        " VALUES('opponent_sweep','failed',4,456)")
+    conn.commit()
+    assert opponents.last_sweep(conn) == 456
+    assert opponents.summary(conn) == {
+        "n": 0, "open": 0, "closed": 0, "gone": 0, "unknown": 0}

@@ -262,3 +262,110 @@ def test_focus_boosts_pattern_moves_to_front(client):
         row = conn.execute("SELECT priority FROM drill_state WHERE move_id=?",
                            (target["move_id"],)).fetchone()
     assert row["priority"] == 0
+
+
+class _FakePool:
+    def __init__(self, cp=None, none=False):
+        self.cp, self.none = cp, none
+
+    def evaluate_batch(self, jobs):
+        fen = jobs[0][0]
+        if self.none:
+            return {(fen, 1): None}
+        from chessstats.core.contracts import Evaluation
+        return {(fen, 1): [Evaluation(fen=fen, cp=self.cp, mate_in=None,
+                                      depth=16, nps=None, pv_uci=[],
+                                      first_found_depth=None)]}
+
+
+def _seed_drill(conn, before_fen, move_uci, best_uci, wc_before=0.8):
+    import json
+    import chess
+    conn.execute("INSERT OR IGNORE INTO account(id,source,username,added_utc)"
+                 " VALUES (1,'test','me',0)")
+    conn.execute("INSERT OR IGNORE INTO player(id,name,kind,account_id,source,"
+                 "source_username) VALUES (1,'me','self',1,'test','me')")
+    conn.execute("UPDATE account SET self_player_id=1 WHERE id=1")
+    conn.execute("INSERT OR IGNORE INTO label_policy(id,name,definition,"
+                 "definition_hash,created_utc) VALUES (1,"
+                 "'chesscom_like_v2','{}','h',0)")
+    conn.execute("INSERT OR IGNORE INTO eval_run(id,provider,params,"
+                 "params_hash,started_utc,status) VALUES (1,'stockfish','{}',"
+                 "'h',0,'complete')")
+    gid = conn.execute("SELECT COALESCE(MAX(id),0)+1 FROM game").fetchone()[0]
+    conn.execute("INSERT INTO game(id,source,source_game_id,rules,time_class,"
+                 "start_utc,result) VALUES (?,'test',?,'chess','rapid',0,"
+                 "'white')", (gid, f"dg{gid}"))
+    conn.execute("INSERT INTO game_player(game_id,player_id,color)"
+                 " VALUES (?,1,'white')", (gid,))
+    conn.execute("INSERT INTO analysis_state(game_id,eval_run_id,status,"
+                 "updated_utc) VALUES (?,1,'complete',0)", (gid,))
+    p1 = conn.execute("SELECT COALESCE(MAX(id),0)+1 FROM position"
+                      ).fetchone()[0]
+    after = chess.Board(before_fen)
+    after.push(chess.Move.from_uci(move_uci))
+    conn.execute("INSERT INTO position(id,fen,hash64,is_start,piece_count)"
+                 " VALUES (?,?,?,0,32)", (p1, before_fen, p1))
+    conn.execute("INSERT INTO position(id,fen,hash64,is_start,piece_count)"
+                 " VALUES (?,?,?,0,32)", (p1 + 1, after.fen(), p1 + 1))
+    mid = conn.execute("SELECT COALESCE(MAX(id),0)+1 FROM move").fetchone()[0]
+    conn.execute("INSERT INTO move(id,game_id,ply,san,uci,piece,from_sq,to_sq,"
+                 "played_position_id,next_position_id)"
+                 " VALUES (?,?,0,?,?,'p','e2','e4',?,?)",
+                 (mid, gid, move_uci, move_uci, p1, p1 + 1))
+    conn.execute("INSERT INTO move_label(move_id,eval_run_id,policy_id,label,cp_loss,"
+                 "wc_before,wc_after,wc_loss,reason) VALUES (?,1,1,'blunder',0,"
+                 "?,0.0,0.5,?)",
+                 (mid, wc_before,
+                  json.dumps({"engine_best_uci": best_uci})))
+    conn.commit()
+    return mid
+
+
+def test_attempt_illegal_promotion_fallback_and_engine_none(tmp_path):
+    from chessstats.db import open_db
+    from chessstats import drills
+    conn = open_db(tmp_path / "d.db")
+    try:
+        mid = _seed_drill(conn, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/"
+                          "RNBQKBNR w KQkq - 0 1", "e2e4", "d2d4")
+        with pytest.raises(ValueError, match="illegal move"):
+            drills.attempt(conn, _FakePool(), "me", mid, "e2e8")
+        with pytest.raises(ValueError, match="engine-evaluable"):
+            drills.attempt(conn, _FakePool(none=True), "me", mid, "e2e4")
+    finally:
+        conn.close()
+
+
+def test_attempt_stalemate_and_verdict_bands(tmp_path):
+    from chessstats.db import open_db
+    from chessstats import drills
+    from chessstats.labeling import ChessComLikeV2
+    conn = open_db(tmp_path / "dv.db")
+    pol = ChessComLikeV2()
+    try:
+        stalemate = "7k/8/5KQ1/8/8/8/8/8 w - - 0 1"
+        mid = _seed_drill(conn, stalemate, "f6e6", "g6g7", wc_before=0.8)
+        r = drills.attempt(conn, _FakePool(cp=0), "me", mid, "f6e6",
+                           solve_ms=1000)
+        assert r["hit"] is False and r["verdict"] == "blunder"
+
+        # find cp values giving each verdict band from wc_before = 0.95
+        start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        mid2 = _seed_drill(conn, start, "e2e4", "d2d4", wc_before=0.95)
+        targets = {"excellent": 0.94, "good": 0.92, "inaccuracy": 0.88,
+                   "mistake": 0.80, "blunder": 0.50}
+        for verdict, wc_after in targets.items():
+            lo, hi = -2000, 2000
+            for _ in range(60):
+                mid_cp = (lo + hi) // 2
+                val = 1.0 - pol.wc(mid_cp, None)
+                if val > wc_after:
+                    lo = mid_cp + 1
+                else:
+                    hi = mid_cp - 1
+            out = drills.attempt(conn, _FakePool(cp=lo), "me", mid2,
+                                 "e2e4", practice=True)
+            assert out["verdict"] == verdict, (verdict, lo, out)
+    finally:
+        conn.close()

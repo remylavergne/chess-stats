@@ -283,3 +283,152 @@ def test_report_insufficient_data_guard(tmp_path, monkeypatch):
         assert r["decisions"] == 50
     finally:
         db.close()
+
+def test_labeled_slots_unknown_policy_and_empty_gids(tmp_path):
+    db = _seed_db(tmp_path / "ls.db")
+    try:
+        with pytest.raises(KeyError):
+            subject._labeled_slots(db, "no_such_policy", [1])
+        assert subject._labeled_slots(db, "p", []) == {}
+    finally:
+        db.close()
+
+
+def test_base_rate_skips_bots_and_insufficient_slots(monkeypatch):
+    from chessstats import fairplay
+    stats = {
+        (1, "white"): None,
+        (2, "white"): {"is_bot": True, "midgame_acc": 90.0, "clock_cv": 0.5},
+        (3, "white"): {"is_bot": False, "midgame_acc": None,
+                       "clock_cv": None},
+        (4, "white"): {"is_bot": False, "midgame_acc": 60.0, "clock_cv": 0.5},
+        (5, "white"): {"is_bot": False, "midgame_acc": 95.0, "clock_cv": 0.5},
+    }
+    monkeypatch.setattr(fairplay, "_ref_stats", lambda conn, policy: (stats, {}))
+    monkeypatch.setattr(subject, "_score",
+                        lambda s, band, prof, band_ok=True:
+                        (5 if s["midgame_acc"] > 90 else 0, []))
+    rate, judged = subject._base_rate(None, "p", {}, True)
+    assert judged == 2 and rate == 0.5
+    monkeypatch.setattr(fairplay, "_ref_stats", lambda conn, policy: ({}, {}))
+    assert subject._base_rate(None, "p", {}, True) == (0.0, 0)
+
+
+def test_standout_cut_and_consistency_helpers():
+    assert subject._standout_cut({"acc": [], "perfect": []}) == (None, None)
+    acc_cut, perf_cut = subject._standout_cut(
+        {"acc": [50.0, 60.0, 70.0, 80.0, 90.0],
+         "perfect": [0.1, 0.2, 0.3, 0.4, 0.5]})
+    assert acc_cut == 80.0 and perf_cut == 0.4
+    assert subject._consistency([{"midgame_acc": None}]) is None
+    cons = subject._consistency([{"midgame_acc": 80.0},
+                                 {"midgame_acc": 90.0},
+                                 {"midgame_acc": 100.0}])
+    assert cons["games"] == 3 and cons["min_acc"] == 80.0
+    assert cons["max_acc"] == 100.0
+
+
+def _report_env(monkeypatch, n_games, accs):
+    """Fake the DB/reference plumbing so report() exercises the verdict ladder."""
+    from chessstats import fairplay
+    monkeypatch.setattr(fairplay, "_ref_stats",
+                        lambda conn, policy: ({}, {"acc": [50.0, 60.0, 70.0],
+                                                   "perfect": [0.1, 0.2, 0.3],
+                                                   "cv": [0.5], "burst": [0, 1],
+                                                   "rho": [], "top3": [],
+                                                   "perfect_share": 0.0,
+                                                   "n_slots": 3}))
+    monkeypatch.setattr(subject, "_band_for",
+                        lambda conn, policy, rating, ref:
+                        ({"acc": [50.0, 60.0, 70.0, 80.0, 90.0],
+                          "perfect": [0.1, 0.2, 0.3, 0.4, 0.5]},
+                         {"center": rating or 1000, "width": 100,
+                          "slots": 5}))
+    monkeypatch.setattr(subject, "_subject_games",
+                        lambda conn, source, username, limit: [
+                            {"gid": i + 1, "color": "white",
+                             "time_class": "rapid", "start_utc": i,
+                             "rating": 1500, "deviation_ply": 0,
+                             "source": source, "result": "white"}
+                            for i in range(n_games)])
+    monkeypatch.setattr(subject, "_labeled_slots",
+                        lambda conn, policy, gids: {
+                            (gid, "white"): [
+                                {"ply": 10 + j, "wc_before": 0.5,
+                                 "wc_loss": 0.0, "piece_count": 20,
+                                 "is_only_move": 0}
+                                for j in range(40)]
+                            for gid in gids})
+
+    def fake_slot_stats(moves):
+        if not moves:
+            return None
+        # encode the target verdict per game via the move count: 40 moves -> acc
+        # 90 (the fake _score below flags acc >= 90), 20 -> acc 50
+        acc = 90.0 if len(moves) >= 40 else 50.0
+        return {"midgame_acc": acc, "perfect_rate": 0.8 if acc == 90.0 else 0.2,
+                "clock_cv": 0.5, "burst": 2, "qual_moves": len(moves),
+                "clock_moves": len(moves), "timing_rho": 0.1,
+                "top3_share": 0.5}
+    monkeypatch.setattr(subject, "_slot_stats", fake_slot_stats)
+    monkeypatch.setattr(subject, "_score",
+                        lambda st, band, prof, band_ok=True:
+                        ((5, [{"verdict": "strong"}])
+                         if st["midgame_acc"] >= 90.0 else (0, [])))
+    return accs
+
+
+def test_report_verdict_strong_with_standouts_and_consistency(
+        tmp_path, monkeypatch):
+    db = _seed_db(tmp_path / "strong.db")
+    try:
+        _report_env(monkeypatch, 3, [90, 90, 90])
+        r = subject.report(db, "lichess", "victim")
+        assert r["verdict"] == "strong"
+        assert r["enough_data"] is True
+        assert len(r["standouts"]) == 3
+        assert r["consistency"]["games"] == 3
+        assert r["band"] is not None
+    finally:
+        db.close()
+
+
+def test_report_verdict_elevated_and_clear(tmp_path, monkeypatch):
+    db = _seed_db(tmp_path / "ladder.db")
+    try:
+        # 4 games, two flagged (acc 90) and two clear (acc 50): rate .5, 2 flags
+        monkeypatch.setattr(subject, "_subject_games",
+                            lambda conn, source, username, limit: [
+                                {"gid": i + 1, "color": "white",
+                                 "time_class": "rapid", "start_utc": i,
+                                 "rating": 1500, "deviation_ply": 0,
+                                 "source": source, "result": "white"}
+                                for i in range(4)])
+        _report_env(monkeypatch, 4, [])
+        # override labeled slots: two games give 40 moves, two give 20
+        sizes = {1: 40, 2: 40, 3: 20, 4: 20}
+        monkeypatch.setattr(subject, "_labeled_slots",
+                            lambda conn, policy, gids: {
+                                (gid, "white"): [
+                                    {"ply": 10 + j, "wc_before": 0.5,
+                                     "wc_loss": 0.0, "piece_count": 20,
+                                     "is_only_move": 0}
+                                    for j in range(sizes[gid])]
+                                for gid in gids})
+        r = subject.report(db, "lichess", "victim")
+        assert r["verdict"] == "elevated"
+        assert r["flagged"] == 2
+
+        # all games clear: enough decisions -> clear verdict
+        monkeypatch.setattr(subject, "_labeled_slots",
+                            lambda conn, policy, gids: {
+                                (gid, "white"): [
+                                    {"ply": 10 + j, "wc_before": 0.5,
+                                     "wc_loss": 0.0, "piece_count": 20,
+                                     "is_only_move": 0}
+                                    for j in range(30)]
+                                for gid in gids})
+        r2 = subject.report(db, "lichess", "victim")
+        assert r2["verdict"] == "clear"
+    finally:
+        db.close()

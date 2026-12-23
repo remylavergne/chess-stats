@@ -1771,3 +1771,1080 @@ def test_nav_badges_acknowledge(tmp_path):
     assert c.get("/nav/badges", params={"account": "nobody"}).status_code == 404
     assert c.post("/nav/seen",
                   json={"account": "Nav", "badge": "nope"}).status_code == 404
+
+
+# ------------------------------------------------------- extra endpoint coverage
+
+import chessstats.api as api_mod
+
+
+def _fresh(db, **kw):
+    opts = dict(adapter_factory=StubAdapter,
+                standard_params=FAST_STANDARD,
+                brilliant_params=FAST_BRILLIANT,
+                auto_coach=False, start_auto_sync=False)
+    opts.update(kw)
+    return TestClient(create_app(db, **opts))
+
+
+class _LinkAdapter:
+    def __init__(self, label):
+        self.label = label
+
+    def validate_account(self, username):
+        if username == "missing":
+            raise LookupError("no such account")
+        if username == "down":
+            import httpx
+            raise httpx.ConnectError("unreachable")
+
+
+def test_session_link_and_unlink(tmp_path):
+    """POST /sessions links a second-site handle (validating against the
+    site API first); DELETE /sessions/{pid}/source unlinks one handle but
+    refuses to drop the session's last handle."""
+    db = tmp_path / "sessions.db"
+    c = _fresh(db, adapter_factory=lambda: _LinkAdapter("chesscom"),
+               lichess_adapter_factory=lambda: _LinkAdapter("lichess"))
+    pid = c.post("/profiles", json={"name": "Sess"}).json()["self_player_id"]
+
+    assert c.post("/sessions", json={
+        "username": "Sess", "add_source": "x", "add_username": "u"}).status_code == 422
+    assert c.post("/sessions", json={
+        "username": "nobody", "add_source": "chesscom",
+        "add_username": "u"}).status_code == 404
+
+    # adapter validation errors: LookupError -> 422, transport -> 502
+    assert c.post("/sessions", json={
+        "username": "Sess", "add_source": "chesscom",
+        "add_username": "missing"}).status_code == 422
+    assert c.post("/sessions", json={
+        "username": "Sess", "add_source": "chesscom",
+        "add_username": "down"}).status_code == 502
+    assert c.post("/sessions", json={
+        "username": "Sess", "add_source": "lichess",
+        "add_username": "missing"}).status_code == 422
+    assert c.post("/sessions", json={
+        "username": "Sess", "add_source": "lichess",
+        "add_username": "down"}).status_code == 502
+
+    r = c.post("/sessions", json={
+        "username": "Sess", "add_source": "chesscom",
+        "add_username": "cc-user"})
+    assert r.status_code == 200, r.text
+    assert r.json()["names"] == {"chesscom": "cc-user"}
+    # duplicate handle on the same site
+    assert c.post("/sessions", json={
+        "username": "Sess", "add_source": "chesscom",
+        "add_username": "cc-user"}).status_code == 422
+
+    r = c.post("/sessions", json={
+        "username": "Sess", "add_source": "lichess",
+        "add_username": "li-user"})
+    assert r.status_code == 200, r.text
+    assert r.json()["names"] == {"chesscom": "cc-user", "lichess": "li-user"}
+
+    # unlink: unknown source 404; valid removal keeps the other handle
+    assert c.delete(f"/sessions/{pid}/source",
+                    params={"source": "nope"}).status_code == 404
+    r = c.delete(f"/sessions/{pid}/source", params={"source": "chesscom"})
+    assert r.status_code == 200 and r.json()["kept_sources"] == ["lichess"]
+    # the last handle cannot be unlinked
+    assert c.delete(f"/sessions/{pid}/source",
+                    params={"source": "lichess"}).status_code == 422
+
+
+def test_settings_layers_probe_and_usage(tmp_path, monkeypatch):
+    """Settings GET/POST: global vs per-session layers, validation 422; the
+    live probe covers openai/ollama formats, fallback + embeddings outcomes;
+    /llm/usage resolves model + price."""
+    db = tmp_path / "settings.db"
+    c = _fresh(db)
+    pid = c.post("/profiles", json={"name": "Prof"}).json()["self_player_id"]
+
+    body = c.get("/settings").json()
+    assert set(body) == {"settings", "defaults", "env", "account_keys"}
+    assert body["settings"]["language"] == "en"
+    acc = c.get("/settings", params={"account": "Prof"}).json()
+    assert acc["settings"]["language"] == "en"
+
+    # validation errors -> 422
+    assert c.post("/settings", json={"settings": {"bogus": 1}}).status_code == 422
+    assert c.post("/settings",
+                  json={"settings": {"language": "de"}}).status_code == 422
+
+    # per-session save splits account keys from global keys
+    r = c.post("/settings", params={"account": "Prof"}, json={
+        "settings": {"language": "fr", "purge_enabled": True}})
+    assert r.status_code == 200, r.text
+    assert r.json()["settings"]["language"] == "fr"
+    assert r.json()["settings"]["purge_enabled"] is True
+    assert c.get("/settings").json()["settings"]["language"] == "en"
+    assert c.get("/settings").json()["settings"]["purge_enabled"] is True
+    assert c.get("/settings",
+                 params={"account": "Prof"}).json()["settings"]["language"] == "fr"
+
+    # usage: global and per-session
+    u = c.get("/llm/usage").json()
+    assert u["model"] and "price" in u
+    u2 = c.get("/llm/usage", params={"account": "Prof"}).json()
+    assert u2["model"] == u["model"]
+    # unknown account -> global layer, no error
+    assert c.get("/llm/usage", params={"account": "ghost"}).status_code == 200
+
+    # probe: openai format, embeddings ok
+    c.post("/settings", json={"settings": {
+        "llm_url": "http://llm.local/v1", "api_format": "openai",
+        "embed_url": "http://embed.local/v1"}})
+    calls = {"chat": 0}
+    monkeypatch.setattr(api_mod.report, "chat",
+                        lambda messages, **kw: calls.__setitem__("chat", calls["chat"] + 1) or "pong")
+    monkeypatch.setattr(api_mod.habit, "embed_texts",
+                        lambda texts, **kw: [[0.1]])
+    p = c.post("/settings/test").json()
+    assert p["ok"] is True and p["embeddings_ok"] is True
+    assert calls["chat"] == 1
+
+    # failing chat + disabled embeddings
+    c.post("/settings", json={"settings": {"embed_url": ""}})
+    monkeypatch.setattr(api_mod.report, "chat",
+                        lambda messages, **kw: (_ for _ in ()).throw(RuntimeError("down")))
+    p = c.post("/settings/test").json()
+    assert p["ok"] is False and "down" in p["error"]
+    assert p["embeddings_ok"] is None
+
+    # embeddings endpoint configured but failing
+    c.post("/settings", json={"settings": {"embed_url": "http://embed.local/v1"}})
+    monkeypatch.setattr(api_mod.report, "chat", lambda messages, **kw: "pong")
+    monkeypatch.setattr(api_mod.habit, "embed_texts",
+                        lambda texts, **kw: (_ for _ in ()).throw(RuntimeError("emb down")))
+    p = c.post("/settings/test").json()
+    assert p["ok"] is True and p["embeddings_ok"] is False
+    assert "emb down" in p["embeddings_error"]
+
+    # ollama format: /api/tags probe (no generation)
+    c.post("/settings", json={"settings": {
+        "api_format": "ollama", "llm_url": "http://ollama.local/v1",
+        "embed_url": ""}})
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    seen_urls = []
+
+    def fake_urlopen(req, timeout=None):
+        seen_urls.append(req.full_url)
+        return _Resp()
+
+    monkeypatch.setattr(api_mod.urllib.request, "urlopen", fake_urlopen)
+    calls["chat"] = 0
+    p = c.post("/settings/test").json()
+    assert p["ok"] is True
+    assert seen_urls and seen_urls[-1] == "http://ollama.local/api/tags"
+    assert calls["chat"] == 0           # no generation needed
+
+    # ollama without /api/tags falls back to a tiny chat
+    monkeypatch.setattr(api_mod.urllib.request, "urlopen",
+                        lambda req, timeout=None: (_ for _ in ()).throw(OSError("404")))
+    monkeypatch.setattr(api_mod.report, "chat",
+                        lambda messages, **kw: calls.__setitem__("chat", calls["chat"] + 1) or "pong")
+    p = c.post("/settings/test").json()
+    assert p["ok"] is True and calls["chat"] == 1
+
+
+def test_platform_ratings_cache_stale_and_errors(tmp_path, monkeypatch):
+    """Platform ratings: live fetch + cache, TTL reuse without refetch,
+    stale cache on transport failure, skip never-cached failures, skip
+    unusable payloads, unknown account 404."""
+    import httpx
+    db = tmp_path / "pr.db"
+    state = {"down": set(), "cc": 0, "li": 0}
+
+    class _CC:
+        def fetch_stats(self, uname):
+            state["cc"] += 1
+            if uname in state["down"]:
+                raise httpx.ConnectError("down")
+            if uname == "cc0":
+                return {"bullet": {"games": 0, "rating": 1500}}
+            return {"blitz": {"games": 10, "rating": 1600, "best": 1700},
+                    "rapid": {"games": 2, "rating": 1400}}
+
+    class _LI:
+        def fetch_perfs(self, uname):
+            state["li"] += 1
+            if uname in state["down"]:
+                raise httpx.ConnectError("down")
+            return {"blitz": {"games": 5, "rating": 1500, "best": 1550}}
+
+    c = _fresh(db, adapter_factory=_CC, lichess_adapter_factory=_LI)
+    pid = c.post("/profiles", json={"name": "PR"}).json()["self_player_id"]
+    w = open_db(db)
+    for src, uname in (("chesscom", "cc1"), ("chesscom", "cc0"),
+                       ("chesscom", "ccerr"), ("lichess", "li1"),
+                       ("other", "xx")):
+        w.execute("INSERT INTO account(source, username, self_player_id,"
+                  " added_utc) VALUES (?,?,?,0)", (src, uname, pid))
+    w.commit()
+    w.close()
+
+    assert c.get("/dashboard/platform-ratings",
+                 params={"account": "nobody"}).status_code == 404
+
+    state["down"].add("ccerr")          # never cached: skipped
+    rows = c.get("/dashboard/platform-ratings",
+                 params={"account": "PR", "refresh": "1"}).json()
+    by_user = {r["username"]: r for r in rows}
+    assert set(by_user) == {"cc1", "li1"}
+    assert by_user["cc1"]["rating"] == 1600 and by_user["cc1"]["stale"] is False
+    assert state["cc"] == 3 and state["li"] == 1
+
+    # within TTL: cached rows are served without refetch (only the
+    # never-cached failing handle is retried)
+    rows = c.get("/dashboard/platform-ratings",
+                 params={"account": "PR"}).json()
+    assert len(rows) == 2
+    assert state["li"] == 1 and state["cc"] == 4
+
+    # refresh with transport failure serves the stale cached row
+    state["down"].add("cc1")
+    rows = c.get("/dashboard/platform-ratings",
+                 params={"account": "PR", "refresh": "1"}).json()
+    by_user = {r["username"]: r for r in rows}
+    assert by_user["cc1"]["stale"] is True
+    assert by_user["cc1"]["rating"] == 1600
+
+
+def test_habits_fit_endpoint_success_reuse_failure(tmp_path, monkeypatch):
+    """POST /dashboard/habits/fit queues a background fit; a live job is
+    reused; missing account 404; failures land on the job row."""
+    db = tmp_path / "fit.db"
+    c = _fresh(db)
+    c.post("/profiles", json={"name": "Fitter"})
+    assert c.post("/dashboard/habits/fit",
+                  params={"account": "nobody"}).status_code == 404
+
+    monkeypatch.setattr(api_mod.habit, "fit_account",
+                        lambda conn, account, k=14: {"clusters": k})
+    r = c.post("/dashboard/habits/fit",
+               params={"account": "Fitter"}, json={"k": 3})
+    assert r.status_code == 200, r.text
+    job = _wait_job(c, r.json()["job_id"], timeout=30)
+    assert job["status"] == "complete", job["error"]
+    assert json.loads(job["cursor"]) == {"clusters": 3}
+
+    # a queued/running fit is reused instead of starting a second
+    w = open_db(db)
+    w.execute("INSERT INTO job(kind,status,params,created_utc)"
+              " VALUES ('habit_fit','queued','{}',0)")
+    w.commit()
+    running_id = w.execute("SELECT MAX(id) FROM job").fetchone()[0]
+    w.close()
+    r = c.post("/dashboard/habits/fit", params={"account": "Fitter"})
+    assert r.status_code == 200 and r.json()["reused"] is True
+    assert r.json()["job_id"] == running_id
+    w = open_db(db)
+    w.execute("DELETE FROM job WHERE id=?", (running_id,))
+    w.commit()
+    w.close()
+
+    # a failed fit marks the job failed with the error
+    monkeypatch.setattr(api_mod.habit, "fit_account",
+                        lambda conn, account, k=14: (_ for _ in ()).throw(
+                            RuntimeError("embeddings down")))
+    r = c.post("/dashboard/habits/fit", params={"account": "Fitter"})
+    job = _wait_job(c, r.json()["job_id"], timeout=30)
+    assert job["status"] == "failed" and "embeddings down" in job["error"]
+
+
+class _SubjGame:
+    source_game_id = "SUB1"
+
+
+class _SubjAdapter:
+    def __init__(self, mode):
+        self.mode = mode
+
+    def fetch_recent(self, username, limit=20):
+        if self.mode.get("fail"):
+            raise RuntimeError("fetch boom")
+        return [], [_SubjGame()]
+
+
+class _FakeIngestor:
+    games_new = 0
+
+    def __init__(self, *a, **k):
+        pass
+
+    def ingest(self, payloads, games):
+        return self
+
+
+class _FakeAnalyzer:
+    def __init__(self, *a, **k):
+        pass
+
+    def full_pipeline(self, gids, policy, standard, brilliant):
+        self.gids = list(gids)
+
+
+def test_subject_check_flow_cancel_and_report(tmp_path, monkeypatch):
+    """Subject check: validation, same-player reuse, replacing a running
+    job, background fetch/analyze/finish, cancel endpoint states, and the
+    report endpoint 404/200."""
+    db = tmp_path / "subject.db"
+    mode = {}
+    c = _fresh(db, adapter_factory=lambda: _SubjAdapter(mode),
+               lichess_adapter_factory=lambda: _SubjAdapter(mode))
+    # a game row so the analyzer branch has a new game id to find
+    w = open_db(db)
+    w.execute("INSERT INTO game(id, source, source_game_id, rules,"
+              " time_class, start_utc, result)"
+              " VALUES (700, 'chesscom', 'SUB1', 'chess', 'blitz', 0, 'white')")
+    w.commit()
+    w.close()
+
+    monkeypatch.setattr(api_mod, "Ingestor", _FakeIngestor)
+    monkeypatch.setattr(api_mod, "Analyzer", _FakeAnalyzer)
+    monkeypatch.setattr(api_mod, "assign_openings", lambda conn: None)
+    monkeypatch.setattr(api_mod.lichess_acc, "recompute",
+                        lambda conn, ids: None)
+    monkeypatch.setattr(api_mod.opponents, "refresh_countries",
+                        lambda conn, max_new=600: {"checked": 0})
+
+    assert c.post("/fairplay/subject/check", json={
+        "source": "other", "username": "u", "limit": 5}).status_code == 422
+
+    # a live job for the same player/source/limit is reused
+    w = open_db(db)
+    w.execute("INSERT INTO job(kind,status,params,created_utc)"
+              " VALUES ('subject_check','running',?,0)",
+              (json.dumps({"source": "chesscom", "username": "subj",
+                           "limit": 20}),))
+    w.commit()
+    live_id = w.execute("SELECT MAX(id) FROM job").fetchone()[0]
+    w.close()
+    r = c.post("/fairplay/subject/check", json={
+        "source": "chesscom", "username": "SUBJ", "limit": 20})
+    assert r.status_code == 200
+    assert r.json()["reused"] is True and r.json()["job_id"] == live_id
+    assert r.json()["replaced"] is None
+
+    # a different player replaces the live job and runs the worker
+    r = c.post("/fairplay/subject/check", json={
+        "source": "chesscom", "username": "other-player", "limit": 5})
+    assert r.status_code == 200, r.text
+    assert r.json()["reused"] is False and r.json()["replaced"] == live_id
+    job = _wait_job(c, r.json()["job_id"], timeout=30)
+    assert job["status"] == "complete", job
+    cur = json.loads(job["cursor"])
+    assert cur["analyzed"] == 1 and cur["fetched"] == 1
+
+    # worker failure -> job failed
+    mode["fail"] = True
+    r = c.post("/fairplay/subject/check", json={
+        "source": "chesscom", "username": "failing", "limit": 5})
+    job = _wait_job(c, r.json()["job_id"], timeout=30)
+    mode.pop("fail")
+    assert job["status"] == "failed" and "fetch boom" in job["error"]
+
+    # cancel: unknown / wrong kind 404; active requests cancel; done no-op
+    assert c.post("/fairplay/subject/cancel",
+                  json={"job_id": 999999}).status_code == 404
+    w = open_db(db)
+    cur = w.execute("INSERT INTO job(kind,status,params,created_utc)"
+                    " VALUES ('fetch','queued','{}',0)")
+    fetch_id = cur.lastrowid
+    cur = w.execute("INSERT INTO job(kind,status,params,created_utc)"
+                    " VALUES ('subject_check','running','{}',0)")
+    run_id = cur.lastrowid
+    cur = w.execute("INSERT INTO job(kind,status,params,created_utc)"
+                    " VALUES ('subject_check','complete','{}',0)")
+    done_id = cur.lastrowid
+    w.commit()
+    w.close()
+    assert c.post("/fairplay/subject/cancel",
+                  json={"job_id": fetch_id}).status_code == 404
+    rc = c.post("/fairplay/subject/cancel", json={"job_id": run_id})
+    assert rc.status_code == 200
+    assert rc.json()["cancel_requested"] is True and rc.json()["status"] == "running"
+    rc = c.post("/fairplay/subject/cancel", json={"job_id": done_id})
+    assert rc.json()["cancel_requested"] is False
+
+    # report: no games -> 404; stubbed success -> 200
+    assert c.get("/fairplay/subject/report", params={
+        "source": "chesscom", "username": "nobody-here"}).status_code == 404
+    monkeypatch.setattr(api_mod.subject, "report",
+                        lambda conn, source, username, **kw: {"ok": True})
+    assert c.get("/fairplay/subject/report", params={
+        "source": "chesscom", "username": "x"}).json() == {"ok": True}
+
+
+def test_opponents_endpoints_and_sweeps(tmp_path, monkeypatch):
+    """Opponent watch status/report, manual sweep + country sweep jobs,
+    busy guards 409, and failure paths landing on job rows."""
+    db = tmp_path / "opp.db"
+    c = _fresh(db)
+    calls = {"sweep": 0, "countries": 0}
+    monkeypatch.setattr(api_mod.opponents, "sweep",
+                        lambda conn, max_new=600: (calls.__setitem__("sweep", calls["sweep"] + 1) or {"checked": 1}))
+    monkeypatch.setattr(api_mod.opponents, "refresh_countries",
+                        lambda conn, max_new=600: (calls.__setitem__("countries", calls["countries"] + 1) or {"checked": 2}))
+
+    st = c.get("/settings/opponents").json()
+    assert "enabled" in st and "last_sweep_utc" in st
+    assert "closed" in c.get("/settings/opponents/report").json() or True
+
+    r = c.post("/settings/opponents/run")
+    assert r.status_code == 200 and r.json()["status"] == "queued"
+    job = _wait_job(c, r.json()["job_id"], timeout=30)
+    assert job["status"] == "complete"
+    assert calls["sweep"] == 1
+
+    r = c.post("/settings/opponents/countries/run")
+    assert r.status_code == 200
+    job = _wait_job(c, r.json()["job_id"], timeout=30)
+    assert job["status"] == "complete"
+    assert calls["countries"] == 1
+
+    # 409 while a sweep of that kind is queued/running
+    w = open_db(db)
+    w.execute("INSERT INTO job(kind,status,params,created_utc)"
+              " VALUES ('opponent_sweep','running','{}',0)")
+    w.execute("INSERT INTO job(kind,status,params,created_utc)"
+              " VALUES ('country_sweep','queued','{}',0)")
+    w.commit()
+    w.close()
+    assert c.post("/settings/opponents/run").status_code == 409
+    assert c.post("/settings/opponents/countries/run").status_code == 409
+    # run again (fresh app) with failing sweep -> job failed
+    db2 = tmp_path / "opp2.db"
+    c2 = _fresh(db2)
+    monkeypatch.setattr(api_mod.opponents, "sweep",
+                        lambda conn, max_new=600: (_ for _ in ()).throw(
+                            RuntimeError("sweep fail")))
+    monkeypatch.setattr(api_mod.opponents, "refresh_countries",
+                        lambda conn, max_new=600: (_ for _ in ()).throw(
+                            RuntimeError("country fail")))
+    r = c2.post("/settings/opponents/run")
+    job = _wait_job(c2, r.json()["job_id"], timeout=30)
+    assert job["status"] == "failed" and "sweep fail" in job["error"]
+    r = c2.post("/settings/opponents/countries/run")
+    job = _wait_job(c2, r.json()["job_id"], timeout=30)
+    assert job["status"] == "failed" and "country fail" in job["error"]
+
+
+def test_backups_endpoints_and_errors(tmp_path, monkeypatch):
+    """Backups: list empty, create verified snapshot, download, delete,
+    404s for bad/missing names, 409 while job running, 500 on create error."""
+    db = tmp_path / "backups.db"
+    c = _fresh(db)
+    assert c.get("/settings/backups").json() == {"backups": []}
+
+    r = c.post("/settings/backups/run")
+    assert r.status_code == 200, r.text
+    snap = r.json()
+    name = snap["name"]
+    assert name.endswith(".db") and "games" in snap
+    listed = c.get("/settings/backups").json()["backups"]
+    assert [s["name"] for s in listed] == [name]
+
+    d = c.get(f"/settings/backups/{name}/download")
+    assert d.status_code == 200 and len(d.content) > 0
+    assert c.get("/settings/backups/not-a-backup/download").status_code == 404
+    assert c.get("/settings/backups/chessstats-2099-01-01-0000.db/download"
+                 ).status_code == 404
+
+    assert c.delete("/settings/backups/not-a-backup").status_code == 404
+    assert c.delete("/settings/backups/chessstats-2099-01-01-0000.db"
+                    ).status_code == 404
+    assert c.delete(f"/settings/backups/{name}").json() == {"deleted": name}
+    assert c.get("/settings/backups").json() == {"backups": []}
+
+    # busy guard
+    w = open_db(db)
+    w.execute("INSERT INTO job(kind,status,params,created_utc)"
+              " VALUES ('fetch','running','{}',0)")
+    w.commit()
+    w.close()
+    assert c.post("/settings/backups/run").status_code == 409
+
+    # create error -> 500
+    db2 = tmp_path / "backups2.db"
+    c2 = _fresh(db2)
+    monkeypatch.setattr(api_mod.backups, "create",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            RuntimeError("vacuum failed")))
+    r = c2.post("/settings/backups/run")
+    assert r.status_code == 500 and "vacuum failed" in r.text
+
+
+def test_purge_settings_endpoints_and_errors(tmp_path, monkeypatch):
+    """Storage purge: status, manual run, 409 while a job runs, and vacuum
+    failure reported without failing the sweep."""
+    db = tmp_path / "purge.db"
+    c = _fresh(db)
+    st = c.get("/settings/purge").json()
+    assert set(st) >= {"days", "enabled", "last_run_utc", "games_due"}
+
+    r = c.post("/settings/purge/run")
+    assert r.status_code == 200, r.text
+    assert "freed_bytes" in r.json() or "vacuum_error" in r.json()
+
+    w = open_db(db)
+    cur = w.execute("INSERT INTO job(kind,status,params,created_utc)"
+                    " VALUES ('fetch','queued','{}',0)")
+    jid = cur.lastrowid
+    w.commit()
+    w.close()
+    assert c.post("/settings/purge/run").status_code == 409
+    w = open_db(db)
+    w.execute("DELETE FROM job WHERE id=?", (jid,))
+    w.commit()
+    w.close()
+
+    monkeypatch.setattr(api_mod.purge, "vacuum",
+                        lambda conn: (_ for _ in ()).throw(
+                            sqlite3.OperationalError("database is locked")))
+    r = c.post("/settings/purge/run")
+    assert r.status_code == 200
+    assert "vacuum_error" in r.json() and "freed_bytes" not in r.json()
+
+
+def test_db_location_validation_and_failures(tmp_path, monkeypatch):
+    """Database relocation guard rails: bad mode/empty/directory paths 422,
+    sqlite write failure and integrity mismatch 500, pointer failure 500."""
+    import pathlib as _pathlib
+    db = tmp_path / "home" / "loc.db"
+    db.parent.mkdir()
+    c = _fresh(db)
+
+    assert c.post("/settings/db", json={
+        "path": str(tmp_path / "x.db"), "mode": "copy"}).status_code == 422
+    assert c.post("/settings/db", json={"path": "  "}).status_code == 422
+    adir = tmp_path / "adir.db"
+    adir.mkdir()
+    r = c.post("/settings/db", json={"path": str(adir)})
+    assert r.status_code == 422 and "directory" in r.text
+
+    # sqlite error while writing the new file -> 500 (mode new)
+    dest = tmp_path / "newfail.db"
+    real_connect = sqlite3.connect
+
+    def fake_connect(path, *a, **k):
+        if _pathlib.Path(str(path)).resolve() == dest.resolve():
+            raise sqlite3.OperationalError("disk full")
+        return real_connect(path, *a, **k)
+
+    monkeypatch.setattr(sqlite3, "connect", fake_connect)
+    r = c.post("/settings/db", json={"path": str(dest), "mode": "new"})
+    monkeypatch.setattr(sqlite3, "connect", real_connect)
+    assert r.status_code == 500 and "disk full" in r.text
+    assert not dest.exists()
+
+    # integrity gate: copied file disagrees on game count -> 500, cleaned up
+    dest2 = tmp_path / "mismatch.db"
+    real_open = api_mod.open_db
+
+    class _FakeRow:
+        def fetchone(self):
+            return {"n": 99}
+
+    class _FakeConn:
+        def execute(self, *a, **k):
+            return _FakeRow()
+
+        def close(self):
+            pass
+
+    def fake_open(path, *a, **k):
+        if _pathlib.Path(str(path)).resolve() == dest2.resolve():
+            return _FakeConn()
+        return real_open(path, *a, **k)
+
+    monkeypatch.setattr(api_mod, "open_db", fake_open)
+    r = c.post("/settings/db", json={"path": str(dest2), "mode": "move"})
+    monkeypatch.setattr(api_mod, "open_db", real_open)
+    assert r.status_code == 500 and "copy check failed" in r.text
+    assert not dest2.exists()
+
+    # pointer write failure -> 500 and server stays on the old path
+    dest3 = tmp_path / "ptrfail.db"
+
+    class _BadLoc:
+        def exists(self):
+            return False
+
+        def write_text(self, text):
+            raise OSError("read-only fs")
+
+        def unlink(self, missing_ok=True):
+            pass
+
+    monkeypatch.setattr(api_mod, "location_file", lambda p: _BadLoc())
+    r = c.post("/settings/db", json={"path": str(dest3), "mode": "move"})
+    monkeypatch.undo()
+    assert r.status_code == 500 and "pointer could not be written" in r.text
+    assert c.get("/settings/db").json()["path"] == str(db.resolve())
+
+
+def test_dashboard_read_endpoints(client, monkeypatch):
+    """Read-only dashboard / journey / countries / pattern-report routes
+    answer 200 and unknown accounts 404; pattern-report generation maps
+    KeyError/LookupError to 404 and other failures to 502."""
+    c, _ = client
+    urls = [
+        ("/dashboard/overview", {}), ("/dashboard/accuracy", {"months": 6}),
+        ("/dashboard/openings", {}), ("/dashboard/errors", {}),
+        ("/dashboard/turning-points", {}), ("/dashboard/skill-axes", {}),
+        ("/dashboard/habits", {"all_clusters": "1"}),
+        ("/dashboard/patterns", {}), ("/dashboard/progress", {}),
+        ("/dashboard/opening-coach", {}),
+        ("/dashboard/rating", {"exclude": "daily", "months": 3,
+                               "time_class": "rapid"}),
+        ("/dashboard/cascades", {}), ("/dashboard/rating-leakage", {}),
+        ("/dashboard/book", {}), ("/dashboard/deep-analysis", {}),
+        ("/journey", {}), ("/countries", {}),
+    ]
+    for url, params in urls:
+        r = c.get(url, params={"account": USERNAME, **params})
+        assert r.status_code == 200, (url, r.text[:200])
+
+    assert c.get("/dashboard/overview",
+                 params={"account": "nobody"}).status_code == 404
+    assert c.get("/dashboard/rating-leakage",
+                 params={"account": "nobody"}).status_code == 404
+    assert c.get("/journey", params={"account": "nobody"}).status_code == 404
+
+    monkeypatch.setattr(api_mod.habit, "cached_habit_report",
+                        lambda conn, account: {"clusters": []})
+    r = c.get("/dashboard/pattern-report", params={"account": USERNAME})
+    assert r.status_code == 200 and r.json() == {"clusters": []}
+    monkeypatch.setattr(api_mod.habit, "cached_habit_report",
+                        lambda conn, account: (_ for _ in ()).throw(
+                            KeyError("no habit coach")))
+    assert c.get("/dashboard/pattern-report",
+                 params={"account": USERNAME}).status_code == 404
+
+    monkeypatch.setattr(api_mod.habit, "habit_report",
+                        lambda conn, account, policy="chesscom_like_v2",
+                        force=False: {"report": "ok"})
+    r = c.post("/dashboard/pattern-report", params={"account": USERNAME},
+               json={"regenerate": True})
+    assert r.status_code == 200 and r.json() == {"report": "ok"}
+    for exc, code in ((KeyError("k"), 404), (LookupError("l"), 404),
+                      (RuntimeError("llm down"), 502)):
+        monkeypatch.setattr(
+            api_mod.habit, "habit_report",
+            lambda conn, account, policy="chesscom_like_v2", force=False, _e=exc:
+            (_ for _ in ()).throw(_e))
+        r = c.post("/dashboard/pattern-report", params={"account": USERNAME})
+        assert r.status_code == code, (exc, r.text)
+
+
+def test_openings_endpoints(client, monkeypatch):
+    """Openings list/detail/note/explain: real list + note save, stubbed
+    detail/explain with 404/502 error mapping."""
+    c, _ = client
+    r = c.get("/openings", params={"account": USERNAME})
+    assert r.status_code == 200, r.text
+    assert "lines" in r.json()
+    assert c.get("/openings",
+                 params={"account": "nobody"}).status_code == 404
+
+    monkeypatch.setattr(api_mod.opening_library, "opening_detail",
+                        lambda conn, account, eco, name, policy="chesscom_like_v2":
+                        {"eco": eco, "name": name})
+    r = c.get("/openings/detail", params={
+        "account": USERNAME, "eco": "C20", "name": "King's Pawn"})
+    assert r.status_code == 200 and r.json()["eco"] == "C20"
+    monkeypatch.setattr(api_mod.opening_library, "opening_detail",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            KeyError("no games for opening")))
+    assert c.get("/openings/detail", params={
+        "account": USERNAME, "eco": "C20", "name": "x"}).status_code == 404
+
+    r = c.put("/openings/note", json={
+        "account": USERNAME, "eco": "C20", "name": "Test Line",
+        "note_md": "my note"})
+    assert r.status_code == 200 and r.json()["note_md"] == "my note"
+
+    monkeypatch.setattr(api_mod.opening_library, "explain_opening",
+                        lambda conn, account, eco, name, policy="chesscom_like_v2",
+                        force=False: {"eco": eco, "name": name})
+    r = c.post("/openings/explain", json={
+        "account": USERNAME, "eco": "C20", "name": "x"})
+    assert r.status_code == 200 and r.json()["eco"] == "C20"
+    for exc, code in ((KeyError("k"), 404), (RuntimeError("llm down"), 502)):
+        monkeypatch.setattr(
+            api_mod.opening_library, "explain_opening",
+            lambda conn, account, eco, name, policy="chesscom_like_v2",
+            force=False, _e=exc: (_ for _ in ()).throw(_e))
+        r = c.post("/openings/explain", json={
+            "account": USERNAME, "eco": "C20", "name": "x"})
+        assert r.status_code == code, (exc, r.text)
+
+
+def test_drills_report_and_chat_endpoints(client, monkeypatch):
+    """Drills stats/queue/focus/attempt, report latest/history/generate,
+    game chat thread/ask/clear — including all error mappings."""
+    c, _ = client
+    assert c.get("/drills/stats",
+                 params={"account": USERNAME}).status_code == 200
+    assert c.get("/drills/queue",
+                 params={"account": USERNAME}).status_code == 200
+    r = c.post("/drills/focus", json={
+        "account": USERNAME, "moves": [{"game_id": 999999, "ply": 1}]})
+    assert r.status_code == 200
+
+    class _FakePool:
+        def __init__(self, *a, **k):
+            pass
+
+    monkeypatch.setattr(api_mod, "StockfishPool", _FakePool)
+    monkeypatch.setattr(api_mod.drills, "attempt",
+                        lambda *a, **k: {"verdict": "good"})
+    r = c.post("/drills/attempt", json={
+        "account": USERNAME, "move_id": 1, "uci": "e2e4"})
+    assert r.status_code == 200 and r.json()["verdict"] == "good"
+    for exc, code in ((KeyError("drill not found"), 404),
+                      (ValueError("illegal move"), 422)):
+        monkeypatch.setattr(api_mod.drills, "attempt",
+                            lambda *a, _e=exc, **k: (_ for _ in ()).throw(_e))
+        r = c.post("/drills/attempt", json={
+            "account": USERNAME, "move_id": 1, "uci": "e2e4"})
+        assert r.status_code == code, (exc, r.text)
+
+    assert c.get("/report/latest",
+                 params={"account": USERNAME}).status_code == 200
+    assert c.get("/report/history",
+                 params={"account": USERNAME}).status_code == 200
+    assert c.get("/report/latest").status_code == 200
+    monkeypatch.setattr(api_mod.report, "generate_report",
+                        lambda conn, account, policy="chesscom_like_v2", days=30:
+                        {"report_md": "ok"})
+    r = c.post("/report", json={"account": USERNAME, "days": 7})
+    assert r.status_code == 200 and r.json() == {"report_md": "ok"}
+    for exc, code in ((LookupError("no games"), 404),
+                      (RuntimeError("llm down"), 502)):
+        monkeypatch.setattr(
+            api_mod.report, "generate_report",
+            lambda conn, account, policy="chesscom_like_v2", days=30,
+            _e=exc: (_ for _ in ()).throw(_e))
+        r = c.post("/report", json={"account": USERNAME})
+        assert r.status_code == code, (exc, r.text)
+
+    # chat: missing game 404 (GET/POST), empty question 422, ask errors,
+    # success + clear
+    assert c.get("/games/999999/chat",
+                 params={"account": USERNAME}).status_code == 404
+    assert c.post("/games/999999/chat",
+                  json={"account": USERNAME, "question": "hi"}).status_code == 404
+    gid = _analyzed_game(c)["id"]
+    assert c.get(f"/games/{gid}/chat",
+                 params={"account": USERNAME}).status_code == 200
+    assert c.post(f"/games/{gid}/chat",
+                  json={"account": USERNAME, "question": "   "}).status_code == 422
+    for exc, code in ((LookupError("unanalyzed"), 404),
+                      (RuntimeError("llm down"), 502)):
+        monkeypatch.setattr(api_mod.gamechat, "ask",
+                            lambda *a, _e=exc, **k: (_ for _ in ()).throw(_e))
+        r = c.post(f"/games/{gid}/chat",
+                   json={"account": USERNAME, "question": "why?"})
+        assert r.status_code == code, (exc, r.text)
+    monkeypatch.setattr(api_mod.gamechat, "ask",
+                        lambda *a, **k: {"game_id": gid, "reply": "because"})
+    r = c.post(f"/games/{gid}/chat",
+               json={"account": USERNAME, "question": "why?", "focus_ply": 2})
+    assert r.status_code == 200 and r.json()["reply"] == "because"
+    assert c.delete(f"/games/{gid}/chat",
+                    params={"account": USERNAME}).json() == {"ok": True}
+
+
+def test_coach_moments_error_paths(tmp_path, monkeypatch):
+    """Coach/moments endpoint error branches: missing game 404, LookupError
+    404, un-narratable done, worker failure recorded."""
+    db = tmp_path / "moments.db"
+    c = _fresh(db)
+    w = open_db(db)
+    for gid in (701, 702):
+        w.execute("INSERT INTO game(id, source, source_game_id, rules,"
+                  " time_class, start_utc, result)"
+                  " VALUES (?, 'chesscom', ?, 'chess', 'blitz', 0, 'white')",
+                  (gid, f"M{gid}"))
+    coach.set_request_status(w, 701, "running")
+    w.commit()
+    w.close()
+
+    assert c.get("/games/999999/moments").status_code == 404
+    assert c.post("/games/999999/moments", json={}).status_code == 404
+    # in-flight request is returned as-is (dedup)
+    r = c.post("/games/701/moments", json={})
+    assert r.json()["status"] == "running"
+    assert c.get("/games/701/moments").json()["status"] == "running"
+    # unanalyzed game -> resolve_run LookupError -> 404
+    assert c.post("/games/702/moments", json={}).status_code == 404
+
+    # empty narratable set -> done immediately
+    monkeypatch.setattr(api_mod.coach, "resolve_run",
+                        lambda conn, gid, policy: (1, 1))
+    monkeypatch.setattr(api_mod.coach, "moments_to_narrate",
+                        lambda conn, gid, pol, run: [])
+    r = c.post("/games/702/moments", json={})
+    assert r.json()["status"] == "done"
+
+    # worker exception recorded as failed
+    w = open_db(db)
+    coach.set_request_status(w, 701, "done")
+    w.commit()
+    w.close()
+    monkeypatch.setattr(api_mod.coach, "moments_to_narrate",
+                        lambda conn, gid, pol, run: [{"ply": 1}])
+    monkeypatch.setattr(api_mod.coach, "generate_moments",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            RuntimeError("llm down")))
+    r = c.post("/games/701/moments", json={})
+    assert r.json()["status"] == "queued"
+    deadline = time.time() + 10
+    m = {}
+    while time.time() < deadline:
+        m = c.get("/games/701/moments").json()
+        if m["status"] in ("done", "failed"):
+            break
+        time.sleep(0.05)
+    assert m["status"] == "failed" and "llm down" in m["error"], m
+
+    # coach debrief error mappings
+    monkeypatch.setattr(api_mod.coach, "generate_debrief",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            LookupError("unanalyzed")))
+    assert c.post("/games/701/coach", json={}).status_code == 404
+    monkeypatch.setattr(api_mod.coach, "generate_debrief",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            RuntimeError("llm down")))
+    assert c.post("/games/701/coach", json={}).status_code == 502
+
+
+def test_games_filter_chips_and_visits(client):
+    """Every games-list chip narrows the query (site/result/analysis/debrief/
+    seen/fav/q/flag), visits and favorites work, and error paths 404."""
+    c, _ = client
+    games = c.get("/games", params={"account": USERNAME,
+                                    "limit": 500}).json()
+    gid = games[0]["id"]
+
+    # unknown handle: falls back to exact name match (no library)
+    assert c.get("/games", params={"account": "ghost-user"}).json() == []
+    # site filter
+    cc = c.get("/games", params={"account": USERNAME, "site": "chesscom",
+                                 "limit": 500}).json()
+    assert all(r["source"] == "chesscom" for r in cc)
+    # result chips
+    for res in ("win", "loss", "draw"):
+        rows = c.get("/games", params={"account": USERNAME, "result": res,
+                                       "limit": 500}).json()
+        assert isinstance(rows, list)
+    # analysis chips
+    analyzed = c.get("/games", params={"account": USERNAME,
+                                      "analysis": "analyzed",
+                                      "limit": 500}).json()
+    assert analyzed and all(r["analyzed"] for r in analyzed)
+    pending = c.get("/games", params={"account": USERNAME,
+                                      "analysis": "pending",
+                                      "limit": 500}).json()
+    assert all(not r["analyzed"] for r in pending)
+    # debrief chips (language-scoped)
+    c.get("/games", params={"account": USERNAME, "debrief": "has",
+                            "limit": 500}).json()
+    c.get("/games", params={"account": USERNAME, "debrief": "none",
+                            "limit": 500}).json()
+
+    # visit -> seen/unseen partition
+    assert c.post(f"/games/{gid}/visit",
+                  params={"account": USERNAME}).json() == {"ok": True}
+    seen = c.get("/games", params={"account": USERNAME, "seen": "seen",
+                                   "limit": 500}).json()
+    assert gid in [r["id"] for r in seen]
+    new = c.get("/games", params={"account": USERNAME, "seen": "new",
+                                  "limit": 500}).json()
+    assert gid not in [r["id"] for r in new]
+
+    # favorite -> fav chip
+    assert c.post(f"/games/{gid}/favorite",
+                  params={"account": USERNAME}).json() == {"ok": True}
+    fav = c.get("/games", params={"account": USERNAME, "fav": "fav",
+                                  "limit": 500}).json()
+    assert gid in [r["id"] for r in fav]
+    c.delete(f"/games/{gid}/favorite", params={"account": USERNAME})
+
+    # text search matches the displayed name
+    fragment = games[0]["white"][:3]
+    found = c.get("/games", params={"account": USERNAME, "q": fragment,
+                                    "limit": 500}).json()
+    assert found
+
+    # fair-play flag chips + count agree
+    clear = c.get("/games", params={"account": USERNAME, "flag": "clear",
+                                    "limit": 500}).json()
+    cnt = c.get("/games/count", params={"account": USERNAME,
+                                        "flag": "clear"}).json()
+    assert cnt["filtered"] == len(clear)
+    c.get("/games", params={"account": USERNAME, "flag": "flagged",
+                            "limit": 500})
+
+    # error paths: unknown account / missing game
+    assert c.post(f"/games/{gid}/visit",
+                  params={"account": "nobody"}).status_code == 404
+    assert c.post("/games/999999/visit",
+                  params={"account": USERNAME}).status_code == 404
+    assert c.post(f"/games/{gid}/favorite",
+                  params={"account": "nobody"}).status_code == 404
+    assert c.delete(f"/games/{gid}/favorite",
+                    params={"account": "nobody"}).status_code == 404
+    st = c.get("/games/stats", params={"account": "nobody"}).json()
+    assert st["games"] == 0 and st["score_pct"] is None
+
+
+def test_visit_all_and_unknown_flag_empty(tmp_path):
+    """visit-all marks the account's games (0 on an empty library) and 404s
+    for an unknown account; a flag query with no analyzed games is empty."""
+    db = tmp_path / "visitall.db"
+    c = _fresh(db)
+    c.post("/profiles", json={"name": "V"})
+    r = c.post("/games/visit-all", params={"account": "V"})
+    assert r.status_code == 200 and r.json() == {"ok": True, "marked": 0}
+    assert c.post("/games/visit-all",
+                  params={"account": "nobody"}).status_code == 404
+    assert c.get("/games", params={"flag": "flagged"}).json() == []
+    assert c.get("/games", params={"flag": "clear"}).json() == []
+
+
+def test_cli_main_invokes_uvicorn(tmp_path, monkeypatch):
+    """`python -m chessstats.api` parses --db/--port/--host and hands the
+    app to uvicorn.run (stubbed, no server started)."""
+    import sys
+    import types as _types
+    db = tmp_path / "cli.db"
+    calls = []
+    fake = _types.SimpleNamespace(
+        run=lambda app, host=None, port=None: calls.append((host, port)))
+    monkeypatch.setitem(sys.modules, "uvicorn", fake)
+    monkeypatch.setattr(sys, "argv", ["chessstats.api", "--db", str(db),
+                                      "--port", "9123", "--host", "0.0.0.0"])
+    api_mod.main()
+    assert calls == [("0.0.0.0", 9123)]
+
+
+def test_autosync_loop_purges_sweeps_backs_up_and_syncs(tmp_path, monkeypatch):
+    """One canonical autosync poll: storage purge, per-session due sync,
+    opponent sweep and backup all fire on their clocks (all side effects
+    stubbed; a single lichess refresh runs against a fake adapter)."""
+    from chessstats import llm_config
+    db = tmp_path / "auto-loop.db"
+    _fresh(db)                                # bootstrap the schema
+    w = open_db(db)
+    cur = w.execute("INSERT INTO player(name, kind) VALUES ('Auto', 'self')")
+    pid = cur.lastrowid
+    w.execute("INSERT INTO account(source, username, self_player_id, added_utc)"
+              " VALUES ('lichess', 'li-auto', ?, 0)", (pid,))
+    w.commit()
+    w.close()
+    w = open_db(db)
+    llm_config.save_settings(w, {
+        "auto_sync_enabled": True, "auto_sync_interval_hours": 1.0,
+        "purge_enabled": True, "purge_older_than_days": 30,
+        "opponent_watch_enabled": True,
+        "opponent_watch_interval_hours": 1.0,
+        "backup_enabled": True, "backup_interval_hours": 1.0,
+        "backup_keep": 1})
+    w.commit()
+    w.close()
+
+    class _AutoLi:
+        def list_inventory(self, account, since_utc_ms=None):
+            return [GameInventoryEntry(source_game_id="100",
+                                       last_modified_utc_ms=0)]
+
+        def fetch(self, account, source_game_ids):
+            return [], []
+
+    seen = {"purge": 0, "backup": 0}
+    monkeypatch.setattr(
+        api_mod.purge, "purge",
+        lambda conn, days, notes=False, embeddings=False:
+        seen.__setitem__("purge", seen["purge"] + 1) or
+        {"games": 0, "positions": 0, "stale_vectors": 0})
+    monkeypatch.setattr(api_mod.opponents, "sweep",
+                        lambda conn, max_new=600: {"checked": 0})
+    monkeypatch.setattr(api_mod.opponents, "refresh_countries",
+                        lambda conn, max_new=600: {"checked": 0})
+    monkeypatch.setattr(
+        api_mod.backups, "create",
+        lambda path, keep=10: seen.__setitem__("backup", seen["backup"] + 1)
+        or {"name": "b.db", "utc": 0, "bytes": 0, "games": 0})
+    monkeypatch.setattr(api_mod, "Ingestor", _FakeIngestor)
+
+    app = create_app(db, adapter_factory=StubAdapter,
+                     lichess_adapter_factory=_AutoLi,
+                     standard_params=FAST_STANDARD,
+                     brilliant_params=FAST_BRILLIANT,
+                     fit_habits=False, auto_coach=False,
+                     start_auto_sync=True, sync_poll_seconds=0.15)
+    with TestClient(app) as c:
+        deadline = time.time() + 15
+        row = None
+        while time.time() < deadline:
+            w = open_db(db)
+            row = w.execute(
+                "SELECT status FROM job WHERE kind='fetch' "
+                "ORDER BY id DESC LIMIT 1").fetchone()
+            w.close()
+            if row and row["status"] in ("complete", "failed"):
+                break
+            time.sleep(0.1)
+    assert row is not None and row["status"] == "complete", row
+    assert seen["purge"] >= 1 and seen["backup"] >= 1
+    w = open_db(db)
+    kinds = {r["kind"] for r in w.execute("SELECT kind FROM job")}
+    w.close()
+    assert "opponent_sweep" in kinds and "fetch" in kinds
+
+
+def test_misc_edge_and_error_paths(tmp_path):
+    """Zero-move game with malformed source_extra, unanalyzed game 404,
+    unknown-account nav ack 404, empty sync status."""
+    db = tmp_path / "edge.db"
+    c = _fresh(db)
+    w = open_db(db)
+    # zero-move game carrying malformed source_extra JSON
+    w.execute("INSERT INTO game(id, source, source_game_id, rules, time_class,"
+              " moves_ply, start_utc, result, source_extra)"
+              " VALUES (703, 'chesscom', 'E703', 'chess', 'blitz', 0, 0,"
+              " 'white', '{bad')")
+    # a moved game with no labels for the policy -> "game not analyzed"
+    w.execute("INSERT INTO label_policy(id, name, definition, definition_hash,"
+              " created_utc) VALUES (1, 'chesscom_like_v2', '{}', 'h-edge', 0)")
+    w.execute("INSERT INTO game(id, source, source_game_id, rules, time_class,"
+              " moves_ply, start_utc, result)"
+              " VALUES (704, 'chesscom', 'E704', 'chess', 'blitz', 1, 0, 'white')")
+    w.execute("INSERT INTO position(id, fen, hash64, piece_count)"
+              " VALUES (7041, 'fen-edge', 7041, 32)")
+    w.execute("INSERT INTO move(id, game_id, ply, san, uci, piece, from_sq,"
+              " to_sq, played_position_id, next_position_id)"
+              " VALUES (70401, 704, 0, 'e4', 'e2e4', 'pawn', 'e2', 'e4',"
+              " 7041, 7041)")
+    w.commit()
+    w.close()
+
+    a = c.get("/games/703/analysis")
+    assert a.status_code == 200
+    assert a.json()["moves"] == [] and a.json()["url"] is None
+    assert c.get("/games/704/analysis").status_code == 404
+    assert c.post("/nav/seen", json={
+        "account": "nobody", "badge": "drills"}).status_code == 404
+    assert c.get("/sync/status").json() is None

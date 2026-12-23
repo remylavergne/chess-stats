@@ -563,3 +563,83 @@ def test_book_ply_tie_prefers_fix_but_not_over_majority(tmp_path):
     head8 = {m["ply"]: m for m in maj["lines"][0]["moves"]}[8]
     assert head8["kind"] == "book" and head8["san"] == "Rb1"  # of=5 majority kept
     assert maj["lines"][0]["fixes"] == 0                      # fix not in the line
+
+
+def test_book_filters_and_empty_bucket_line(tmp_path):
+    from chessstats.db import open_db
+    from chessstats.book import book
+    conn = open_db(tmp_path / "bfilters.db")
+    now = int(time.time() * 1000)
+    conn.execute("INSERT INTO account(id,source,username,added_utc)"
+                 " VALUES (1,'test','acct',?)", (now,))
+    conn.execute("INSERT INTO player(id,name,kind,account_id)"
+                 " VALUES (1,'me','self',1)")
+    conn.execute("INSERT INTO label_policy(id,name,definition,definition_hash,"
+                 "created_utc) VALUES (1,'chesscom_like_v2','{}','h',?)", (now,))
+    for pid in (1, 2, 3):
+        conn.execute("INSERT INTO position(id,fen,hash64,is_start,piece_count)"
+                     " VALUES (?,?,?,0,32)", (pid, f"fen{pid}", pid))
+    mid = 0
+
+    def add_game(gid, eco, name, tclass, start):
+        nonlocal mid
+        conn.execute("INSERT INTO game(id,source,source_game_id,rules,"
+                     "time_class,start_utc,result) VALUES (?,'test',?,"
+                     "'chess',?,?,'white')", (gid, f"g{gid}", tclass, start))
+        conn.execute("INSERT INTO game_player(game_id,player_id,color,rating)"
+                     " VALUES (?,1,'white',1500)", (gid,))
+        conn.execute("INSERT INTO opening(game_id,eco,name) VALUES (?,?,?)",
+                     (gid, eco, name))
+
+    def add_move(gid, ply, pos):
+        nonlocal mid
+        mid += 1
+        conn.execute("INSERT INTO move(id,game_id,ply,san,uci,piece,from_sq,"
+                     "to_sq,played_position_id,next_position_id) VALUES "
+                     "(?,?,?,'e4','e2e4','p','e2','e4',?,2)",
+                     (mid, gid, ply, pos))
+
+    # D02: 3 rapid recent games + 1 old blitz game, moves at ply 0 and 2
+    for i, (tc, start) in enumerate((("rapid", now), ("rapid", now),
+                                     ("rapid", now), ("blitz", now - 60 * 86400000))):
+        gid = 1 + i
+        add_game(gid, "D02", "Line", tc, start)
+        add_move(gid, 0, 1)
+        add_move(gid, 2, 1)
+    # D03: 3 games with a bucket only at ply 2 -> empty contiguous entries
+    for i in range(3):
+        gid = 10 + i
+        add_game(gid, "D03", "NoPly0", "rapid", now)
+        add_move(gid, 2, 3)
+    conn.commit()
+    filtered = book(conn, "acct", min_games=3, time_class="rapid", months=1)
+    assert [ln["eco"] for ln in filtered["lines"]] == ["D02"]
+    assert filtered["lines"][0]["games"] == 3
+    assert book(conn, "acct", min_games=3, time_class="blitz")["lines"] == []
+    assert book(conn, "acct", min_games=3, months=0, time_class="all"
+                )["lines"][0]["eco"] == "D02"
+    conn.close()
+
+
+def test_opening_library_unparseable_and_failing_lines(monkeypatch):
+    from chessstats import opening_library as ol
+    assert ol._book_sans("") == []
+    assert ol._book_sans("not a pgn") == []
+    assert ol._timeline("not a pgn")["moves"] == []
+
+    assert ol._pick_book_pgn(["1. e4 d5"], ["e4", "c5"]) == "1. e4 d5"
+    assert ol._result_pov(None, "white") is None
+    assert ol._result_pov("white", None) is None
+
+    class FakeBoard:
+        def san(self, mv):
+            raise ValueError("bad move")
+    class FakeGame:
+        errors = []
+        def board(self):
+            return FakeBoard()
+        def mainline_moves(self):
+            return [object()]
+    monkeypatch.setattr(ol.chess.pgn, "read_game", lambda *a: FakeGame())
+    assert ol._book_sans("1. e4") == []
+    assert ol._timeline("1. e4")["moves"] == []

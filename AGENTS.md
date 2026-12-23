@@ -77,7 +77,11 @@
   iterating) and `npx tsc -b`. A failing check is never reported done: fix
   first, then state the exact command and result.
 - Full suite: `CHESSSTATS_EMBED_URL="" .venv/bin/python -m pytest tests/ -q`
-  (~3-4 min). Targeted: the touched test file.
+  (~3-4 min; ~3m45 under coverage). Targeted: the touched test file.
+  Coverage: `.venv/bin/python -m coverage run --data-file=/tmp/cov
+  --source=src/chessstats -m pytest tests/ -q` then
+  `.venv/bin/python -m coverage report --data-file=/tmp/cov -m`
+  (standard ~99 % lines baseline; keep it there).
 - Frontend: `cd web && npx tsc --noEmit` must be clean; UI changes get checked
   in a real browser at http://localhost:5173 (login = `localStorage
   chessstats.user = "remylavergne"`).

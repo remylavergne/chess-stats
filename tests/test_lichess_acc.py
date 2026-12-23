@@ -130,3 +130,57 @@ class TestLilaGoldens:
                              (15, None), (-900, None)])
         assert acc["white"] is not None and acc["white"] < 20
         assert acc["black"] == pytest.approx(100.0)
+
+
+def test_one_color_with_no_valid_pairs_is_skipped():
+    # pair 0 (white) and pair 1 (black) have missing evals; pair 2 (white)
+    # is valid -> black has no items and is skipped
+    acc = game_accuracy([(15.0, None), (None, None), (15.0, None),
+                         (20.0, None)])
+    assert acc["white"] is not None
+    assert acc["black"] is None
+
+
+def test_weight_none_skips_pair_with_missing_window_value():
+    # long enough for a 3-value sliding window; the missing eval sits between
+    # the pair endpoints (so prev/nxt exist but the window weight is None)
+    seq = [(15.0, None)] * 31
+    seq[2] = (None, None)
+    acc = game_accuracy(seq)
+    assert acc["white"] is not None and acc["black"] is not None
+
+
+def test_recompute_writes_accuracy_and_skips_incomplete(tmp_path):
+    from chessstats.db import open_db
+    from chessstats.lichess_acc import recompute
+    conn = open_db(tmp_path / "acc.db")
+    conn.execute("INSERT INTO eval_run(id,provider,params,params_hash,started_utc,status)"
+                 " VALUES (1,'stockfish','{}','h',0,'complete')")
+    conn.execute("INSERT INTO player(id,name,kind) VALUES (1,'me','self')")
+    fens = ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -",
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -",
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -")
+    for pid, fen in enumerate(fens, 1):
+        conn.execute("INSERT INTO position(id,fen,hash64,is_start,piece_count)"
+                     " VALUES (?,?,?,0,32)", (pid, fen, pid))
+    for gid in (1, 2):
+        conn.execute("INSERT INTO game(id,source,source_game_id,time_class,"
+                     "start_utc,result) VALUES (?,'t',?,'rapid',0,'white')",
+                     (gid, f"g{gid}"))
+        conn.execute("INSERT INTO move(id,game_id,ply,san,uci,piece,from_sq,"
+                     "to_sq,played_position_id,next_position_id)"
+                     " VALUES (?,?,0,'e4','e2e4','p','e2','e4',1,2)",
+                     (gid, gid))
+    conn.execute("INSERT INTO move(id,game_id,ply,san,uci,piece,from_sq,"
+                 "to_sq,played_position_id,next_position_id)"
+                 " VALUES (3,1,1,'e5','e7e5','p','e7','e5',2,3)")
+    conn.execute("INSERT INTO analysis_state(game_id,eval_run_id,status,updated_utc)"
+                 " VALUES (1,1,'complete',0)")       # game 2 has none -> skipped
+    conn.execute("INSERT INTO evaluation(position_id,eval_run_id,multipv,cp,"
+                 "depth) VALUES (1,1,1,15,16),(2,1,1,25,16),(3,1,1,-10,16)")
+    conn.commit()
+    assert recompute(conn, [1, 2]) == 1             # explicit ids
+    row = conn.execute("SELECT white, black FROM game_lichess_accuracy"
+                       " WHERE game_id=1").fetchone()
+    assert row["white"] is not None and row["black"] is not None
+    assert recompute(conn) == 1                     # None -> all complete games

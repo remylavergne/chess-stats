@@ -1,5 +1,7 @@
 """Unit tests for the fair-play scoring internals: rating-band reference,
 platform-bot clock suppression, and the score gates. Pure functions, no DB."""
+import pytest
+
 from chessstats.fairplay import (BAND_ELO, MIN_BAND_SLOTS, _attach_maia,
                                  _band_ref, _is_bot, _level, _offender_groups,
                                  _PROFILES, _score, _slot_stats, _spearman)
@@ -621,3 +623,161 @@ def test_attach_maia_uses_slot_rating_pair():
     assert slots[(1, "white")][0]["maia_top1"] == "e2e4"
     assert slots[(1, "black")][0]["maia_top1"] == "d2d4"
     conn.close()
+
+def test_attach_maia_empty_and_missing_table():
+    import sqlite3
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    _attach_maia(conn, {})
+    slots = {(1, "white"): [{"pid": 7, "uci": "e2e4"}]}
+    _attach_maia(conn, slots)             # no maia_move table -> OperationalError
+    assert "maia_top1" not in slots[(1, "white")][0]
+    conn.close()
+
+
+def _ref_for_suspicion():
+    return {"acc": [50.0, 60.0, 70.0], "perfect": [0.1, 0.2, 0.3],
+            "cv": [0.5, 0.8], "burst": [0, 1], "rho": [0.1, 0.2],
+            "top3": [0.2, 0.4], "perfect_share": 0.0, "n_slots": 3}
+
+
+def test_suspicion_side_and_decorate_branches(monkeypatch):
+    from chessstats import fairplay
+    ref = _ref_for_suspicion()
+    # no slot at all
+    bad = fairplay._suspicion_side({}, ref, 1, ["white", "black"],
+                                   fairplay._PROFILES["strict"])
+    assert bad["level"] == "unknown"
+    assert bad["reason"] == "no labeled moves for this side"
+    # insufficient slot
+    stats = {(1, "white"): {"midgame_acc": None, "clock_cv": None,
+                            "rating": 1000},
+             (1, "black"): {"midgame_acc": 90.0, "perfect_rate": 0.8,
+                            "clock_cv": 0.5, "burst": 2, "timing_rho": 0.1,
+                            "top3_share": 0.5, "rating": 1000}}
+    monkeypatch.setattr(fairplay, "_band_ref",
+                        lambda stats, rating, ref: (ref, None))
+    monkeypatch.setattr(fairplay, "_score", lambda *a, **k: (3, []))
+    side = fairplay._suspicion_side(stats, ref, 1, ["white"],
+                                    fairplay._PROFILES["strict"])
+    assert side["level"] == "unknown" and side["reason"] == "insufficient data"
+    both = fairplay._suspicion_side(stats, ref, 1, ["white", "black"],
+                                    fairplay._PROFILES["strict"])
+    assert both["side"] == "black" and both["level"] == "suspicious"
+    # _decorate with no candidate (best None) and empty reference arrays
+    empty_ref = {"acc": [], "perfect": [], "cv": [], "burst": [], "rho": [],
+                 "top3": [], "perfect_share": 0.0, "n_slots": 0}
+    out = fairplay._decorate(None, empty_ref, 9, "p")
+    assert out["level"] == "unknown" and out["side"] is None
+    assert out["reference"] == {"slots": 0, "acc_p95": None, "acc_p99": None,
+                                "cv_p02": None, "band": None}
+    assert out["game_id"] == 9 and out["policy"] == "p"
+
+
+def test_levels_suspicion_and_dual_with_fakes(tmp_path, monkeypatch):
+    from chessstats import fairplay
+    from chessstats.db import open_db
+    conn = open_db(tmp_path / "fp.db")
+    try:
+        conn.execute("INSERT INTO game(id,source,source_game_id,time_class,"
+                     "start_utc,result) VALUES (1,'t','g1','rapid',0,'white')")
+        conn.commit()
+        ref = _ref_for_suspicion()
+        monkeypatch.setattr(fairplay, "_ref_stats",
+                            lambda conn, policy: ({}, ref))
+        assert fairplay.levels(conn, [1, 2], {1: "white"}, "p") == {
+            1: "unknown", 2: "unknown"}
+        with pytest.raises(LookupError):
+            fairplay.suspicion(conn, 99)
+        with pytest.raises(LookupError):
+            fairplay.suspicion_dual(conn, 99)
+        stats = {(1, "black"): {"midgame_acc": 90.0, "perfect_rate": 0.8,
+                                "clock_cv": 0.5, "burst": 2, "timing_rho": 0.1,
+                                "top3_share": 0.5, "rating": 1000}}
+        monkeypatch.setattr(fairplay, "_ref_stats",
+                            lambda conn, policy: (stats, ref))
+        one = fairplay.suspicion(conn, 1, self_color="white", profile="loose")
+        assert one["side"] == "black" and one["game_id"] == 1
+        both = fairplay.suspicion_dual(conn, 1, self_color="white")
+        assert set(both) == {"strict", "loose"}
+        assert both["strict"]["game_id"] == 1
+    finally:
+        conn.close()
+
+
+def _fp_db(tmp_path):
+    from chessstats.db import open_db
+    conn = open_db(tmp_path / "fpobs.db")
+    conn.execute("INSERT INTO player(id,name,kind,source,source_username)"
+                 " VALUES (1,'me','self','chesscom','me')")
+    conn.execute("INSERT INTO player(id,name,kind,source,source_username)"
+                 " VALUES (2,'opp','opponent','chesscom','opp')")
+    conn.execute("INSERT INTO game(id,source,source_game_id,time_class,"
+                 "start_utc,result) VALUES (1,'chesscom','g1','rapid',1000,"
+                 "'white')")
+    conn.execute("INSERT INTO game_player(game_id,player_id,color,rating)"
+                 " VALUES (1,1,'white',1500),(1,2,'black',1600)")
+    conn.execute("INSERT INTO eval_run(id,provider,params,params_hash,"
+                 "started_utc,status) VALUES (1,'stockfish','{}','h',0,"
+                 "'complete')")
+    conn.execute("INSERT INTO analysis_state(game_id,eval_run_id,status,"
+                 "updated_utc) VALUES (1,1,'complete',0)")
+    conn.commit()
+    return conn
+
+
+def test_opponent_observations_and_repeat_offenders(tmp_path, monkeypatch):
+    from chessstats import fairplay
+    conn = _fp_db(tmp_path)
+    try:
+        obs = fairplay._opponent_observations(conn, 1)
+        assert len(obs) == 1 and obs[0]["username"] == "opp"
+        assert obs[0]["my_color"] == "white"
+
+        monkeypatch.setattr(fairplay, "levels",
+                            lambda conn, gids, sc, policy: {g: "watch"
+                                                            for g in gids})
+        offenders = fairplay.repeat_offenders(conn, 1, min_games=1)
+        assert [o["username"] for o in offenders] == ["opp"]
+        assert offenders[0]["flagged"] == 1
+
+        conn.execute("DELETE FROM game_player WHERE player_id=1")
+        conn.commit()
+        assert fairplay.repeat_offenders(conn, 1) == []
+    finally:
+        conn.close()
+
+
+def test_flagged_games_counts_summary_and_no_observations(tmp_path, monkeypatch):
+    from chessstats import fairplay, reference
+    conn = _fp_db(tmp_path)
+    try:
+        monkeypatch.setattr(reference, "pool_bands",
+                            lambda conn, policy: {"bands": []})
+        empty = fairplay.flagged_games(conn, 999)
+        assert empty["flagged"] == [] and empty["reference_slots"] == 0
+        assert empty["counts"]["clear"] == 0
+
+        ref = _ref_for_suspicion()
+        monkeypatch.setattr(fairplay, "_ref_stats",
+                            lambda conn, policy: ({}, ref))
+        monkeypatch.setattr(fairplay, "gameno", type(
+            "G", (), {"numbering": staticmethod(lambda conn, pid: {1: 7})}))
+        def fake_worst(stats, gid, sc, ref, profile=None):
+            return ("suspicious", "black", 3)
+        monkeypatch.setattr(fairplay, "_worst", fake_worst)
+        def fake_side(stats, ref, gid, colors, profile):
+            return {"side": "black", "level": "suspicious", "score": 3,
+                    "signals": [], "reason": None, "_ref": ref,
+                    "_band": None}
+        monkeypatch.setattr(fairplay, "_suspicion_side", fake_side)
+        full = fairplay.flagged_games(conn, 1)
+        assert full["counts"]["suspicious"] == 1
+        assert full["flagged"][0]["game_id"] == 1
+        assert full["flagged"][0]["my_game_no"] == 7
+        assert full["flagged"][0]["level_loose"] == "suspicious"
+        summary = fairplay.flagged_games(conn, 1, summary=True)
+        assert summary["flagged"] == []
+        assert summary["counts"]["suspicious"] == 1
+    finally:
+        conn.close()

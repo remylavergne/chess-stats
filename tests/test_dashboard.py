@@ -472,3 +472,137 @@ def test_rating_trend_matches_python_model(client):
             run = float(x["my_rating"])
         if run is not None:
             assert x["running_elo"] == pytest.approx(round(run, 1))
+
+
+def test_load_book_skips_malformed_rows_and_bad_pgn(tmp_path):
+    from chessstats import opening
+    tsv = tmp_path / "book.tsv"
+    tsv.write_text(
+        "eco\tname\tpgn\n"
+        "A00\tToo Few\n"
+        "A01\tBad PGN\t1. e4 e5 2. Ke3\n"
+        "A02\tGood\t1. e4 e5\n")
+    book = opening.load_book(tsv)
+    assert book, "the valid row must still load"
+    assert all(v[0] == "A02" for v in book.values())
+
+
+def test_classify_fens_offbook_first_move_loses_deviation():
+    info = classify_fens(["not-in-book"], {})
+    assert info.eco is None and info.name is None
+    assert info.deviation_ply == 1
+    info2 = classify_fens(["nope1", "nope2"], {})
+    assert info2.deviation_ply == 1
+    info3 = classify_fens(["hit", "miss"], {"hit": ("A00", "X", 1)})
+    assert (info3.eco, info3.deviation_ply) == ("A00", 2)
+
+
+def test_assign_openings_filters_ids_and_stops_on_bad_moves(tmp_path):
+    from chessstats.opening import assign_openings
+    conn = open_db(tmp_path / "open.db")
+    try:
+        conn.execute("INSERT INTO account(id,source,username,added_utc)"
+                     " VALUES (1,'chesscom','me',0)")
+        conn.execute("INSERT INTO player(id,name,kind,account_id,source,"
+                     "source_username) VALUES (1,'me','self',1,'chesscom','me')")
+        conn.execute("UPDATE account SET self_player_id=1 WHERE id=1")
+        conn.execute("INSERT INTO position(id,fen,hash64,is_start,piece_count)"
+                     " VALUES (1,'start','1',1,32)")
+        for gid, moves in ((1, [("e2e4", 0), ("e7e5", 1)]),
+                           (2, [("zzzz", 0)]),
+                           (3, [("e2e5", 0)])):
+            conn.execute("INSERT INTO game(id,source,source_game_id,time_class,"
+                         " start_utc,result) VALUES (?,'t',?,'rapid',0,'white')",
+                         (gid, f"g{gid}"))
+            for uci, ply in moves:
+                conn.execute(
+                    "INSERT INTO move(game_id,ply,san,uci,piece,from_sq,to_sq,"
+                    " played_position_id,next_position_id)"
+                    " VALUES (?,?,?,?,'p','e2','e4',1,1)", (gid, ply, uci, uci))
+        conn.commit()
+        assert assign_openings(conn, [1]) == 1
+        row = conn.execute("SELECT eco FROM opening WHERE game_id=1").fetchone()
+        assert row and row["eco"]
+        assert assign_openings(conn, [2, 3]) == 2
+        # the malformed/illegal games get no opening data (empty fen walk)
+        bad = {r["game_id"]: (r["eco"], r["deviation_ply"])
+               for r in conn.execute(
+                   "SELECT game_id, eco, deviation_ply FROM opening"
+                   " WHERE game_id IN (2,3)")}
+        assert bad == {2: (None, None), 3: (None, None)}
+    finally:
+        conn.close()
+
+
+def test_stats_helpers_edge_cases(client):
+    c, db = client
+    conn = open_db(db)
+    try:
+        with pytest.raises(KeyError):
+            stats._policy(conn, "no_such_policy")
+        assert stats._ml_elo([], []) == 0.0
+        assert stats._bootstrap_ci([1500.0] * 9, [1.0] * 9) is None
+        fit = stats._acc_fit([(50.0 + i, 1000.0 + i * 10) for i in range(20)])
+        assert fit["n"] == 20 and "slope" in fit and "r2" in fit
+        assert stats._posted_accuracy("chesscom", "not json", "white") is None
+        assert stats._posted_accuracy(
+            "chesscom", '{"accuracies": {"white": "bad"}}', "white") is None
+        assert stats._repeat_detail(conn, 1, 1, "Z9", "nope", 1, "e4",
+                                    "e2", "e4") is None
+    finally:
+        conn.close()
+
+
+def test_stats_window_filters_and_empty_account(client, tmp_path):
+    c, db = client
+    conn = open_db(db)
+    try:
+        rapid = stats.accuracy_trend(conn, USERNAME, time_class="rapid")
+        assert rapid and all(r["time_class"] == "rapid" for r in rapid)
+        everything = stats.accuracy_trend(conn, USERNAME, time_class="all")
+        assert len(everything) >= len(rapid)
+
+        wow = stats.week_over_week(conn, USERNAME, time_class="rapid")
+        assert wow["current"] is not None
+        assert wow["current"]["to_utc"] - wow["current"]["from_utc"] == 7 * 86400000
+
+        empty_casc = stats.cascades(conn, USERNAME, months=1,
+                                    time_class="ultra")
+        assert empty_casc["error_moves"] == 0 and empty_casc["clean_moves"] == 0
+        empty_leak = stats.rating_leakage(conn, USERNAME, months=1,
+                                          time_class="ultra")
+        assert empty_leak["rated_games"] == 0 and empty_leak["bands"] == []
+    finally:
+        conn.close()
+
+    # an account with no games: week_over_week returns the null shape
+    empty = open_db(tmp_path / "wow_empty.db")
+    try:
+        empty.execute("INSERT INTO account(id,source,username,added_utc)"
+                      " VALUES (1,'chesscom','nobody',0)")
+        empty.execute("INSERT INTO player(id,name,kind,account_id,source,"
+                      "source_username) VALUES (1,'nobody','self',1,"
+                      "'chesscom','nobody')")
+        empty.execute("UPDATE account SET self_player_id=1 WHERE id=1")
+        empty.execute("INSERT INTO label_policy(id,name,definition,"
+                      "definition_hash,created_utc) VALUES (1,"
+                      "'chesscom_like_v2','{}','h',0)")
+        empty.commit()
+        out = stats.week_over_week(empty, "nobody")
+        assert out == {"current": None, "previous": None, "delta": None}
+    finally:
+        empty.close()
+
+
+def test_opening_coach_repeat_detail_override(client, monkeypatch):
+    c, db = client
+    conn = open_db(db)
+    try:
+        monkeypatch.setattr(stats, "_repeat_detail", lambda *a, **k: None)
+        oc = stats.opening_coach(conn, USERNAME, min_games=1)
+        assert oc["lines"]
+        for ln in oc["lines"]:
+            if ln["repeat"] is not None:
+                assert "example_game_id" not in ln["repeat"]
+    finally:
+        conn.close()

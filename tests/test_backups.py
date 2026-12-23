@@ -80,3 +80,77 @@ def test_names_are_validated():
             backups.safe_name(bad)
     with pytest.raises(ValueError):
         backups.snapshot_path("unused.db", "../evil.db")
+
+def test_list_and_latest_without_backups_dir(tmp_path):
+    db = tmp_path / "empty.db"
+    assert backups.backups_dir(db) == tmp_path / "backups"
+    assert backups.list_snapshots(db) == []
+    assert backups.latest_utc(db) is None
+
+
+def test_corrupt_snapshot_listed_with_games_none_and_latest(tmp_path):
+    db = _src_db(tmp_path)
+    folder = backups.backups_dir(db)
+    folder.mkdir(parents=True, exist_ok=True)
+    bad = folder / "chessstats-2026-01-01-1200.db"
+    bad.write_bytes(b"not a sqlite database at all")
+    snaps = backups.list_snapshots(db)
+    assert len(snaps) == 1
+    assert snaps[0]["name"] == bad.name
+    assert snaps[0]["games"] is None
+    assert snaps[0]["bytes"] == bad.stat().st_size
+    assert backups.latest_utc(db) == snaps[0]["utc"]
+
+
+def test_snapshot_path_delete_and_latest_utc(tmp_path):
+    db = _src_db(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        backups.snapshot_path(db, "chessstats-2026-01-01-1200.db")
+    res = backups.create(db, now_s=1_000_000)
+    path = backups.snapshot_path(db, res["name"])
+    assert path == backups.backups_dir(db) / res["name"]
+    assert backups.latest_utc(db) == res["utc"]
+    backups.delete(db, res["name"])
+    assert not path.exists()
+    assert backups.latest_utc(db) is None
+    with pytest.raises(FileNotFoundError):
+        backups.delete(db, res["name"])
+    with pytest.raises(ValueError):
+        backups.delete(db, "../evil.db")
+
+
+def test_create_sqlite_error_cleans_up_dest(tmp_path, monkeypatch):
+    db = _src_db(tmp_path)
+
+    def boom(conn):
+        raise sqlite3.OperationalError("cannot read snapshot")
+
+    monkeypatch.setattr(backups, "_game_count", boom)
+    with pytest.raises(RuntimeError, match="failed verification"):
+        backups.create(db, now_s=1_000_000)
+    # the partial/bad snapshot must not survive the verification failure
+    assert backups.list_snapshots(db) == []
+    assert not backups.backups_dir(db).joinpath(
+        "chessstats-2026-01-01-1200.db").exists()
+
+
+def test_create_with_live_wal_connection(tmp_path):
+    """VACUUM INTO takes a consistent snapshot while the live WAL database
+    still has an open writer/reader connection."""
+    db = tmp_path / "live.db"
+    conn = open_db(db)
+    conn.execute(
+        "INSERT INTO game(source,source_game_id,start_utc,result)"
+        " VALUES('chesscom','g1',1,'draw')")
+    conn.commit()
+    try:
+        res = backups.create(db, now_s=1_000_000)
+        assert res["games"] == 1
+        vc = sqlite3.connect(backups.snapshot_path(db, res["name"]))
+        try:
+            assert vc.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+            assert vc.execute("SELECT COUNT(*) FROM game").fetchone()[0] == 1
+        finally:
+            vc.close()
+    finally:
+        conn.close()

@@ -167,3 +167,19 @@ def test_flavor_counts_only_my_moves(conn):
     assert f["checks"] == 1
     assert f["castles"] == 1
     assert f["promotions"] == 1
+
+def test_game_finished_without_end_utc_is_skipped_from_time():
+    c = _db()
+    start = _ms(0, 12, 0)
+    c.execute("INSERT INTO game (id, source, source_game_id, time_class,"
+              " start_utc, end_utc, result, moves_ply)"
+              " VALUES (99,'chesscom','g99','rapid',?,NULL,'white',0)",
+              (start,))
+    c.execute("INSERT INTO game_player (game_id, player_id, color, rating)"
+              " VALUES (99,1,'white',1500)")
+    c.execute("INSERT INTO game_player (game_id, player_id, color, rating)"
+              " VALUES (99,2,'black',1500)")
+    c.commit()
+    j = journey(c, "tester")
+    assert j["time"]["games_timed"] == 0
+    assert j["time"]["total_ms"] == 0

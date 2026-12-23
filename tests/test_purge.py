@@ -280,3 +280,10 @@ def test_manual_run_respects_the_toggles(tmp_path):
     assert _n(conn, "moment_coach") == 2
     assert _n(conn, "position_embedding") == 5     # even stale rows kept:
     conn.close()                                   # embeddings half is off
+
+
+def test_count_stale_vectors_without_current_model(tmp_path):
+    conn = open_db(tmp_path / "nomodel.db")
+    assert purge.count_stale_vectors(conn) == 0
+    llm_config.save_settings(conn, {"embed_model": ""})
+    assert purge.count_stale_vectors(conn) == 0

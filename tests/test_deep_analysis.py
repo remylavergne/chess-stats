@@ -244,3 +244,22 @@ def test_deep_analysis_with_time_class(client):
     body = r.json()
     assert body["window"]["time_class"] == "rapid"
     assert {"material", "eval_curve", "alternatives", "form", "context"} <= set(body)
+
+def test_recent_form_no_games_returns_empty_report(tmp_path):
+    from chessstats.db import open_db
+    conn = open_db(tmp_path / "empty.db")
+    try:
+        conn.execute("INSERT INTO account(id,source,username,added_utc)"
+                     " VALUES (1,'chesscom','nobody',0)")
+        conn.execute("INSERT INTO player(id,name,kind,account_id,source,"
+                     "source_username) VALUES (1,'nobody','self',1,'chesscom',"
+                     "'nobody')")
+        conn.execute("UPDATE account SET self_player_id=1 WHERE id=1")
+        conn.execute("INSERT INTO label_policy(id,name,definition,"
+                     "definition_hash,created_utc) VALUES (1,"
+                     "'chesscom_like_v2','{}','h',0)")
+        conn.commit()
+        out = da.recent_form(conn, "nobody")
+        assert out == {"anchor": None, "windows": [], "trend": None}
+    finally:
+        conn.close()
