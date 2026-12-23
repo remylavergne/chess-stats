@@ -54,6 +54,7 @@ import threading
 MIN_MOVES = 16           # qualifying midgame moves needed for a verdict
 MIN_PERFECT_MOVES = 24   # perfect-rate needs a bigger sample to mean anything
 MIN_DEVIATIONS = 8      # non-perfect moves needed for the deviation-shape signal
+MIN_MAIA_MOVES = 24     # moves with a Maia-3 prediction needed for maia_top1_rate
 QUALITY_GATE_P = 95     # strict engine-level quality tail that unlocks bot-shape
 DECISIVE_DIFF = 0.10     # contested window: 0.1 <= wc_before <= 0.9
 BAND_ELO = 300            # +/- Elo window for the rating-banded reference
@@ -75,10 +76,12 @@ POOL_GAME_COND = (
 # so it flags more (at lower certainty). Both share the same signals + pool.
 _PROFILES = {
     "strict": {"midgame_accuracy": (95, 99), "perfect_rate": (95, 99),
+               "maia_agreement": (95, 99),
                "flat_clock": (95, 98), "fast_perfect_burst": (95, 99),
                "timing_vs_difficulty": (95, 98), "engine_line_deviation": (95, 99),
                "gate": QUALITY_GATE_P, "levels": (5, 3, 1)},
     "loose": {"midgame_accuracy": (90, 95), "perfect_rate": (90, 95),
+              "maia_agreement": (90, 95),
               "flat_clock": (90, 95), "fast_perfect_burst": (90, 95),
               "timing_vs_difficulty": (90, 95), "engine_line_deviation": (90, 95),
               "gate": 80, "levels": (4, 2, 1)},
@@ -110,6 +113,10 @@ CAVEATS = [
     "the reference pool is your analyzed library plus a Lichess open-database "
     "sample (~200 real-time games per 200-Elo band from 400 up; bullet and "
     "daily excluded) — a Lichess human population, not chess.com",
+    "maia_agreement compares the played move to Maia-3 5M's top-1 move at "
+    "the mover's rating (a human-move model): following a 'move at your "
+    "rating' helper matches it nearly every time, humans ~2 times in 5; "
+    "moves without a prediction are skipped",
 ]
 
 
@@ -157,6 +164,10 @@ def _slot_stats(moves: list[dict]) -> dict | None:
            if len(qual) >= MIN_MOVES else None)
     perfect = (sum(1 for m in qual if m["wc_loss"] <= 0.02) / len(qual)
                if len(qual) >= MIN_PERFECT_MOVES else None)
+    maia_q = [m for m in qual if m.get("maia_top1")]
+    maia_rate = (sum(1 for m in maia_q if m["uci"] == m["maia_top1"])
+                 / len(maia_q)
+                 if len(maia_q) >= MIN_MAIA_MOVES else None)
     cv = (statistics.pstdev(spent) / statistics.mean(spent)
           if len(spent) >= MIN_MOVES and statistics.mean(spent) else None)
     run = cur = 0
@@ -193,9 +204,42 @@ def _slot_stats(moves: list[dict]) -> dict | None:
     nonperf = [m for m in qual if m["wc_loss"] > 0.02]
     top3_share = (sum(1 for m in nonperf if m["in_top3"]) / len(nonperf)
                   if len(nonperf) >= MIN_DEVIATIONS else None)
-    return {"midgame_acc": acc, "perfect_rate": perfect, "clock_cv": cv,
+    return {"midgame_acc": acc, "perfect_rate": perfect, "maia_top1_rate": maia_rate,
+            "clock_cv": cv,
             "burst": run, "qual_moves": len(qual), "clock_moves": len(spent),
             "timing_rho": rho, "top3_share": top3_share}
+
+
+def _attach_maia(conn: sqlite3.Connection, slots: dict) -> None:
+    """Add each move's Maia-3 top-1 move at the slot's rating pair as
+    `maia_top1` (uci or None): self_elo = the mover's rating (fallback: the
+    opponent's), oppo_elo = the opponent's rating (fallback: the mover's) —
+    the exact pair `chessstats.maia.pending` predicts for.  No maia_move
+    rows => the key stays absent (the maia_agreement signal is skipped)."""
+    if not slots:
+        return
+    try:
+        rows = conn.execute(
+            "SELECT position_id, self_elo, oppo_elo, top1_uci FROM maia_move"
+        ).fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    pred = {(r["position_id"], r["self_elo"], r["oppo_elo"]): r["top1_uci"]
+            for r in rows}
+    if not pred:
+        return
+    rating = {(r["game_id"], r["color"]): r["rating"]
+              for r in conn.execute(
+                  "SELECT game_id, color, rating FROM game_player")}
+    for (gid, color), moves in slots.items():
+        other = "black" if color == "white" else "white"
+        own = rating.get((gid, color))
+        opp = rating.get((gid, other))
+        selo = own if own is not None else opp
+        oelo = opp if opp is not None else selo
+        for m in moves:
+            m["maia_top1"] = (pred.get((m.get("pid"), selo, oelo))
+                              if selo is not None else None)
 
 
 def _slots(conn: sqlite3.Connection, policy: str) -> dict[tuple[int, str], list[dict]]:
@@ -227,11 +271,12 @@ def _slots(conn: sqlite3.Connection, policy: str) -> dict[tuple[int, str], list[
                JOIN position pp ON pp.id=m.played_position_id
                ORDER BY m.game_id, m.ply""", (pol["id"],)):
         d = dict(r)
-        pid, run = d.pop("pid"), d.pop("run")
+        pid, run = d["pid"], d.pop("run")   # keep pid: _attach_maia keys on it
         for mp in (1, 2, 3):        # engine lines of the labeled run
             e = ev.get((pid, run, mp))
             d[f"cp{mp}"], d[f"mate{mp}"], d[f"pv{mp}"] = e if e else (None,) * 3
         out.setdefault((d["gid"], d["color"]), []).append(d)
+    _attach_maia(conn, out)
     return out
 
 
@@ -291,9 +336,11 @@ def _band_ref(stats: dict, rating: int | None, global_ref: dict) -> tuple[dict, 
     acc = sorted(s["midgame_acc"] for s in band if s["midgame_acc"] is not None)
     perfect = sorted(s["perfect_rate"] for s in band
                      if s["perfect_rate"] is not None)
+    maia = sorted(s["maia_top1_rate"] for s in band
+                  if s.get("maia_top1_rate") is not None)
     if len(acc) < MIN_BAND_SLOTS or len(perfect) < MIN_BAND_SLOTS:
         return global_ref, None
-    return ({"acc": acc, "perfect": perfect,
+    return ({"acc": acc, "perfect": perfect, "maia": maia,
              "cv": global_ref["cv"], "burst": global_ref["burst"],
              "rho": global_ref["rho"], "top3": global_ref["top3"],
              "perfect_share": global_ref["perfect_share"],
@@ -337,6 +384,14 @@ def _score(st: dict, ref: dict, profile: dict | None = None,
             add("perfect_rate", "mild" if p == 1 else "strong" if p else "normal",
                 {"value": round(st["perfect_rate"], 3), "percentile": round(pp),
                  "pool_perfect_share": ref["perfect_share"]}, p)
+        if st.get("maia_top1_rate") is not None and ref.get("maia"):
+            pm = _pct_rank(st["maia_top1_rate"], ref["maia"])
+            mild, strong = prof["maia_agreement"]
+            p = _p_of(pm, mild, strong)
+            add("maia_agreement",
+                "mild" if p == 1 else "strong" if p else "normal",
+                {"value": round(st["maia_top1_rate"], 3),
+                 "percentile": round(pm)}, p)
     if st["clock_cv"] is not None and not st.get("is_bot"):
         pc = 100.0 - _pct_rank(st["clock_cv"], ref["cv"])  # low cv = flat = up
         mild, strong = prof["flat_clock"]
@@ -399,6 +454,8 @@ def _ref(ref_stats: list[dict]) -> dict:
                      if s["clock_cv"] is not None),
         "perfect": sorted(s["perfect_rate"] for s in ref_stats
                           if s["perfect_rate"] is not None),
+        "maia": sorted(s["maia_top1_rate"] for s in ref_stats
+                       if s.get("maia_top1_rate") is not None),
         "rho": sorted(s["timing_rho"] for s in ref_stats
                       if s["timing_rho"] is not None),
         "top3": sorted(s["top3_share"] for s in ref_stats

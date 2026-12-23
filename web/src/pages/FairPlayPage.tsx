@@ -46,6 +46,8 @@ registerFr({
     "La précision de jeu en milieu de partie sur des positions complexes, comparée aux joueurs d’un rating similaire. Être très au-dessus de sa bande de rating peut signifier une aide.",
   "The share of moves that are the engine’s absolute best. Humans rarely sustain this level move after move.":
     "La part de coups qui sont le meilleur coup absolu du moteur. Les humains y parviennent rarement coup après coup.",
+  "Share of moves that are Maia-3's single most likely move for a player of that rating (a human-move model). A cheater following a move-at-your-rating arrow matches it almost every time; a human matches roughly 2 in 5.":
+    "Part des coups qui sont le coup le plus probable de Maia-3 pour un joueur de ce rating (un modèle de coups humains). Un tricheur qui suit une flèche « coup de son niveau » le suit presque à chaque fois ; un humain le retrouve environ 2 fois sur 5.",
   "Time spent per move is unnaturally regular — like a machine. Humans vary their thinking.":
     "Le temps passé par coup est anormalement régulier — comme une machine. Les humains varient leur réflexion.",
   "A run of engine-best moves played in very short time — hard for a human to produce.":
@@ -64,6 +66,8 @@ const GLOSSARY: { key: string; desc: string }[] = [
     desc: "How precisely you play in complex middlegame positions, compared with players of a similar rating. Sitting far above your rating band can mean help." },
   { key: "perfect_rate",
     desc: "The share of moves that are the engine’s absolute best. Humans rarely sustain this level move after move." },
+  { key: "maia_agreement",
+    desc: "Share of moves that are Maia-3's single most likely move for a player of that rating (a human-move model). A cheater following a move-at-your-rating arrow matches it almost every time; a human matches roughly 2 in 5." },
   { key: "flat_clock",
     desc: "Time spent per move is unnaturally regular — like a machine. Humans vary their thinking." },
   { key: "fast_perfect_burst",

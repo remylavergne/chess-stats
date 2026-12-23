@@ -5,6 +5,34 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-23
+- **Maia-3 agreement signal** (`maia_agreement`) - the ATLAS bench showed
+  the extension's "move at your rating" (Maia) blue arrow slipping through
+  the Stockfish-only signals, so fair-play now scores a new rating-band
+  signal: share of contested non-forced midgame moves that equal Maia-3 5M's
+  top-1 move for the player's rating (rated pair: mover Elo self, opponent
+  Elo oppo, fallback to the other). New `maia_move` cache table (position +
+  model + rating pair -> top1/top3/prob) + `chessstats.maia` (spawns
+  `scripts/maia_worker.py` in a separate process - maia3 never imported by
+  chessstats; `CHESSSTATS_MAIA_PYTHON` names a Python with maia3 + torch,
+  no-op without it) + `Analyzer.full_pipeline` predicts new games'
+  positions automatically; `fairplay._attach_maia` feeds `_slot_stats`
+  (`maia_top1_rate`, >= 24 moves with a prediction) and `_score` ranks it in
+  the rating band at the standard strict (95/99) + loose (90/95) tails.
+  Backfill 87 010 predictions in 129 s (10 workers); honest pool median
+  0.48, p95 0.67, p99 0.75, max 0.86. ATLAS bench re-run on the 60 self
+  slots: blue now 58/60 flagged strict (97 %), 58/60 strong `maia_agreement`,
+  loose suspicious+ 58/60 (97 %) - was 10/60 vs 9/60 honest before. Honest
+  pool side effect: strict watch+ 509 -> 552 of 5186 slots (+0.8 pp, the new
+  p95 tail). UI: signal name + glossary entry (EN/FR). Docs: `docs/fairplay.md`
+  signal row + Maia predictions section + bench table.
+- **Fair-play detection reference** (`docs/fairplay.md`) - a dedicated README
+  for the anti-cheat subsystem: what is computed after games (signals,
+  contested-move windows, rating bands, reference pool, strict/loose
+  profiles), the app surfaces (game dot, fair-play page, subject check,
+  opponent watch), the three cheat-sim benches and their results, what
+  evades detection (Maia "move at your rating" arrows — ATLAS blue), the
+  technical choices (deterministic, percentile gates, no ML, read-only
+  benches) and how to re-run the benches. Linked from the README docs table.
 - **Games list — closed/gone OPP chips restored** — commit 0520e42 moved
   the games filters server-side and only ported `flagged`/`clear`; the
   client-side `closed`/`gone` predicates were dropped, so both chips
@@ -51,6 +79,28 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   quality signals (midgame accuracy, perfect rate, rating plausibility) still
   carry it. Honest baseline on the same 60 slots: strict clear 51 / watch 7 /
   suspicious 1 / highly 1. Read-only DB (`mode=ro`).
+- **Cheat-simulator bench — ATLAS extension** (`scripts/atlas_bench.py`,
+  `scripts/atlas_maia_predict.py`) — CRX of the Chrome Web Store extension
+  `lkpgbodgmenojoncfccckiicmonijchf` ("Chess Bot & Chess Helper · Best Move
+  Assistant with Stockfish | ATLAS", v0.9.18, chesscheats.com) downloaded and
+  unpacked read-only in `/tmp` (never installed). From `content.js`/`lib.js`:
+  cloud engine `engine.chesscheats.com/v1/analyze` (multipv 10 + `maia_uci`
+  Maia-3 "move at your rating" + book + premove + accuracy); arrows only, no
+  auto-move; its own instructions: blue dotted Maia "play this one. Use it for
+  most of your moves", green Stockfish best "click it only a few times a
+  game", amber alternatives 2–4; `fpScan`/`fpMerge` chess.com extension
+  fingerprints + self-`halt`. Bench on the user's 60 most recent judgeable
+  self rapid/blitz slots (2 085 contested midgame moves), real clocks kept:
+  `green` (SF d18 top-1 every move) is caught — strict flagged 59/60 (93 %
+  suspicious+), loose 100 % (median acc 95.1, perfect 0.96; midgame_accuracy
+  55++, perfect_rate 40++, rating_plausibility 38++). `blue` (Maia-3 5M top-1
+  at the player's rating) is invisible — strict flagged 10/60 (17 %) vs
+  honest 9/60, suspicious+ 1/60 vs 2/60 (median acc 57.8, perfect 0.55).
+  Recommended mixes mostly blue + a few green: `mix10` suspicious+ 2/60
+  strict (27 % loose) and `mix25` 2/60 (30 % loose) — also inside the honest
+  band on strict. ATLAS's own anti-detection (premove/blue Maia/hint-only)
+  makes the recommended usage undetectable by the current fair-play scoring;
+  only the green-heavy usage is flagged. Read-only DB (`mode=ro`).
 - **Subject check — the standout star explained** —
   a legend under "Per-game verdicts" now says what the ☆ means
   (a game beyond the top 5% of the rating band, by midgame accuracy or

@@ -1,8 +1,8 @@
 """Unit tests for the fair-play scoring internals: rating-band reference,
 platform-bot clock suppression, and the score gates. Pure functions, no DB."""
-from chessstats.fairplay import (BAND_ELO, MIN_BAND_SLOTS, _band_ref, _is_bot,
-                                 _level, _offender_groups, _PROFILES, _score,
-                                 _slot_stats, _spearman)
+from chessstats.fairplay import (BAND_ELO, MIN_BAND_SLOTS, _attach_maia,
+                                 _band_ref, _is_bot, _level, _offender_groups,
+                                 _PROFILES, _score, _slot_stats, _spearman)
 
 
 def _global_ref(cv, burst, share=0.0, rho=None, top3=None):
@@ -510,4 +510,61 @@ def test_prewarm_warms_self_color_keys(monkeypatch):
     r2 = fairplay.levels_dual(conn, [10], {10: "black"}, "test_policy")
     assert calls["ref"] == 2                        # other color = new key
     fairplay.invalidate_level_cache()
+    conn.close()
+
+
+def test_slot_stats_maia_top1_rate():
+    ucis = [f"a{i:02d}" for i in range(24)]
+    moves = _bot_moves([10] * 24, [5000] * 24, [0.05] * 24, ucis=ucis)
+    for i, m in enumerate(moves):
+        m["maia_top1"] = m["uci"] if i < 12 else "zz99"
+    st = _slot_stats(moves)
+    assert st["maia_top1_rate"] == 0.5
+    # fewer than MIN_MAIA_MOVES predictions -> no rate (signal skipped)
+    for m in moves[:4]:
+        m["maia_top1"] = None
+    assert _slot_stats(moves)["maia_top1_rate"] is None
+
+
+def test_maia_agreement_signal_scores_on_band_tail():
+    ref = dict(_score_ref())
+    ref["maia"] = [0.1] * 19 + [0.9]   # 20 values: 0.5 -> p95 (mild)
+    st = {"midgame_acc": None, "perfect_rate": None, "maia_top1_rate": 0.5,
+          "clock_cv": None, "burst": 0}
+    pts, signals = _score(st, ref)
+    sig = next(s for s in signals if s["key"] == "maia_agreement")
+    assert sig["verdict"] == "mild" and sig["percentile"] == 95
+    assert pts == 1
+    st["maia_top1_rate"] = 0.95
+    pts2, signals2 = _score(st, ref)
+    sig2 = next(s for s in signals2 if s["key"] == "maia_agreement")
+    assert sig2["verdict"] == "strong"
+    assert pts2 == 2
+
+
+def test_maia_agreement_skipped_without_reference():
+    st = {"midgame_acc": None, "perfect_rate": None, "maia_top1_rate": 1.0,
+          "clock_cv": None, "burst": 0}
+    pts, signals = _score(st, _score_ref())   # no 'maia' array in this ref
+    assert "maia_agreement" not in {s["key"] for s in signals}
+    assert pts == 0
+
+
+def test_attach_maia_uses_slot_rating_pair():
+    import sqlite3
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE maia_move (position_id INTEGER, self_elo INTEGER,"
+                 " oppo_elo INTEGER, top1_uci TEXT)")
+    conn.execute("CREATE TABLE game_player (game_id INTEGER, color TEXT,"
+                 " rating INTEGER)")
+    conn.execute("INSERT INTO maia_move VALUES (7, 400, 450, 'e2e4')")
+    conn.execute("INSERT INTO maia_move VALUES (7, 450, 400, 'd2d4')")
+    conn.execute("INSERT INTO game_player VALUES (1, 'white', 400)")
+    conn.execute("INSERT INTO game_player VALUES (1, 'black', 450)")
+    slots = {(1, "white"): [{"pid": 7, "uci": "e2e4"}],
+             (1, "black"): [{"pid": 7, "uci": "d2d4"}]}
+    _attach_maia(conn, slots)
+    assert slots[(1, "white")][0]["maia_top1"] == "e2e4"
+    assert slots[(1, "black")][0]["maia_top1"] == "d2d4"
     conn.close()

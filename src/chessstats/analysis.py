@@ -23,6 +23,7 @@ import chess
 
 from . import deep_analysis
 from . import fairplay
+from . import maia
 from . import stats
 from .core.contracts import (
     AlternativeEval,
@@ -464,6 +465,9 @@ class Analyzer:
         labels = self.label_games(chess_ids, std.eval_run_id, policy,
                                   brilliant_run_id=br.eval_run_id)
         self.mark_done(chess_ids, std.eval_run_id)
+        # Maia-3 predictions for the new games (fair-play maia_agreement
+        # signal) — best-effort, a no-op when no Maia runtime is configured
+        maia.ensure_predictions(self.conn, chess_ids)
         for skipped in (variant_ids, unsearchable_ids, empty_ids):
             if skipped:
                 self.mark_skipped_variants(skipped, std.eval_run_id)

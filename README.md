@@ -137,6 +137,7 @@ anonymized).
 | `docs/decisions.md` | decision log — why each design choice was made |
 | `docs/architecture.md` | layers, refresh job chain, invariants |
 | `docs/data-model.md` | SQLite schema rationale, extensibility tests |
+| `docs/fairplay.md` | fair-play / cheat detection: signals, reference pool, scoring, benches, limits |
 | `src/chessstats/core/contracts.py` | GameSource / EvalProvider / LabelPolicy / CoachSynthesizer ABCs |
 
 ## Stack

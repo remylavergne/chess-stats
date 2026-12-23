@@ -43,7 +43,12 @@
 ## How the app runs (dev, canonical)
 
 - API: `PYTHONPATH=src .venv/bin/python -m chessstats.api --db var/chessstats.db`
-  (port 127.0.0.1:8000; `--host` exists for prod serving).
+  (port 127.0.0.1:8000; `--host` exists for prod serving). Add
+  `CHESSSTATS_MAIA_PYTHON=$PWD/.venv/bin/python` to enable the Maia-3
+  fair-play predictions for newly analysed games (maia3 + torch are
+  installed in `.venv` locally; without the env var the signal is absent).
+  Backfill: `CHESSSTATS_MAIA_PYTHON=$PWD/.venv/bin/python PYTHONPATH=src
+  .venv/bin/python -m chessstats.maia --db var/chessstats.db --workers 10`.
 - Web: vite dev on :5173 proxying `/api` → API with the prefix stripped.
 - The API can also serve `web/dist` same-origin (ApiPrefixMiddleware rewrites
   `/api/*`, StaticFiles mount when `web/dist` exists) — used by the container,
@@ -157,3 +162,18 @@
   room), then worker subprocess + signal into `fairplay.py` (one-way,
   explainable) + tests. Not a label-free replacement for a classifier —
   one more signal, not a verdict layer.
+  - **2026-12-23: integrated** as `maia_agreement` (not the gap signal):
+    the ATLAS bench showed its "move at your rating" blue arrow (Maia top-1
+    at the player's rating) was invisible to the Stockfish-only signals.
+    The signal = share of contested midgame moves equal to Maia-3 5M's
+    top-1 at the slot's rating pair (mover Elo self, opponent Elo oppo),
+    ranked in the ±300 Elo band like perfect_rate (strict 95/99, loose
+    90/95), ≥ 24 moves with a prediction. Per-position cache table
+    `maia_move`; `chessstats.maia` spawns `scripts/maia_worker.py` in a
+    separate process (AGPL route: maia3 never imported by chessstats;
+    `CHESSSTATS_MAIA_PYTHON` names a Python with maia3 + torch — installed
+    in the project `.venv` locally); `full_pipeline` hooks it for new
+    games. Backfill 87 010 predictions in 129 s (10 workers); honest pool
+    median 0.48 / p99 0.75 / max 0.86; ATLAS blue 58/60 strict flagged
+    after the signal (was 10/60 vs 9/60 honest). The gap statistic remains
+    a possible future second Maia signal. See docs/fairplay.md.

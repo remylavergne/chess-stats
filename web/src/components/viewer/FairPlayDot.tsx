@@ -13,6 +13,7 @@ registerFr({
   "Fair play: not enough data to judge": "Fair-play : pas assez de données pour juger",
   "Midgame accuracy vs pool": "Précision en milieu de partie vs bassin",
   "Engine-perfect moves": "Coups parfaits selon le moteur",
+  "Maia-3 agreement at rating": "Accord avec Maia-3 au rating",
   "Clock flatness": "Platitude de l’horloge",
   "Fast perfect-move bursts": "Rafales de coups parfaits rapides",
   "Thinking time vs position difficulty": "Temps de réflexion vs difficulté de la position",
@@ -43,6 +44,7 @@ const TITLE: Record<FairPlayLevel, string> = {
 export const SIGNAL_NAME: Record<string, string> = {
   midgame_accuracy: "Midgame accuracy vs pool",
   perfect_rate: "Engine-perfect moves",
+  maia_agreement: "Maia-3 agreement at rating",
   flat_clock: "Clock flatness",
   fast_perfect_burst: "Fast perfect-move bursts",
   timing_vs_difficulty: "Thinking time vs position difficulty",
