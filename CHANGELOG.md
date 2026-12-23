@@ -5,6 +5,17 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-23
+- **Logo easter egg** - five quick clicks on the chess-stats knight (header,
+  login card or the landing page logo/header brand) make it pop (scale
+  ~3.6x), spin twice and settle back in place in ~0.95 s: transform-only so
+  the layout never moves, lifted above the header while it spins,
+  `pointer-events: none` during the animation; a pause of more than 1.4 s
+  resets the streak; `prefers-reduced-motion` skips it. New `BrandLogo`
+  component (used in the header at 22 px and the login card at 26 px - the
+  login Card is now overflow-visible so the growth isn't clipped); the
+  landing has the same keyframes + a small vanilla-JS click counter on
+  `.logo` / `.brand img`. Keys: `web/src/index.css` + `landing/index.html`
+  (`@keyframes logo-spin`).
 - **New logo / app icon** - replaced the violet gradient tile + hand-drawn
   rook-bars with the K9 proposal: the kiwen-suwi knight (neverRare,
   CC BY 4.0 - credited in the landing footer) on a paper tile

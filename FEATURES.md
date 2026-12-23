@@ -204,6 +204,10 @@ Dates refer to when it shipped (see CHANGELOG.md).
   games and a clickable "N faved" counter sits in the stats strip. Per-account,
   stored in `game_favorite`; survives refresh and restart. *Use: keep your
   classic wins and the games your coach keeps mentioning one click away.*
+- **Logo easter egg** — click the chess-stats knight 5 times in a row
+  (app header, login card, or the landing page logo): it pops, spins twice
+  and lands back in place. *Use: just for fun — the streak resets if you
+  pause.*
 - **Filtering** — by time class, result, type (all / rated / unrated),
   flagged-for-fair-play, analyzed vs pending, debriefed, seen, favorites,
   site (all / chess.com / lichess); search box; pagination; "✕ clear" resets
