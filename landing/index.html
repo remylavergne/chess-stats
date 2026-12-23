@@ -111,6 +111,24 @@ img { max-width: 100%; }
   align-items: center; padding: 44px 0 40px; position: relative;
 }
 .logo { width: 52px; height: 52px; margin-bottom: 14px; }
+/* logo easter egg: five quick clicks on the knight make it pop, spin twice
+   and settle back in place (same keyframes as the app, BrandLogo.tsx) */
+@keyframes logo-spin {
+  0%   { transform: scale(1) rotate(0deg); }
+  12%  { transform: scale(3.3) rotate(-18deg); }
+  30%  { transform: scale(3.6) rotate(200deg); }
+  50%  { transform: scale(3.0) rotate(400deg); }
+  70%  { transform: scale(2.3) rotate(560deg); }
+  84%  { transform: scale(0.86) rotate(690deg); }
+  93%  { transform: scale(1.12) rotate(712deg); }
+  100% { transform: scale(1) rotate(720deg); }
+}
+.logo-spin {
+  position: relative; z-index: 40;
+  transform-origin: 50% 50%;
+  animation: logo-spin 0.95s cubic-bezier(.3, 0, .3, 1) both;
+  pointer-events: none;
+}
 h1 {
   font-size: clamp(2.15rem, 4.4vw, 3.3rem);
   font-weight: 800; letter-spacing: -0.03em; line-height: 1.08;
@@ -366,6 +384,7 @@ footer a:hover { text-decoration: underline; }
   .pc, .collage::before, .collage::after, .ribbon-track, .rings i { animation: none; }
   .pcw, .cell, .btn, .head-link, .cell .shot img { transition: none; }
   .js .reveal { opacity: 1; transform: none; transition: none; }
+  .logo-spin { animation: none; }
 }
 
 /* ── responsive ─────────────────────────────────────── */
@@ -720,6 +739,25 @@ make dev     # API :8000 · web :5173</code></pre>
       });
     }, { passive: true });
   }
+
+  /* logo easter egg: five quick clicks on the knight (hero logo or header
+     brand) -> pop, spin twice, settle back. Same behaviour as the app. */
+  var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var streak = { n: 0, t: 0 };
+  document.querySelectorAll(".logo, .brand img").forEach(function (img) {
+    img.addEventListener("click", function () {
+      if (reduce || img.classList.contains("logo-spin")) return;
+      var now = performance.now();
+      streak.n = now - streak.t < 1400 ? streak.n + 1 : 1;
+      streak.t = now;
+      if (streak.n < 5) return;
+      streak.n = 0;
+      img.classList.add("logo-spin");
+      img.addEventListener("animationend", function () {
+        img.classList.remove("logo-spin");
+      }, { once: true });
+    });
+  });
 })();
 </script>
 </body>
