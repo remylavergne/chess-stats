@@ -1,0 +1,947 @@
+// @vitest-environment jsdom
+// Regression tests for GamePage: loading/error/empty states, header metadata,
+// favorite toggling, original/Lichess links, PGN download/copy, share card
+// toggle, player cards (owner order, links, watches, fair play, clocks,
+// subject-check button states), coach debrief generate/redo and polling,
+// moment list/filtering/controls, marker/stats/ply jumps, chat seeding and
+// focus plumbing, PlyPeek/hover preview, subject panel wiring, and back-to-top.
+import type { ComponentProps } from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+
+import type { ApiModule } from "./helpers/api";
+import type {
+  Analysis, FairPlay, GameDebrief, MomentEntry, MomentMark, Move,
+} from "@/lib/api";
+
+const h = vi.hoisted(() => ({
+  analysis: vi.fn(),
+  favorite: vi.fn(),
+  unfavorite: vi.fn(),
+  moments: vi.fn(),
+  momentsGenerate: vi.fn(),
+  coach: vi.fn(),
+  coachCached: vi.fn(),
+  chatThread: vi.fn(),
+  chatAsk: vi.fn(),
+  chatClear: vi.fn(),
+  listeners: new Set<() => void>(),
+  subjectState: null as null | {
+    jobId: number; source: string; username: string; status: string;
+    ready?: boolean; rating?: number | null; limit?: number;
+    cursor?: unknown; error?: string | null;
+  },
+}));
+
+vi.mock("@/lib/api", async (orig) => {
+  const actual = (await orig()) as ApiModule;
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      analysis: h.analysis,
+      favorite: h.favorite,
+      unfavorite: h.unfavorite,
+      moments: h.moments,
+      momentsGenerate: h.momentsGenerate,
+      coach: h.coach,
+      coachCached: h.coachCached,
+      chatThread: h.chatThread,
+      chatAsk: h.chatAsk,
+      chatClear: h.chatClear,
+    },
+  };
+});
+
+vi.mock("@/lib/subjectCheck", async () => {
+  const React = await import("react");
+  type St = {
+    status: string; source: string; username: string; ready?: boolean;
+  } | null;
+  const matches = (st: St, source: string, username: string | null | undefined) =>
+    !!st && !!username && st.source === source
+    && st.username.toLowerCase() === username.toLowerCase();
+  return {
+    useSubjectCheck: () => React.useSyncExternalStore(
+      (cb: () => void) => {
+        h.listeners.add(cb);
+        return () => { h.listeners.delete(cb); };
+      },
+      () => h.subjectState,
+    ),
+    isCheckRunning: (st: St, source: string, username: string | null | undefined) =>
+      matches(st, source, username)
+      && (st!.status === "queued" || st!.status === "running"),
+    isCheckReady: (st: St, source: string, username: string | null | undefined) =>
+      matches(st, source, username) && !!st!.ready && st!.status === "complete",
+  };
+});
+
+vi.mock("@/components/Board", () => ({
+  Board: (props: {
+    fen: string; orientation: string; marks: unknown;
+  }) => (
+    <div
+      data-testid="board"
+      data-fen={props.fen}
+      data-orientation={props.orientation}
+      data-marks={props.marks ? JSON.stringify(props.marks) : ""}
+    />
+  ),
+}));
+
+vi.mock("@/components/viewer/EvalChart", () => ({
+  EvalChart: ({ moments, activePly, onMoment }: {
+    a: unknown; moments: MomentMark[]; activePly: number | null;
+    onMoment: (ply: number) => void;
+  }) => (
+    <div
+      id="eval-chart"
+      data-testid="eval-chart"
+      data-active-ply={activePly == null ? "none" : String(activePly)}
+      data-moments={moments.map((m) => m.ply).join(",")}
+    >
+      {moments.map((m) => (
+        <button key={m.ply} type="button" aria-label={`marker-${m.ply}`}
+                onClick={() => onMoment(m.ply)}>
+          marker {m.ply}
+        </button>
+      ))}
+    </div>
+  ),
+}));
+
+vi.mock("@/components/viewer/ShareCard", () => ({
+  ShareCardPreview: ({ a }: { a: Analysis }) => (
+    <div data-testid="share-card">Share preview {a.game_id}</div>
+  ),
+}));
+
+vi.mock("@/components/viewer/SubjectCheckPanel", () => ({
+  SubjectCheckPanel: ({ source, username, rating, onOpenGame, onClose }: {
+    source: string; username: string; rating?: number | null;
+    onOpenGame?: (id: number) => void; onClose: () => void;
+  }) => (
+    <div
+      data-testid="subject-panel"
+      data-source={source}
+      data-username={username}
+      data-rating={rating == null ? "null" : String(rating)}
+      data-has-open={onOpenGame ? "yes" : "no"}
+    >
+      <button type="button" onClick={onClose}>panel-close</button>
+      {onOpenGame && (
+        <button type="button" onClick={() => onOpenGame(55)}>panel-open-game</button>
+      )}
+    </div>
+  ),
+}));
+
+import { LangProvider } from "@/lib/i18n";
+import { GamePage } from "@/pages/GamePage";
+import { gamePgn } from "@/lib/pgn";
+
+const START_UTC = new Date(2025, 0, 2, 12, 0, 0).getTime();
+
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+const AFTER_E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2";
+const AFTER_NF3 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+const AFTER_NC6 = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+const AFTER_BC4 = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3";
+
+function mv(over: Partial<Move>): Move {
+  return {
+    ply: 0, san: "e4", uci: "e2e4", from: "e2", to: "e4", piece: "p",
+    clock_ms: null, is_capture: false, is_castle: false, promotion: null,
+    label: "best",
+    eval: { cp: 0, mate_in: null, before_fen: START_FEN },
+    wc: { before: 0.5, after: 0.5, loss: 0 },
+    flags: { sac: false, only: false, found_at_depth: null },
+    phase: "opening", best_line: null, explanation: [],
+    ...over,
+  };
+}
+
+const MOVES: Move[] = [
+  mv({
+    ply: 0, san: "e4", uci: "e2e4", from: "e2", to: "e4", label: "best",
+    clock_ms: 290_000, eval: { cp: 30, mate_in: null, before_fen: START_FEN },
+    wc: { before: 0.50, after: 0.52, loss: 0.0 }, best_line: "e2e4",
+  }),
+  mv({
+    ply: 1, san: "e5", uci: "e7e5", from: "e7", to: "e5", label: "good",
+    clock_ms: 288_000, eval: { cp: -20, mate_in: null, before_fen: AFTER_E4 },
+    wc: { before: 0.48, after: 0.50, loss: 0.02 },
+  }),
+  mv({
+    ply: 2, san: "Nf3", uci: "g1f3", from: "g1", to: "f3", piece: "n",
+    label: "blunder", clock_ms: 285_000,
+    eval: { cp: -400, mate_in: null, before_fen: AFTER_E5 },
+    wc: { before: 0.62, after: 0.31, loss: 0.31 }, best_line: "d2d4",
+  }),
+  mv({
+    ply: 3, san: "Nc6", uci: "b8c6", from: "b8", to: "c6", piece: "n",
+    label: "brilliant", clock_ms: 286_000,
+    eval: { cp: 50, mate_in: null, before_fen: AFTER_NF3 },
+    wc: { before: 0.31, after: 0.28, loss: 0.03 }, best_line: "d7d5",
+  }),
+  mv({
+    ply: 4, san: "Bc4", uci: "f1c4", from: "f1", to: "c4", piece: "b",
+    label: "best", clock_ms: 280_000,
+    eval: { cp: 250, mate_in: null, before_fen: AFTER_NC6 },
+    wc: { before: 0.70, after: 0.72, loss: 0.02 }, best_line: "f1c4",
+  }),
+  mv({
+    ply: 5, san: "Nf6", uci: "g8f6", from: "g8", to: "f6", piece: "n",
+    label: "inaccuracy", clock_ms: 284_000, phase: "middlegame",
+    eval: { cp: -60, mate_in: null, before_fen: AFTER_BC4 },
+    wc: { before: 0.70, after: 0.66, loss: 0.04 }, best_line: "f8c5",
+  }),
+];
+
+const MOMENTS: MomentMark[] = [
+  { ply: 2, kind: "blunder" },
+  { ply: 3, kind: "brilliant" },
+  { ply: 5, kind: "mistake" },
+];
+
+const ENTRY2: MomentEntry = {
+  ply: 2, title: "Early blunder",
+  body_md: "The knight went to the wrong square at ply 2.",
+  model: "moment-model", updated_utc: START_UTC,
+};
+const ENTRY3: MomentEntry = {
+  ply: 3, title: "Opponent spark",
+  body_md: "A nice sacrifice at ply 3.",
+  model: "moment-model", updated_utc: START_UTC,
+};
+
+const DEBRIEF: GameDebrief = {
+  game_id: 12, model: "chat-model-x", title: "Game flow",
+  body_md: "The mistake came at ply 2. Stale ply 99.",
+  updated_utc: START_UTC,
+};
+const DEBRIEF_REDO: GameDebrief = {
+  ...DEBRIEF, model: "chat-model-y", title: null, body_md: "No title take.",
+};
+
+const FAIR: FairPlay = {
+  side: "black", level: "watch", score: 0.4,
+  signals: [
+    { key: "midgame_accuracy", verdict: "mild", value: 88, percentile: 96 },
+    { key: "flat_clock", verdict: "normal", value: 0.9 },
+  ],
+  reason: null,
+  reference: {
+    slots: 2000, acc_p95: 90, acc_p99: 95, cv_p02: 1.2,
+    band: { center: 1800, width: 100, slots: 50 },
+  },
+  caveats: ["statistical only"],
+  game_id: 12, policy: "strict",
+};
+const FAIR_LOOSE: FairPlay = { ...FAIR, level: "suspicious" };
+
+const ANALYSIS: Analysis = {
+  game_id: 12, my_game_no: 7, policy: "strict", eval_run_id: 3,
+  start_fen: START_FEN, moves: MOVES,
+  time_class: "blitz", time_control: "180+2",
+  url: "https://www.chess.com/game/live/123",
+  accuracy: { white: 91.4, black: 77.6 },
+  lichess_accuracy: { white: 90.2, black: 77.1 },
+  site_accuracy: { white: 89.5, black: 75.5 },
+  source: "chesscom",
+  players: {
+    white: {
+      name: "Alice", rating: 1800, country: "fr", source: "chesscom",
+      handle: "alice", is_self: true,
+    },
+    black: {
+      name: "Bob", rating: 1900, country: "us", source: "chesscom",
+      handle: "bob", watch_status: "closed",
+    },
+  },
+  result: "white", termination: "time_forfeit", owner_color: "white",
+  start_utc: START_UTC, rated: 1, moves_ply: 6,
+  favorited: false,
+  label_counts: {
+    white: { best: 2, blunder: 1 },
+    black: { good: 1, brilliant: 1, inaccuracy: 1 },
+  },
+  phases: {
+    white: { opening: { plies: 4, avg_wc_loss: 0.01, grade: "best" } },
+    black: {
+      opening: { plies: 4, avg_wc_loss: 0.02, grade: "good" },
+      endgame: { plies: 2, avg_wc_loss: 0.05, grade: "mistake" },
+    },
+  },
+  opening: { eco: "C55", name: "Two Knights Defense" },
+  debrief: null, moments: MOMENTS, moment_coach: {},
+  moment_status: null, fair_play: null,
+};
+
+function analysis(over: Partial<Analysis> = {}): Analysis {
+  return { ...ANALYSIS, ...over };
+}
+
+type PageProps = ComponentProps<typeof GamePage>;
+
+function renderPage(over: Partial<PageProps> = {}) {
+  const onBack = vi.fn();
+  const onOpenOther = vi.fn();
+  const view = render(
+    <LangProvider>
+      <GamePage
+        gameId={12}
+        user="alice"
+        onBack={onBack}
+        focusPly={null}
+        onOpenOther={onOpenOther}
+        {...over}
+      />
+    </LangProvider>,
+  );
+  return { ...view, onBack, onOpenOther };
+}
+
+async function loaded(over: Partial<PageProps> = {}, title = "Game #7") {
+  const view = renderPage(over);
+  await screen.findByRole("heading", { name: title });
+  return view;
+}
+
+const setSubjectState = (state: typeof h.subjectState) => {
+  act(() => {
+    h.subjectState = state;
+    for (const cb of [...h.listeners]) cb();
+  });
+};
+
+const scrollIntoView = vi.fn();
+const originalScroll = Element.prototype.scrollIntoView;
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = scrollIntoView;
+});
+
+afterAll(() => {
+  Element.prototype.scrollIntoView = originalScroll;
+});
+
+beforeEach(() => {
+  for (const value of Object.values(h)) {
+    if (typeof value === "function" && "mockReset" in value) value.mockReset();
+  }
+  h.listeners.clear();
+  h.subjectState = null;
+  scrollIntoView.mockReset();
+  vi.spyOn(window, "open").mockReturnValue(null);
+
+  h.analysis.mockResolvedValue(ANALYSIS);
+  h.favorite.mockResolvedValue({ ok: true });
+  h.unfavorite.mockResolvedValue({ ok: true });
+  h.moments.mockResolvedValue({ game_id: 12, moments: {}, status: null, error: null });
+  h.momentsGenerate.mockResolvedValue({ game_id: 12, status: "queued" });
+  h.coach.mockResolvedValue(DEBRIEF);
+  h.coachCached.mockResolvedValue(null);
+  h.chatThread.mockResolvedValue({ game_id: 12, messages: [] });
+  h.chatAsk.mockResolvedValue({
+    game_id: 12, reply: "Coach reply", focus_ply: null, model: "m",
+  });
+  h.chatClear.mockResolvedValue({ ok: true });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("GamePage loading, header and layout", () => {
+  test("shows loading then renders the analysis header, metadata and child panels", async () => {
+    const pending = Promise.withResolvers<Analysis>();
+    h.analysis.mockReturnValue(pending.promise);
+    const { container } = renderPage();
+
+    expect(screen.getByText("loading game…")).toBeInTheDocument();
+    expect(h.analysis).toHaveBeenCalledWith(12, "alice");
+
+    await act(async () => { pending.resolve(ANALYSIS); });
+    expect(await screen.findByRole("heading", { name: "Game #7" })).toBeInTheDocument();
+
+    expect(screen.getByAltText("chess.com")).toHaveAttribute("title", "chess.com");
+    const text = container.textContent!;
+    expect(text).toContain("blitz 3+2");
+    expect(text).toContain("C55 · Two Knights Defense");
+    expect(text).toContain("time forfeit");
+    expect(screen.getByText("Jan 2, 2025")).toBeInTheDocument();
+    expect(screen.getByTitle(/^02\/01\/2025, /)).toBeInTheDocument();
+
+    // player cards: ratings + last clocks per side
+    expect(text).toContain("1800 · 4:40 left");
+    expect(text).toContain("1900 · 4:44 left");
+    // only the linked (opponent) card exposes a profile link
+    const profile = screen.getByTitle("open online profile");
+    expect(profile).toHaveAttribute("href", "https://www.chess.com/member/Bob");
+    expect(profile).toHaveTextContent("Bob");
+    expect(screen.getAllByTitle("open online profile")).toHaveLength(1);
+    // account watch badge
+    expect(screen.getByTitle(
+      "opponent account watch: this handle is closed on chess.com",
+    )).toHaveTextContent("closed");
+    // result glyphs
+    expect(text).toContain("🏆");
+    expect(text).toContain("✕");
+    // only the non-self opponent card has a subject-check button
+    expect(screen.getAllByRole("button", { name: "Check this player" })).toHaveLength(1);
+
+    // eval chart and moments plumbing
+    const chart = screen.getByTestId("eval-chart");
+    expect(chart).toHaveAttribute("data-active-ply", "none");
+    expect(chart).toHaveAttribute("data-moments", "2,3,5");
+    expect(screen.getByRole("heading", { name: "Significant moments (2)" }))
+      .toBeInTheDocument();
+    // two boards rendered by the two shown moment cards, oriented to owner (white)
+    const boards = screen.getAllByTestId("board");
+    expect(boards).toHaveLength(2);
+    for (const b of boards) expect(b).toHaveAttribute("data-orientation", "white");
+    expect(boards[0]).toHaveAttribute("data-fen", AFTER_E5);
+
+    // chat thread and stats
+    expect(h.chatThread).toHaveBeenCalledWith(12, "alice");
+    expect(screen.getByText("Ask the coach about this game")).toBeInTheDocument();
+    expect(screen.getAllByText("Move quality").length).toBeGreaterThan(0);
+    expect(text).toContain("91%");
+    // back navigation lives in the header too
+    fireEvent.click(screen.getByRole("button", { name: /games/i }));
+  });
+
+  test("analysis rejection renders the error view with a working back button", async () => {
+    h.analysis.mockRejectedValue(new Error("analysis down"));
+    const { onBack } = renderPage();
+
+    expect(await screen.findByText(/Error: analysis down/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "back" }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  test("minimal empty analysis falls back to dashes, colors and empty-move card", async () => {
+    const minimal = analysis({
+      game_id: 99, my_game_no: null, moves: [], players: {}, url: null,
+      opening: null, termination: null, start_utc: null, accuracy: null,
+      lichess_accuracy: null, site_accuracy: null, result: null,
+      owner_color: null, source: "pgn", fair_play: null, moments: [],
+      moment_coach: {}, label_counts: { white: {}, black: {} },
+      phases: { white: {}, black: {} },
+      time_class: "daily", time_control: "1/259200",
+    });
+    h.analysis.mockResolvedValue(minimal);
+    const { container, onBack } = await loaded({ gameId: 42, user: "bob" }, "Game #99");
+
+    expect(h.analysis).toHaveBeenCalledWith(42, "bob");
+    const text = container.textContent!;
+    expect(text).toContain("white");
+    expect(text).toContain("black");
+    expect(text).toContain("—");
+    expect(screen.getByText("no moves in this game")).toBeInTheDocument();
+    expect(screen.queryByTestId("eval-chart")).toBeNull();
+    expect(screen.queryByText("Ask the coach about this game")).toBeNull();
+    expect(screen.queryByText("no significant moments flagged in this game.")).toBeNull();
+    expect(screen.queryByRole("link", { name: /View on/ })).toBeNull();
+    expect(screen.queryByTitle("open online profile")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check this player" })).toBeNull();
+    expect(screen.queryByText(/left$/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /games/i }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  test("back-to-top button appears past the scroll threshold and scrolls home", async () => {
+    let y = 650;
+    const origScrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    Object.defineProperty(window, "scrollY", { configurable: true, get: () => y });
+    const scrollTo = vi.fn();
+    const origScrollTo = Object.getOwnPropertyDescriptor(window, "scrollTo");
+    Object.defineProperty(window, "scrollTo", {
+      configurable: true, writable: true, value: scrollTo,
+    });
+    try {
+      await loaded();
+      const top = screen.getByRole("button", { name: "Back to top" });
+      fireEvent.click(top);
+      expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+
+      y = 100;
+      act(() => { window.dispatchEvent(new Event("scroll")); });
+      expect(screen.queryByRole("button", { name: "Back to top" })).toBeNull();
+    } finally {
+      if (origScrollY) Object.defineProperty(window, "scrollY", origScrollY);
+      else Reflect.deleteProperty(window, "scrollY");
+      if (origScrollTo) Object.defineProperty(window, "scrollTo", origScrollTo);
+      else Reflect.deleteProperty(window, "scrollTo");
+    }
+  });
+});
+
+describe("GamePage actions", () => {
+  test("favorite and unfavorite call the exact API args; rejection rolls back", async () => {
+    await loaded();
+    const fav = screen.getByTitle("favorite");
+    expect(fav).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(fav);
+    expect(fav).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(h.favorite).toHaveBeenCalledWith(12, "alice"));
+
+    const unfav = screen.getByTitle("unfavorite");
+    fireEvent.click(unfav);
+    expect(unfav).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(h.unfavorite).toHaveBeenCalledWith(12, "alice"));
+
+    h.favorite.mockRejectedValueOnce(new Error("nope"));
+    fireEvent.click(screen.getByTitle("favorite"));
+    // optimistic flip, then rollback once the API rejects
+    expect(screen.getByTitle("unfavorite")).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() =>
+      expect(screen.getByTitle("favorite")).toHaveAttribute("aria-pressed", "false"),
+    );
+  });
+
+  test("original-game, Lichess-analyze and share-card controls work", async () => {
+    const { container } = await loaded();
+
+    const original = screen.getByRole("link", { name: /View on chess\.com/ });
+    expect(original).toHaveAttribute("href", "https://www.chess.com/game/live/123");
+    expect(original).toHaveAttribute("target", "_blank");
+    expect(original).toHaveAttribute("rel", "noopener");
+    expect(original).toHaveAttribute("title", "the original game on chess.com");
+
+    fireEvent.click(screen.getByRole("button", { name: "Analyze on Lichess" }));
+    expect(window.open).toHaveBeenCalledTimes(1);
+    const [url, target, features] = vi.mocked(window.open).mock.calls[0];
+    expect(String(url).startsWith("https://lichess.org/paste?pgn=")).toBe(true);
+    expect(new URL(String(url)).searchParams.get("pgn")).toBe(gamePgn(ANALYSIS));
+    expect(target).toBe("_blank");
+    expect(features).toBe("noopener");
+
+    const shareBtn = screen.getByTitle("draw a shareable image of this game");
+    expect(shareBtn).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(shareBtn);
+    expect(shareBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("share-card")).toHaveTextContent("Share preview 12");
+    fireEvent.click(shareBtn);
+    expect(shareBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("share-card")).toBeNull();
+    expect(container.textContent).not.toContain("Share preview");
+  });
+
+  test("PGN download creates a blob link, clicks it and revokes after the handoff", async () => {
+    const createURL = vi.fn((_blob: Blob) => "blob:mock");
+    const revokeURL = vi.fn((_url: string) => {});
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true, writable: true, value: createURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true, writable: true, value: revokeURL,
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      await loaded();
+      vi.useFakeTimers();
+      fireEvent.click(screen.getByTitle(
+        "save this game as a PGN file (importable on chess.com / lichess)",
+      ));
+
+      expect(createURL).toHaveBeenCalledTimes(1);
+      const blob = createURL.mock.calls[0][0];
+      expect(blob).toBeInstanceOf(Blob);
+      expect(blob.type).toBe("application/x-chess-pgn");
+      expect(await blob.text()).toBe(gamePgn(ANALYSIS));
+      expect(click).toHaveBeenCalledTimes(1);
+      const anchor = (click.mock.contexts[0] as HTMLAnchorElement);
+      expect(anchor.download).toBe("chessstats-game-7.pgn");
+      expect(anchor.href).toBe("blob:mock");
+      expect(document.body.contains(anchor)).toBe(false);
+
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(revokeURL).toHaveBeenCalledWith("blob:mock");
+    } finally {
+      vi.useRealTimers();
+      Reflect.deleteProperty(URL, "createObjectURL");
+      Reflect.deleteProperty(URL, "revokeObjectURL");
+    }
+  });
+
+  test("copy PGN uses the clipboard, flips to copied!, resets, and handles blocked clipboard", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const orig = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true, value: { writeText },
+    });
+    try {
+      await loaded();
+      vi.useFakeTimers();
+      const copy = screen.getByTitle("copy the PGN to the clipboard");
+      await act(async () => { fireEvent.click(copy); });
+      expect(writeText).toHaveBeenCalledWith(gamePgn(ANALYSIS));
+      expect(copy).toHaveTextContent("copied!");
+
+      act(() => { vi.advanceTimersByTime(1500); });
+      expect(copy).toHaveTextContent("copy PGN");
+
+      writeText.mockRejectedValueOnce(new Error("blocked"));
+      await act(async () => { fireEvent.click(copy); });
+      expect(writeText).toHaveBeenCalledTimes(2);
+      expect(copy).toHaveTextContent("copy PGN");
+    } finally {
+      vi.useRealTimers();
+      if (orig) Object.defineProperty(navigator, "clipboard", orig);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+});
+
+describe("GamePage player cards and subject check", () => {
+  test("lichess source links use the lichess profile and game labels", async () => {
+    h.analysis.mockResolvedValue(analysis({
+      source: "lichess", url: "https://lichess.org/abcd1234",
+      players: {
+        white: { name: "Me", rating: null, is_self: true },
+        black: { name: "Foe", rating: 1500, source: "lichess", handle: "foe" },
+      },
+      fair_play: null,
+    }));
+    const { container } = await loaded();
+
+    const original = screen.getByRole("link", { name: /View on lichess/ });
+    expect(original).toHaveAttribute("href", "https://lichess.org/abcd1234");
+    expect(original).toHaveAttribute("title", "the original game on lichess");
+    expect(screen.getByTitle("open online profile"))
+      .toHaveAttribute("href", "https://lichess.org/@/Foe");
+    expect(screen.getByAltText("lichess")).toBeInTheDocument();
+    expect(container.textContent).toContain("— · 4:40 left");
+    expect(container.textContent).toContain("1500 · 4:44 left");
+    expect(screen.getByRole("button", { name: "Check this player" })).toBeInTheDocument();
+  });
+
+  test("owner on black flips card order and board orientation, shows fair-play dots", async () => {
+    h.analysis.mockResolvedValue(analysis({
+      owner_color: "black",
+      players: {
+        white: {
+          name: "Bob", rating: 1950, country: "us", source: "chesscom",
+          handle: "bob",
+        },
+        black: {
+          name: "Alice", rating: 1800, country: "fr", source: "chesscom",
+          handle: "alice", is_self: true,
+        },
+      },
+      fair_play: FAIR, fair_play_loose: FAIR_LOOSE,
+    }));
+    const { onOpenOther } = await loaded();
+
+    const fpDot = screen.getByLabelText("Fair play: worth a second look");
+    const looseDot = screen.getByLabelText("Fair play: suspicious pattern — loose pass");
+    const profile = screen.getByTitle("open online profile");
+    expect(profile).toHaveAttribute("href", "https://www.chess.com/member/Bob");
+    // the owner (black) card comes first, before the linked opponent (white)
+    expect(fpDot.compareDocumentPosition(profile) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBeTruthy();
+    expect(looseDot).toBeInTheDocument();
+    // moment boards are viewed from the owner's side
+    for (const b of screen.getAllByTestId("board")) {
+      expect(b).toHaveAttribute("data-orientation", "black");
+    }
+
+    // opening the subject panel passes the opponent's exact details
+    fireEvent.click(screen.getByRole("button", { name: "Check this player" }));
+    const panel = screen.getByTestId("subject-panel");
+    expect(panel).toHaveAttribute("data-source", "chesscom");
+    expect(panel).toHaveAttribute("data-username", "bob");
+    expect(panel).toHaveAttribute("data-rating", "1950");
+    expect(panel).toHaveAttribute("data-has-open", "yes");
+
+    fireEvent.click(within(panel).getByRole("button", { name: "panel-open-game" }));
+    expect(onOpenOther).toHaveBeenCalledWith(55);
+    expect(screen.queryByTestId("subject-panel")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Check this player" }));
+    fireEvent.click(within(screen.getByTestId("subject-panel"))
+      .getByRole("button", { name: "panel-close" }));
+    expect(screen.queryByTestId("subject-panel")).toBeNull();
+    expect(onOpenOther).toHaveBeenCalledTimes(1);
+  });
+
+  test("subject-check button reflects checking/ready store state and omits open-game without callback", async () => {
+    await loaded({ onOpenOther: undefined });
+    const btn = () => screen.getByRole("button", { name: /Check this player|Check in progress|Report ready/ });
+
+    setSubjectState({
+      jobId: 42, source: "chesscom", username: "bob", status: "running", ready: false,
+    });
+    expect(btn()).toHaveAttribute("aria-label", "Check in progress…");
+    expect(btn()).toHaveAttribute("title", "Check in progress…");
+
+    setSubjectState({
+      jobId: 42, source: "chesscom", username: "bob", status: "complete", ready: true,
+    });
+    expect(btn()).toHaveAttribute("aria-label", "Report ready — click to view");
+
+    setSubjectState(null);
+    fireEvent.click(btn());
+    const panel = screen.getByTestId("subject-panel");
+    expect(panel).toHaveAttribute("data-has-open", "no");
+    expect(within(panel).queryByRole("button", { name: "panel-open-game" })).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "panel-close" }));
+    expect(screen.queryByTestId("subject-panel")).toBeNull();
+  });
+});
+
+describe("GamePage coach debrief", () => {
+  test("generate and redo call api.coach with exact args and render debrief markdown", async () => {
+    h.coach.mockResolvedValueOnce(DEBRIEF).mockResolvedValueOnce(DEBRIEF_REDO);
+    await loaded();
+
+    expect(screen.getByText("No game-level debrief yet.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    expect(await screen.findByText("Game flow")).toBeInTheDocument();
+    expect(h.coach).toHaveBeenCalledWith(12, false);
+    expect(screen.getByText(/chat-model-x · 02\/01\/2025/)).toBeInTheDocument();
+
+    // markdown ply chips: valid ply is a button, stale ply stays prose
+    expect(screen.getByRole("button", { name: "ply 2" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "ply 99" })).toBeNull();
+    expect(screen.getByText(/Stale ply 99\./)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "redo" }));
+    await waitFor(() => expect(h.coach).toHaveBeenCalledWith(12, true));
+    expect(await screen.findByText("No title take.")).toBeInTheDocument();
+    expect(screen.queryByText("Game flow")).toBeNull();
+  });
+
+  test("a debrief ply chip opens PlyPeek; Show on chart closes it and focuses the ply", async () => {
+    h.analysis.mockResolvedValue(analysis({ debrief: DEBRIEF }));
+    await loaded();
+
+    fireEvent.click(screen.getByRole("button", { name: "ply 2" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: /Position at ply 2/ }))
+      .toBeInTheDocument();
+    expect(within(dialog).getByTestId("board")).toHaveAttribute("data-orientation", "white");
+    expect(dialog.textContent).toContain("moves to here");
+    expect(dialog.textContent).toContain("1. e4 e5 2. Nf3");
+
+    scrollIntoView.mockClear();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show on chart" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByTestId("eval-chart")).toHaveAttribute("data-active-ply", "2");
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
+
+    fireEvent.click(screen.getByRole("button", { name: "ply 2" }));
+    const reopened = screen.getByRole("dialog");
+    fireEvent.click(within(reopened).getByRole("button", { name: "close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("hovering a ply chip shows PlyHoverPreview after the delay and hides on leave", async () => {
+    h.analysis.mockResolvedValue(analysis({ debrief: DEBRIEF }));
+    const { container } = await loaded();
+    vi.useFakeTimers();
+
+    const chip = screen.getByRole("button", { name: "ply 2" });
+    fireEvent.pointerEnter(chip, { pointerType: "mouse" });
+    expect(screen.queryByText("click for details")).toBeNull();
+    act(() => { vi.advanceTimersByTime(120); });
+    expect(screen.getByText("click for details")).toBeInTheDocument();
+    expect(container.textContent).toContain("2.Nf3");
+    expect(screen.getAllByTestId("board")).toHaveLength(3);
+
+    fireEvent.pointerLeave(chip);
+    expect(screen.queryByText("click for details")).toBeNull();
+    expect(screen.getAllByTestId("board")).toHaveLength(2);
+  });
+
+  test("running debrief shows the writing message while the poll picks up moments and debrief", async () => {
+    h.analysis.mockResolvedValue(analysis({
+      moment_status: "running", moment_coach: { 2: ENTRY2 },
+    }));
+    h.moments
+      .mockRejectedValueOnce(new Error("transient"))
+      .mockResolvedValue({
+        game_id: 12, moments: { 2: ENTRY2, 3: ENTRY3 }, status: "done", error: null,
+      });
+    h.coachCached.mockResolvedValue(DEBRIEF);
+
+    vi.useFakeTimers();
+    renderPage();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    expect(screen.getByRole("heading", { name: "Game #7" })).toBeInTheDocument();
+    expect(screen.getByText("the coach is writing this game's debrief…")).toBeInTheDocument();
+    expect(screen.getByText("coach is writing the explanations… (1/2)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Generate" })).toBeNull();
+
+    // first tick: moments throws, caught silently, coachCached skipped
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(h.moments).toHaveBeenCalledTimes(1);
+    expect(h.moments).toHaveBeenCalledWith(12);
+    expect(h.coachCached).not.toHaveBeenCalled();
+    expect(screen.getByText("the coach is writing this game's debrief…")).toBeInTheDocument();
+
+    // second tick: moments land done, coach debrief is picked up
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(h.moments).toHaveBeenCalledTimes(2);
+    expect(h.coachCached).toHaveBeenCalledWith(12);
+    expect(screen.getByText("Game flow")).toBeInTheDocument();
+    expect(screen.getByText("Early blunder")).toBeInTheDocument();
+    expect(screen.getByText("Opponent spark")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /redo all/ })).toBeInTheDocument();
+    expect(screen.queryByText("coach is writing the explanations… (1/2)")).toBeNull();
+
+    // status is done: the interval is cleared
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(h.moments).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("GamePage moments, jumps and chat", () => {
+  test("owner filtering, sorting, explain-all and generate failure", async () => {
+    const { container } = await loaded();
+
+    expect(screen.getByRole("heading", { name: "Significant moments (2)" }))
+      .toBeInTheDocument();
+    expect(container.querySelector("#moment-2")).not.toBeNull();
+    expect(container.querySelector("#moment-3")).not.toBeNull();
+    expect(container.querySelector("#moment-5")).toBeNull();
+    expect(screen.getAllByText("No explanation yet for this moment.")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Explain all moments" }));
+    await waitFor(() => expect(h.momentsGenerate).toHaveBeenCalledWith(12));
+    expect(await screen.findByText("coach is writing the explanations… (0/2)"))
+      .toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Explain all moments" })).toBeNull();
+
+    // raise the error path separately: generate failure replaces the page with the error
+    h.momentsGenerate.mockRejectedValueOnce(new Error("gen down"));
+    const second = renderPage();
+    await second.findByRole("heading", { name: "Game #7" });
+    const btn = second.getAllByRole("button", { name: "Explain all moments" })[0];
+    fireEvent.click(btn);
+    expect(await second.findByText(/Error: gen down/)).toBeInTheDocument();
+    fireEvent.click(second.getByRole("button", { name: "back" }));
+    expect(second.onBack).toHaveBeenCalledTimes(1);
+  });
+
+  test("failed and done moment statuses show the right controls and stored explanations", async () => {
+    h.analysis.mockResolvedValue(analysis({
+      moment_status: "failed", moment_coach: { 2: ENTRY2, 3: ENTRY3 },
+    }));
+    const first = await loaded();
+    expect(first.getByText("generation failed — retry")).toBeInTheDocument();
+    expect(first.queryByRole("button", { name: "Explain all moments" })).toBeNull();
+    expect(first.queryByRole("button", { name: /redo all/ })).toBeNull();
+    expect(first.getByText("Early blunder")).toBeInTheDocument();
+    expect(first.getByText("Opponent spark")).toBeInTheDocument();
+    first.unmount();
+
+    h.analysis.mockResolvedValue(analysis({
+      moment_status: "done", moment_coach: { 2: ENTRY2, 3: ENTRY3 },
+    }));
+    h.momentsGenerate.mockResolvedValue({ game_id: 12, status: "done" });
+    const second = await loaded();
+    expect(second.queryByText("generation failed — retry")).toBeNull();
+    expect(second.queryByRole("button", { name: "Explain all moments" })).toBeNull();
+    fireEvent.click(second.getByRole("button", { name: /redo all/ }));
+    await waitFor(() => expect(h.momentsGenerate).toHaveBeenCalledWith(12));
+  });
+
+  test("no moments shows the empty note, and a moment without a move renders no card", async () => {
+    h.analysis.mockResolvedValue(analysis({ moments: [], moment_coach: {} }));
+    const empty = await loaded();
+    expect(empty.getByText("no significant moments flagged in this game."))
+      .toBeInTheDocument();
+    expect(empty.queryByRole("button", { name: "Explain all moments" })).toBeNull();
+    empty.unmount();
+
+    h.analysis.mockResolvedValue(analysis({
+      owner_color: null,
+      moments: [{ ply: 99, kind: "blunder" }], moment_coach: {},
+    }));
+    const orphan = await loaded();
+    expect(orphan.getByRole("heading", { name: "Significant moments (1)" }))
+      .toBeInTheDocument();
+    expect(orphan.queryByTestId("board")).toBeNull();
+  });
+
+  test("chart markers, stats counts and moment chips focus plies and seed the chat", async () => {
+    const { container } = await loaded();
+
+    // chart marker -> active ply, flash class + scroll to the moment card
+    scrollIntoView.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "marker-2" }));
+    expect(screen.getByTestId("eval-chart")).toHaveAttribute("data-active-ply", "2");
+    const card2 = container.querySelector("#moment-2")!;
+    expect(card2).toHaveClass("moment-flash");
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
+
+    fireEvent.click(screen.getByRole("button", { name: "marker-2" }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
+    // stats count jump marks the first move of that class on the chart/chat
+    fireEvent.click(screen.getByTitle("jump to white's first blunder"));
+    expect(screen.getByTestId("eval-chart")).toHaveAttribute("data-active-ply", "2");
+    expect(screen.getByPlaceholderText(
+      "ask about ply 2… (Enter sends, Shift+Enter newline)",
+    )).toBeInTheDocument();
+
+    // Ask the coach seeds the chat textarea and focuses that ply
+    fireEvent.click(within(card2 as HTMLElement).getByRole("button", { name: "Ask the coach" }));
+    const input = await screen.findByPlaceholderText(
+      "ask about ply 2… (Enter sends, Shift+Enter newline)",
+    );
+    await waitFor(() =>
+      expect(input).toHaveValue("why was ply 2 (2.Nf3) a Blunder?"),
+    );
+    expect(screen.getByText("ply 2 · 2.Nf3")).toBeInTheDocument();
+    expect(scrollIntoView).toHaveBeenCalled();
+  });
+
+  test("deep-linked focusPly reaches the chart and chat; quick question calls chatAsk with exact args", async () => {
+    const pending = Promise.withResolvers<{
+      game_id: number; reply: string; focus_ply: number | null; model: string;
+    }>();
+    h.chatAsk.mockReturnValue(pending.promise);
+    const { container } = await loaded({ focusPly: 2 });
+
+    expect(screen.getByTestId("eval-chart")).toHaveAttribute("data-active-ply", "2");
+    expect(screen.getByText("ply 2 · 2.Nf3")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(
+      "ask about ply 2… (Enter sends, Shift+Enter newline)",
+    )).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "why was ply 2 a Blunder?" }));
+    expect(h.chatAsk).toHaveBeenCalledWith(
+      12, "alice", "why was ply 2 a Blunder?", 2,
+    );
+    expect(container.textContent).toContain("coach is thinking…");
+
+    await act(async () => {
+      pending.resolve({
+        game_id: 12, reply: "Because **2.Nf3** is loose.", focus_ply: 2, model: "m",
+      });
+    });
+    expect(container.textContent).toContain("Because 2.Nf3 is loose.");
+    expect(screen.getByText("about ply 2")).toBeInTheDocument();
+  });
+
+  test("owner_color null shows every moment in ply order", async () => {
+    h.analysis.mockResolvedValue(analysis({
+      owner_color: null,
+      moments: [{ ply: 5, kind: "mistake" }, { ply: 2, kind: "blunder" }],
+    }));
+    const { container } = await loaded();
+    expect(screen.getByRole("heading", { name: "Significant moments (2)" }))
+      .toBeInTheDocument();
+    const cards = [...container.querySelectorAll("[id^='moment-']")].map((e) => e.id);
+    expect(cards).toEqual(["moment-2", "moment-5"]);
+  });
+});

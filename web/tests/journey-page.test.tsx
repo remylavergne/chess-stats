@@ -2,7 +2,7 @@
 // Locks JourneyPage: loading/error/empty states, the hero time counters,
 // record/streak/journey/activity stat tiles, favourite openings, countries
 // met, and the flavor "by the numbers" bento.
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { ApiModule } from "./helpers/api";
@@ -186,5 +186,36 @@ describe("JourneyPage", () => {
     expect(screen.getByText("1 every 12 moves")).toBeInTheDocument();
     expect(screen.getByText("promotions")).toBeInTheDocument();
     expect(container.textContent).toContain("1 every 150 moves");
+  });
+
+  test("hero counter animates via requestAnimationFrame unless reduced motion", async () => {
+    // reference: final rendering under reduced motion
+    const reduced = renderPage();
+    await screen.findByText("favorite openings");
+    const finalText = reduced.container.textContent;
+    reduced.unmount();
+
+    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList);
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(performance, "now").mockReturnValue(100);
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return 1;
+    });
+    const cancel = vi.fn();
+    vi.stubGlobal("cancelAnimationFrame", cancel);
+
+    const { container, unmount } = renderPage();
+    await screen.findByText("favorite openings");
+    expect(frames.length).toBeGreaterThan(0);
+    // mid-animation: value differs from the final target
+    act(() => { frames[frames.length - 1](450); });
+    const mid = container.textContent;
+    // finish the animation (past the 700ms duration)
+    act(() => { frames[frames.length - 1](900); });
+    expect(mid).not.toBe(finalText);
+    expect(container.textContent).toBe(finalText);
+    unmount();
+    expect(cancel).toHaveBeenCalled();
   });
 });

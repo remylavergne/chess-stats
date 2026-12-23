@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Regression tests for DashboardPage: loading/error/empty states, fixtures
 // rendering, time-class/window filters, reset view and opening/game clicks.
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -33,6 +33,8 @@ vi.mock("@/lib/api", async (orig) => {
   const actual = (await orig()) as ApiModule;
   return { ...actual, api: { ...actual.api, ...h } };
 });
+
+vi.mock("@/components/Board", () => ({ Board: () => "BoardStub" }));
 
 const T0 = Date.UTC(2026, 0, 15, 12);
 
@@ -172,6 +174,14 @@ function renderPage(onOpen = vi.fn(), onOpenOpening = vi.fn(), user = "alice") {
 function speedGroups() {
   return screen.getAllByRole("group").filter((g) =>
     ["all", "bullet", "blitz", "rapid"].every((n) => within(g).queryByRole("button", { name: n })));
+}
+
+class FakeResizeObserver {
+  cb: ResizeObserverCallback;
+  constructor(cb: ResizeObserverCallback) { this.cb = cb; }
+  observe() { this.cb([], this as unknown as ResizeObserver); }
+  unobserve() {}
+  disconnect() {}
 }
 
 beforeEach(() => {
@@ -342,5 +352,356 @@ describe("DashboardPage", () => {
 
     await userEvent.click(screen.getByText("Qh5").closest("button")!);
     expect(onOpen).toHaveBeenCalledWith(99);
+  });
+
+  test("progress card skips null deltas, shows zero/positive/negative values and dashes missing stats", async () => {
+    h.progress.mockResolvedValue({
+      current: {
+        from_utc: T0, to_utc: T0 + 7 * 86400e3, games: 3, analyzed_games: 3, plies: 100,
+        accuracy: null, lichess_accuracy: null, errors_per_game: null,
+        depth1_per_game: null, score_pct: null,
+      },
+      previous: {
+        from_utc: T0 - 7 * 86400e3, to_utc: T0, games: 2, analyzed_games: 2, plies: 80,
+        accuracy: null, lichess_accuracy: null, errors_per_game: null,
+        depth1_per_game: null, score_pct: null,
+      },
+      delta: { accuracy: 0, errors_per_game: 1.25, score_pct: -2 },
+    });
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    expect(screen.getByText("this week vs last")).toBeInTheDocument();
+    expect(screen.getByText("0.0")).toBeInTheDocument();
+    expect(screen.getByText("+1.3")).toBeInTheDocument();
+    expect(screen.getByText("-2.0%")).toBeInTheDocument();
+    expect(screen.queryByText("one-ply misses/game")).not.toBeInTheDocument();
+    expect(screen.getByTitle(/accuracy: — now vs —/)).toBeInTheDocument();
+  });
+
+  test("platform and posted-accuracy series handle lichess-only and mixed months", async () => {
+    h.accuracyTrend.mockResolvedValue([
+      { ...trendPoints[0], start_utc: T0, source: "chesscom", posted_accuracy: 85, accuracy: 80 },
+      {
+        ...trendPoints[0], game_id: 2, start_utc: T0 + 40 * 86400e3,
+        source: "lichess", posted_accuracy: null, lichess_accuracy: null, accuracy: 70,
+      },
+    ]);
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    expect(document.body.textContent).toContain("posted − ours +5 pts");
+    expect(document.body.textContent).toContain("1 games");
+  });
+
+  test("real elo card handles missing interval/replay/peak and a single rating point", async () => {
+    const elo3m: RatingTrend = {
+      points: [{
+        game_id: 1, start_utc: T0, time_class: "rapid", color: "white", result: "loss",
+        my_rating: null, opp_rating: null, accuracy: 70, plies: 40, running_elo: null,
+      }],
+      estimates: { all: { n: 1, score_pct: 40, ml_elo: 1450, ci95: null, final_running_elo: null } },
+      peaks: {},
+      accuracy_fit: { n: 0 },
+    };
+    h.ratingTrend.mockImplementation((_u: string, months: number) =>
+      Promise.resolve(months === 3 ? elo3m : ratingTrend()));
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    expect(screen.getByText("1450")).toBeInTheDocument();
+    expect(screen.getByText("best estimate")).toBeInTheDocument();
+    expect(screen.getAllByText("—").length).toBeGreaterThan(0);
+    expect(screen.getByText(/1 games · 0W 0D 1L vs avg 0/)).toBeInTheDocument();
+  });
+
+  test("elo class all requests untyped estimates and sorts all-time peaks", async () => {
+    const withPeaks = ratingTrend({
+      peaks: {
+        rapid: { rating: 1600, start_utc: T0 },
+        blitz: { rating: 1700, start_utc: T0 },
+        all: { rating: 1650, start_utc: T0 },
+      },
+      estimates: {
+        rapid: { n: 4, score_pct: 50, ml_elo: 1480, ci95: [1400, 1560], final_running_elo: 1470 },
+        all: { n: 10, score_pct: 55, ml_elo: 1500, ci95: [1450, 1550], final_running_elo: 1490 },
+      },
+    });
+    h.ratingTrend.mockImplementation((_u: string, months: number) =>
+      Promise.resolve(months === 3 ? withPeaks : ratingTrend()));
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    expect(screen.getByText("all-time peaks by game type:")).toBeInTheDocument();
+    const groups = speedGroups();
+    await userEvent.click(within(groups[0]).getByRole("button", { name: "all" }));
+    await waitFor(() => {
+      expect(h.ratingTrend).toHaveBeenCalledWith("alice", 3, undefined, ["daily"]);
+    });
+    // peak lookup falls back to peaks.all when the selected class has none
+    await userEvent.click(within(groups[0]).getByRole("button", { name: "bullet" }));
+    await waitFor(() => {
+      expect(h.ratingTrend).toHaveBeenCalledWith("alice", 3, "bullet", ["daily"]);
+    });
+  });
+
+  test("windowed rating with all time classes tolerates missing estimates", async () => {
+    const windowTrend = ratingTrend({
+      points: [{
+        game_id: 2, start_utc: T0 + 86400e3, time_class: "rapid", color: "white", result: "draw",
+        my_rating: null, opp_rating: null, accuracy: 70, plies: 30, running_elo: null,
+      }],
+      estimates: { all: { n: 1, score_pct: 50, ml_elo: null, ci95: null, final_running_elo: null } },
+      peaks: {},
+      accuracy_fit: { n: 0 },
+    });
+    h.ratingTrend.mockImplementation((_u: string, months: number) =>
+      Promise.resolve(months === 3 ? ratingTrend() : windowTrend));
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    const groups = speedGroups();
+    await userEvent.click(within(groups[1]).getByRole("button", { name: "all" }));
+    await waitFor(() => {
+      expect(h.accuracyTrend).toHaveBeenCalledWith("alice", 0, undefined);
+      expect(h.ratingTrend).toHaveBeenCalledWith("alice", 0, undefined, ["daily"]);
+      expect(h.turningPoints).toHaveBeenCalledWith("alice", 0, undefined, 24);
+      expect(h.progress).toHaveBeenCalledWith("alice", undefined);
+      expect(h.cascades).toHaveBeenCalledWith("alice", 0, undefined);
+      expect(h.ratingLeakage).toHaveBeenCalledWith("alice", 0, undefined);
+      expect(h.book).toHaveBeenCalledWith("alice", 0, 5, undefined);
+    });
+    expect(await screen.findByText(/ML —/)).toBeInTheDocument();
+  });
+
+  test("headline tiles tolerate missing accuracy keys and sparse label counts", async () => {
+    h.overview.mockResolvedValue(overview({
+      accuracy: {} as Record<string, number>,
+      lichess_accuracy: { white: 80 } as Record<string, number>,
+      label_counts: { blunder: 2 },
+    }));
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    expect(screen.getByText("40.0")).toBeInTheDocument();
+    expect(screen.getByText("0.0%")).toBeInTheDocument();
+  });
+
+  test("non-overview api failures degrade without crashing", async () => {
+    h.openings.mockRejectedValue(new Error("x"));
+    h.errors.mockRejectedValue(new Error("x"));
+    h.skillAxes.mockRejectedValue(new Error("x"));
+    h.openingCoach.mockRejectedValue(new Error("x"));
+    h.platformRatings.mockRejectedValue(new Error("x"));
+    h.ratingTrend.mockRejectedValue(new Error("x"));
+    h.accuracyTrend.mockRejectedValue(new Error("x"));
+    h.turningPoints.mockRejectedValue(new Error("x"));
+    h.progress.mockRejectedValue(new Error("x"));
+    h.cascades.mockRejectedValue(new Error("x"));
+    h.ratingLeakage.mockRejectedValue(new Error("x"));
+    h.book.mockRejectedValue(new Error("x"));
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    expect(screen.queryByText("this week vs last")).not.toBeInTheDocument();
+    expect(screen.getAllByText("no games in window").length).toBeGreaterThan(0);
+    expect(screen.getByText("no errors in window")).toBeInTheDocument();
+    expect(screen.getByText("no clock data")).toBeInTheDocument();
+    expect(screen.getByText("no data")).toBeInTheDocument();
+  });
+
+  test("opening coach, book, leakage and turning point variants render every branch", async () => {
+    h.openings.mockResolvedValue([
+      repRow,
+      { ...repRow, eco: "D00", name: "Low score line", score_pct: 40, lichess_accuracy: null, avg_deviation_ply: null },
+      { ...repRow, eco: "E00", name: "Even line", score_pct: 50 },
+    ]);
+    h.openingCoach.mockResolvedValue({
+      policy: "p", min_games: 5,
+      lines: [
+        {
+          eco: "C50", name: "Italian Game", games: 6, wrong_games: 3, wrong_pct: 50,
+          avg_first_error_ply: 8, repeat: openingCoach.lines[0].repeat,
+        },
+        {
+          eco: "C60", name: "Ruy Lopez", games: 5, wrong_games: 1, wrong_pct: 20,
+          avg_first_error_ply: null, repeat: null,
+        },
+      ],
+    });
+    const bookVariant = {
+      policy: "p", horizon_ply: 10, min_games: 5,
+      lines: [
+        book.lines[0],
+        {
+          eco: "C20", name: "King's Pawn", color: "black", games: 8,
+          compliance_pct: null, fixes: 0,
+          moves: [{ ply: 1, san: "h4", kind: "fix", rec_san: "d4", follows: 2, played: 4, of: 6, all_of: 5, all_err: 4 }],
+        },
+        {
+          eco: "C30", name: "King's Gambit", color: "white", games: 9,
+          compliance_pct: 50, fixes: 2,
+          moves: [{ ply: 3, san: "f4", kind: "fix", rec_san: "Nf3", follows: 3, played: 3, of: 5, all_of: 5, all_err: 3 }],
+        },
+      ],
+    } as unknown as OpeningBook;
+    h.book.mockResolvedValue(bookVariant);
+    h.cascades.mockResolvedValue({
+      policy: "p", after_error_rate: 22, after_clean_rate: null, ratio: null,
+      error_moves: 30, clean_moves: 200,
+    });
+    h.ratingLeakage.mockResolvedValue({
+      bands: [
+        { band: "vs weaker", games: 10, score_pct: 55, expected_pct: 65, delta: -10 },
+        { band: "even", games: 8, score_pct: 55, expected_pct: 50, delta: 5 },
+        { band: "vs stronger", games: 6, score_pct: 50, expected_pct: 50, delta: 0 },
+      ],
+      rated_games: 24,
+    });
+    h.turningPoints.mockResolvedValue([
+      turningPoint,
+      {
+        ...turningPoint, game_id: 100, ply: 15, san: "Nf3", kind: "missed_win", label: "mistake",
+        wc_before: 0.9, wc_after: 0.5, wc_loss_pct: 40, eco: null, opening: null,
+      },
+    ]);
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    expect(screen.getByText("Low score line")).toBeInTheDocument();
+    expect(screen.getByText("in book")).toBeInTheDocument();
+    expect(screen.getByText("Ruy Lopez")).toBeInTheDocument();
+    expect(screen.getByText("King's Pawn")).toBeInTheDocument();
+    expect(screen.getByTitle(/across ALL your openings you play h4/)).toBeInTheDocument();
+    expect(screen.getByText("1.h4→d4")).toBeInTheDocument();
+    expect(screen.getByText("3.f4→Nf3")).toBeInTheDocument();
+    expect(screen.getByTitle(/book compliance 0%/)).toBeInTheDocument();
+    expect(screen.getByText("missed win")).toBeInTheDocument();
+    expect(screen.getByText(/rapid · −40% win chance/)).toBeInTheDocument();
+    expect(screen.getByText("+5")).toBeInTheDocument();
+    expect(screen.getByText("vs stronger")).toBeInTheDocument();
+    expect(screen.getByText(/vs —% after a clean move/)).toBeInTheDocument();
+    expect(screen.getByText(/×— clustering/)).toBeInTheDocument();
+  });
+
+  test("opening coach renders plain names when onOpenOpening is not provided", async () => {
+    render(
+      <LangProvider>
+        <DashboardPage user="alice" onOpen={vi.fn()} />
+      </LangProvider>,
+    );
+    await screen.findByText("20W 10D 12L · 59.5%");
+    expect(screen.getByText("Italian Game")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Italian Game" })).not.toBeInTheDocument();
+  });
+
+  test("repeat chip hover preview, dismissals, peek click and open-game with ply", async () => {
+    const { onOpen } = renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    const chip = screen.getByTitle(/you played Ng5/);
+    fireEvent.pointerEnter(chip);
+    expect(screen.queryByText("click for details")).not.toBeInTheDocument();
+    fireEvent.pointerEnter(chip, { pointerType: "mouse" });
+    expect(await screen.findByText("click for details")).toBeInTheDocument();
+    fireEvent.pointerLeave(chip);
+    await waitFor(() => expect(screen.queryByText("click for details")).not.toBeInTheDocument());
+    fireEvent.pointerEnter(chip, { pointerType: "mouse" });
+    expect(await screen.findByText("click for details")).toBeInTheDocument();
+    fireEvent.scroll(window);
+    await waitFor(() => expect(screen.queryByText("click for details")).not.toBeInTheDocument());
+
+    await userEvent.click(chip);
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open game" }));
+    expect(onOpen).toHaveBeenCalledWith(55, 5);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  test("repeat peek without an example game hides Open game and closes with X", async () => {
+    h.openingCoach.mockResolvedValue({
+      policy: "p", min_games: 5,
+      lines: [{
+        eco: "C50", name: "Italian Game", games: 6, wrong_games: 3, wrong_pct: 50,
+        avg_first_error_ply: 8,
+        repeat: { ...openingCoach.lines[0].repeat, example_game_id: null },
+      }],
+    });
+    const { onOpen } = renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    await userEvent.click(screen.getByTitle(/you played Ng5/));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: "Open game" })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  test("skill axes toggleSet selection updates chips and reset restores defaults", async () => {
+    h.skillAxes.mockResolvedValue(skillAxes({
+      axes: [
+        ...skillAxes().axes,
+        { key: "flat", name: "flat axis", hint: "flat hint", higher_better: false, avg: 50, best: 50, worst: 50, games: 20 },
+      ],
+    }));
+    localStorage.setItem("chessstats.dash.axes", JSON.stringify(["tactics", "engine_vision"]));
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    expect(screen.getByRole("button", { name: /reset view/i })).toBeInTheDocument();
+    const flatChip = screen.getByRole("button", { name: "flat axis" });
+    expect(flatChip).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(flatChip);
+    expect(flatChip).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(flatChip);
+    expect(flatChip).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(screen.getByRole("button", { name: /reset view/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /reset view/i })).not.toBeInTheDocument();
+    });
+  });
+
+  test("charts render in a sized container and execute axis/tooltip formatters", async () => {
+    const multiTrend: TrendPoint[] = [
+      { ...trendPoints[0], start_utc: Date.UTC(2026, 0, 5, 12), source: "chesscom", posted_accuracy: 80, accuracy: 82 },
+      { ...trendPoints[0], game_id: 2, start_utc: Date.UTC(2026, 0, 20, 12), source: "lichess", posted_accuracy: null, accuracy: 76 },
+      { ...trendPoints[0], game_id: 3, start_utc: Date.UTC(2026, 1, 10, 12), source: "chesscom", posted_accuracy: 85, accuracy: 84 },
+    ];
+    const multiPoints = [
+      { game_id: 1, start_utc: Date.UTC(2026, 0, 5, 12), time_class: "rapid", color: "white", result: "win" as const, my_rating: 1500, opp_rating: 1480, accuracy: 82, plies: 40, running_elo: 1490 },
+      { game_id: 2, start_utc: Date.UTC(2026, 0, 20, 12), time_class: "rapid", color: "black", result: "draw" as const, my_rating: 1510, opp_rating: 1500, accuracy: 78, plies: 42, running_elo: 1500 },
+      { game_id: 3, start_utc: Date.UTC(2026, 1, 10, 12), time_class: "rapid", color: "white", result: "loss" as const, my_rating: 1520, opp_rating: 1530, accuracy: 75, plies: 38, running_elo: 1495 },
+    ];
+    h.accuracyTrend.mockResolvedValue(multiTrend);
+    h.ratingTrend.mockResolvedValue(ratingTrend({
+      points: multiPoints,
+      peaks: { rapid: { rating: 1600, start_utc: T0 }, blitz: { rating: 1700, start_utc: T0 } },
+    }));
+    h.turningPoints.mockResolvedValue([
+      turningPoint,
+      { ...turningPoint, game_id: 100, ply: 15, san: "Nf3", kind: "missed_win", eco: null, opening: null },
+    ]);
+    h.skillAxes.mockResolvedValue(skillAxes({
+      axes: [
+        ...skillAxes().axes,
+        { key: "flat", name: "flat axis", hint: "flat hint", higher_better: false, avg: 50, best: 50, worst: 50, games: 20 },
+      ],
+      history: [
+        { month: "2026-01", games: 5, tactics: 72, consistency: 68, conversion: 65, engine_vision: 55 },
+        { month: "2026-02", games: 6, tactics: 75, consistency: 70, conversion: 66, engine_vision: 57 },
+        { month: "2026-03", games: 4, tactics: 78, consistency: 72, conversion: 68, engine_vision: 60 },
+      ] as unknown as SkillAxes["history"],
+    }));
+
+    const cw = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const ch = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 800 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 300 });
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    try {
+      renderPage();
+      await screen.findByText("20W 10D 12L · 59.5%");
+      await waitFor(() => expect(document.querySelector("svg.recharts-surface")).toBeTruthy());
+      for (const wrapper of document.querySelectorAll(".recharts-wrapper")) {
+        fireEvent.mouseMove(wrapper, { clientX: 120, clientY: 120 });
+      }
+      expect(document.body.textContent).toContain("Jan");
+    } finally {
+      vi.unstubAllGlobals();
+      if (cw) Object.defineProperty(HTMLElement.prototype, "clientWidth", cw);
+      else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+      if (ch) Object.defineProperty(HTMLElement.prototype, "clientHeight", ch);
+      else Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+    }
   });
 });

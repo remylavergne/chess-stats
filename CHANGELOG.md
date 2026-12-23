@@ -7,11 +7,12 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
 ## 2026-12-23
 - **Frontend regression suite (vitest + Testing Library)** - `npm test`
   (`vitest run`; `npm run test:watch`, `make test-web`) replaces the
-  4-file `node --test` runner: 31 files / 366 tests in ~2.5 s covering the
-  app shell, all 12 pages, every shared component, viewer panels
-  (moment card, ply peek, chat, subject check, share card, eval chart,
-  board), stores/i18n and libs — including an endpoint-contract table for
-  all 81 `api.*` methods. Existing `engine`/`flags`/`pgn`/`plies` tests
+  4-file `node --test` runner: 34 files / 505 tests in ~3.5 s covering the
+  app shell, all 12 pages, every shared component + `ui/` primitives, viewer
+  panels (moment card, ply peek, chat, subject check, share card, eval
+  chart, board), stores/i18n and libs — including an endpoint-contract
+  table for all 81 `api.*` methods. Coverage (v8): 98.1 % lines, 95.9 %
+  statements, 87.1 % branches. Existing `engine`/`flags`/`pgn`/`plies` tests
   migrated unchanged (plus `gamePgn` coverage). Tests typechecked by
   `tsc -b`; AGENTS.md now requires tests with every code change and the
   agent run them after each edit without being asked.

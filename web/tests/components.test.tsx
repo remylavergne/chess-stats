@@ -83,6 +83,20 @@ describe("Flag / flagImageSrc", () => {
     expect(flagImageSrc("zz")).toBeNull();
     expect(flagImageSrc("XG")).toBeNull();
   });
+
+  test("flagImageSrc reads the bundled SVG URL off a probe, unquoting it", () => {
+    const style = vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      backgroundImage: 'url("/assets/be.svg")',
+    } as CSSStyleDeclaration);
+    expect(flagImageSrc("be")).toBe("/assets/be.svg");
+    style.mockReturnValue({
+      backgroundImage: "url('/assets/fr.svg')",
+    } as CSSStyleDeclaration);
+    expect(flagImageSrc("fr")).toBe("/assets/fr.svg");
+    style.mockReturnValue({ backgroundImage: "none" } as CSSStyleDeclaration);
+    expect(flagImageSrc("us")).toBeNull();
+    expect(document.querySelector(".fi")).toBeNull();   // probe removed
+  });
 });
 
 describe("How / Def", () => {
@@ -142,6 +156,37 @@ describe("Segmented / ToggleSet", () => {
   test("active option hides its badge", () => {
     wrap(<Segmented value="blitz" onChange={() => {}} options={options} />);
     expect(screen.queryByText("3")).toBeNull();
+  });
+
+  test("pill is measured from the active option and re-measured by ResizeObserver", () => {
+    const observed: Element[] = [];
+    let roCb: (() => void) | undefined;
+    const disconnect = vi.fn();
+    class FakeRO {
+      constructor(cb: () => void) { roCb = cb; }
+      observe(el: Element) { observed.push(el); }
+      unobserve() {}
+      disconnect() { disconnect(); }
+    }
+    vi.stubGlobal("ResizeObserver", FakeRO);
+    const rect = (left: number, width: number) =>
+      ({ left, top: 0, width, height: 24, right: left + width, bottom: 24, x: left, y: 0, toJSON() {} }) as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute("role") === "group" || this.textContent?.includes("all") && this.children.length > 0) {
+        return rect(0, 0);   // outer wrapper/box
+      }
+      if (this.textContent === "blitz3") return rect(50, 50);
+      return this.textContent === "all" ? rect(10, 40) : rect(60, 50);
+    });
+    const { container, unmount } = wrap(
+      <Segmented value="all" onChange={() => {}} options={options} />);
+    const pill = container.querySelector('[aria-hidden="true"]') as HTMLElement;
+    expect(pill).not.toBeNull();
+    // re-measure on layout change
+    roCb?.();
+    expect(observed.length).toBeGreaterThanOrEqual(2);
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
   });
 
   test("ToggleSet adds and removes values preserving order", () => {
@@ -239,6 +284,18 @@ describe("BrandLogo easter egg", () => {
     // NB: jsdom + React 19 never deliver synthetic animationend events, so
     // the onAnimationEnd reset cannot be asserted here (verified: a plain
     // <div onAnimationEnd> receives 0 calls in this environment).
+  });
+
+  test("clicks during the spin animation are ignored", () => {
+    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList);
+    vi.spyOn(performance, "now").mockReturnValue(1000);
+    const { container } = render(<BrandLogo size={32} />);
+    const img = container.querySelector("img")!;
+    for (let i = 0; i < 5; i++) fireEvent.click(img);
+    expect(img.className).toContain("logo-spin");
+    // a sixth click while spinning is a no-op and keeps the class
+    fireEvent.click(img);
+    expect(img.className).toContain("logo-spin");
   });
 
   test("a pause longer than 1.4s resets the streak", () => {

@@ -245,6 +245,23 @@ describe("ShareCardPreview", () => {
     }
   }
 
+  test("long opening names wrap and clip with an ellipsis; unknown result draws a dash", () => {
+    const { ctx, drawn } = fakeCtx();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    const longName = "Sicilian Defence Najdorf Variation English Attack Classical "
+      + "with an extremely long descriptive suffix that keeps going";
+    drawCard(document.createElement("canvas"), {
+      ...ANALYSIS,
+      result: "unknown",
+      opening: { eco: "B90", name: longName },
+    }, t, "en-US", { site: null, icon: null });
+    // first line keeps the ECO prefix, the clipped continuation ends in …
+    expect(drawn.some((s) => s.startsWith("B90 · "))).toBe(true);
+    expect(drawn.some((s) => s.endsWith("…"))).toBe(true);
+    expect(drawn).toContain("–");
+  });
+
   test("loads images, draws the card and exposes PNG/JPG download links", async () => {
     vi.stubGlobal("Image", FakeImage);
     const { ctx } = fakeCtx();

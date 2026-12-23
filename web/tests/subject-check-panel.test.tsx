@@ -298,6 +298,16 @@ describe("SubjectCheckPanel", () => {
     expect(text).not.toContain("Standout games");
   });
 
+  test.each([
+    ["clear", "clear"], ["elevated", "elevated"], ["strong", "strong"],
+  ] as const)("renders the %s verdict label", async (verdict, label) => {
+    h.subjectReport.mockResolvedValue({ ...REPORT, verdict });
+    setStore(running({ status: "complete", ready: true, cursor: null }));
+    const { container } = renderPanel();
+    await screen.findByText("Recent games checked");
+    expect(container.textContent).toContain(label);
+  });
+
   test("a report fetch failure acknowledges the job and shows the error", async () => {
     h.subjectReport.mockRejectedValue(new Error("report gone"));
     setStore(running({ status: "complete", ready: true, cursor: null }));

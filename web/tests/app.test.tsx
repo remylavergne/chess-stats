@@ -2,7 +2,7 @@
 // Regression tests for the App shell: login picker, profile creation wizard,
 // signed-in shell + GamesPage, account switching, lazy tab navigation, nav
 // badges/seen acknowledgement, theme switching and offline robustness.
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -38,17 +38,66 @@ vi.mock("@/lib/api", async (orig) => {
 
 // Lazy page modules are stubbed so tab navigation is fast and page-specific
 // API work does not leak into shell tests. GamesPage stays real.
-vi.mock("@/pages/GamePage", () => ({ GamePage: () => "GamePageStub" }));
-vi.mock("@/pages/DashboardPage", () => ({ DashboardPage: () => "DashboardPageStub" }));
+vi.mock("@/pages/GamePage", () => ({
+  GamePage: ({ gameId, focusPly, onBack, onOpenOther }: {
+    gameId: number; focusPly: number | null;
+    onBack: () => void; onOpenOther: (id: number) => void;
+  }) => (
+    <div>
+      <span>GamePageStub</span>
+      <span data-testid="game-id">{String(gameId)}</span>
+      <span data-testid="game-focus">{String(focusPly)}</span>
+      <button type="button" onClick={onBack}>game-back</button>
+      <button type="button" onClick={() => onOpenOther(77)}>game-open-other</button>
+    </div>
+  ),
+}));
+vi.mock("@/pages/DashboardPage", () => ({
+  DashboardPage: ({ onOpen, onOpenOpening }: {
+    onOpen: (id: number, ply?: number | null) => void;
+    onOpenOpening?: (eco: string, name: string) => void;
+  }) => (
+    <div>
+      <span>DashboardPageStub</span>
+      <button type="button" onClick={() => onOpen(42)}>dash-open-game</button>
+      <button type="button" onClick={() => onOpen(42, 7)}>dash-open-game-ply</button>
+      <button type="button" onClick={() => onOpenOpening?.("C50", "Italian Game")}>dash-open-opening</button>
+    </div>
+  ),
+}));
 vi.mock("@/pages/DeepAnalysisPage", () => ({ DeepAnalysisPage: () => "DeepAnalysisPageStub" }));
-vi.mock("@/pages/HabitsPage", () => ({ HabitsPage: () => "HabitsPageStub" }));
+vi.mock("@/pages/HabitsPage", () => ({
+  HabitsPage: ({ onGoDrills }: { onGoDrills?: () => void }) => (
+    <div>
+      <span>HabitsPageStub</span>
+      <button type="button" onClick={() => onGoDrills?.()}>habits-go-drills</button>
+    </div>
+  ),
+}));
 vi.mock("@/pages/DrillsPage", () => ({ DrillsPage: () => "DrillsPageStub" }));
 vi.mock("@/pages/CoachPage", () => ({ CoachPage: () => "CoachPageStub" }));
 vi.mock("@/pages/OpponentsPage", () => ({ OpponentsPage: () => "OpponentsPageStub" }));
 vi.mock("@/pages/FairPlayPage", () => ({ FairPlayPage: () => "FairPlayPageStub" }));
 vi.mock("@/pages/JourneyPage", () => ({ JourneyPage: () => "JourneyPageStub" }));
-vi.mock("@/pages/SettingsPage", () => ({ SettingsPage: () => "SettingsPageStub" }));
-vi.mock("@/pages/OpeningsPage", () => ({ OpeningsPage: () => "OpeningsPageStub" }));
+vi.mock("@/pages/SettingsPage", () => ({
+  SettingsPage: ({ profileName, onRenamed }: {
+    profileName: string; onRenamed: (n: string) => void;
+  }) => (
+    <div>
+      <span>SettingsPageStub</span>
+      <span data-testid="profile-name">{profileName}</span>
+      <button type="button" onClick={() => onRenamed("renamed")}>settings-rename</button>
+    </div>
+  ),
+}));
+vi.mock("@/pages/OpeningsPage", () => ({
+  OpeningsPage: ({ initial }: { initial?: { eco: string; name: string } | null }) => (
+    <div>
+      <span>OpeningsPageStub</span>
+      <span data-testid="opening-initial">{initial ? `${initial.eco}:${initial.name}` : "none"}</span>
+    </div>
+  ),
+}));
 
 const accountsFixture: Account[] = [
   {
@@ -88,16 +137,27 @@ function renderApp() {
   );
 }
 
+let lastMq: { listeners: ((e: { matches: boolean }) => void)[] } | null = null;
+
 function stubMatchMedia(matches = false) {
+  const listeners: ((e: { matches: boolean }) => void)[] = [];
   const mq = {
     matches, media: "(prefers-color-scheme: dark)",
     onchange: null,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
+    addEventListener: vi.fn((type: string, cb: (e: { matches: boolean }) => void) => {
+      if (type === "change") listeners.push(cb);
+    }),
+    removeEventListener: vi.fn((type: string, cb: (e: { matches: boolean }) => void) => {
+      if (type === "change") {
+        const i = listeners.indexOf(cb);
+        if (i >= 0) listeners.splice(i, 1);
+      }
+    }),
     addListener: vi.fn(),
     removeListener: vi.fn(),
     dispatchEvent: vi.fn(),
   };
+  lastMq = { listeners };
   window.matchMedia = vi.fn().mockImplementation(() => mq as unknown as MediaQueryList);
 }
 
@@ -119,6 +179,7 @@ beforeEach(() => {
   h.createProfile.mockResolvedValue({ self_player_id: 3, display_name: "newuser", names: {} });
   h.linkSession.mockResolvedValue({ self_player_id: 3, names: {} });
 
+  lastMq = null;
   stubMatchMedia(false);
   // jsdom lacks pointer-capture & scrollIntoView used by Radix Select
   Element.prototype.hasPointerCapture = () => false;
@@ -341,5 +402,296 @@ describe("App shell", () => {
 
     expect(document.documentElement).not.toHaveClass("dark");
     expect(localStorage.getItem("chessstats.theme")).toBe('"light"');
+  });
+
+  test("mobile menu toggles, shows badges, navigates, and closes via overlay, Escape and button", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    h.navBadges.mockResolvedValue({
+      badges: {
+        drills: { count: 12, new: 3 },
+        opponents: { count: 5, new: 1 },
+        fairplay: { count: 2, new: 4 },
+      },
+    });
+    const { container } = renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+    const sectionsBtn = () => screen.getByRole("button", { name: "sections" });
+    expect(sectionsBtn()).toHaveAttribute("aria-expanded", "false");
+    // closed burger shows the emerald dot when badges are pending
+    expect(sectionsBtn().querySelector('span[aria-hidden="true"]')).toBeTruthy();
+
+    await userEvent.click(sectionsBtn());
+    expect(sectionsBtn()).toHaveAttribute("aria-expanded", "true");
+    const menu = document.getElementById("mobile-menu")!;
+    expect(menu).toBeInTheDocument();
+    expect(within(menu).getByTitle("3 new drills due")).toHaveTextContent("3");
+    expect(within(menu).getByTitle("1 new closed / gone opponent account(s)")).toHaveTextContent("1");
+    expect(within(menu).getByTitle("4 new suspicious or worse opponent(s)")).toHaveTextContent("4");
+
+    await userEvent.click(within(menu).getByRole("button", { name: /dashboard/ }));
+    expect(await screen.findByText("DashboardPageStub")).toBeInTheDocument();
+    expect(sectionsBtn()).toHaveAttribute("aria-expanded", "false");
+    expect(document.getElementById("mobile-menu")).toBeNull();
+
+    await userEvent.click(sectionsBtn());
+    const overlay = container.querySelector(".fixed.inset-0.z-40")!;
+    fireEvent.click(overlay);
+    expect(document.getElementById("mobile-menu")).toBeNull();
+
+    await userEvent.click(sectionsBtn());
+    expect(document.getElementById("mobile-menu")).not.toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.getElementById("mobile-menu")).toBeNull();
+
+    await userEvent.click(sectionsBtn());
+    await userEvent.click(sectionsBtn());
+    expect(document.getElementById("mobile-menu")).toBeNull();
+  });
+
+  test("account dropdown opens the link form, ignores blank submits, shows busy then succeeds", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    const pending = Promise.withResolvers<{ self_player_id: number; names: Record<string, string> }>();
+    h.linkSession.mockReturnValue(pending.promise);
+    renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+
+    await userEvent.click(screen.getByRole("combobox", { name: "switch account" }));
+    await userEvent.click(await screen.findByRole("option", { name: /link a lichess username/i }));
+    const input = await screen.findByPlaceholderText("lichess username for this session");
+    await userEvent.type(input, "   ");
+    fireEvent.submit(input.closest("form")!);
+    expect(h.linkSession).not.toHaveBeenCalled();
+
+    await userEvent.clear(input);
+    await userEvent.type(input, "alice_li");
+    const accountsBefore = h.accounts.mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "link" }));
+    expect(h.linkSession).toHaveBeenCalledWith("alice", "alice_li");
+    expect(await screen.findByRole("button", { name: "checking…" })).toBeInTheDocument();
+    pending.resolve({ self_player_id: 1, names: {} });
+    await waitFor(() => {
+      expect(screen.queryByPlaceholderText("lichess username for this session")).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(h.accounts.mock.calls.length).toBeGreaterThan(accountsBefore);
+    });
+  });
+
+  test("link form strips errors from Error and non-Error rejections and cancels cleanly", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    h.linkSession
+      .mockRejectedValueOnce(new Error("422 bad handle"))
+      .mockRejectedValueOnce("500 server down");
+    renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+
+    await userEvent.click(screen.getByRole("combobox", { name: "switch account" }));
+    await userEvent.click(await screen.findByRole("option", { name: /link a lichess username/i }));
+    const input = await screen.findByPlaceholderText("lichess username for this session");
+    await userEvent.type(input, "bad");
+    await userEvent.click(screen.getByRole("button", { name: "link" }));
+    expect(await screen.findByText("bad handle")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("lichess username for this session")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "link" }));
+    expect(await screen.findByText("server down")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "cancel" }));
+    expect(screen.queryByPlaceholderText("lichess username for this session")).not.toBeInTheDocument();
+  });
+
+  test("account dropdown create-a-profile logs out and returns to the login screen", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+    await userEvent.click(screen.getByRole("combobox", { name: "switch account" }));
+    await userEvent.click(await screen.findByRole("option", { name: /create a profile/ }));
+    expect(localStorage.getItem("chessstats.user")).toBeNull();
+    expect(await screen.findByPlaceholderText("your profile name")).toBeInTheDocument();
+  });
+
+  test("accounts with lichess handles and a single game render site tags and select details", async () => {
+    h.accounts.mockResolvedValue([{
+      self_player_id: 5, username: "carol", display_name: "carol",
+      chesscom_username: null, lichess_username: "carol_li",
+      games: 1, chesscom_games: 0, lichess_games: 1, last_utc: null,
+    }]);
+    const { container } = renderApp();
+    expect(await screen.findByText("libraries on this server")).toBeInTheDocument();
+    expect(screen.getByTitle("1 lichess games")).toBeInTheDocument();
+    expect(container.textContent).toContain("1 game");
+
+    await userEvent.click(screen.getByRole("button", { name: /carol/ }));
+    await screen.findByPlaceholderText("opponent / opening…");
+    await userEvent.click(screen.getByRole("combobox", { name: "switch account" }));
+    const opt = await screen.findByRole("option", { name: /carol/ });
+    expect(opt).toHaveTextContent("carol_li");
+    // the link option is hidden once the account already has a lichess handle
+    expect(screen.queryByRole("option", { name: /link a lichess username/i })).not.toBeInTheDocument();
+  });
+
+  test("no-handles banner opens settings and renaming updates the account", async () => {
+    localStorage.setItem("chessstats.user", "bob");
+    renderApp();
+    expect(await screen.findByText(/No username linked yet/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "open settings" }));
+    expect(await screen.findByText("SettingsPageStub")).toBeInTheDocument();
+    expect(screen.getByTestId("profile-name")).toHaveTextContent("bob");
+
+    await userEvent.click(screen.getByRole("button", { name: "settings-rename" }));
+    expect(localStorage.getItem("chessstats.user")).toBe("renamed");
+    expect(screen.getByRole("combobox", { name: "switch account" })).toHaveTextContent("renamed");
+    expect(screen.getByTestId("profile-name")).toHaveTextContent("renamed");
+  });
+
+  test("dashboard callbacks open opening docs and games; game view supports ply, switching and back", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    h.visit.mockRejectedValue(new Error("offline"));
+    renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+
+    await userEvent.click(screen.getByRole("button", { name: "dashboard" }));
+    await screen.findByText("DashboardPageStub");
+    await userEvent.click(screen.getByRole("button", { name: "dash-open-opening" }));
+    expect(await screen.findByText("OpeningsPageStub")).toBeInTheDocument();
+    expect(screen.getByTestId("opening-initial")).toHaveTextContent("C50:Italian Game");
+
+    await userEvent.click(screen.getByRole("button", { name: "dashboard" }));
+    await screen.findByText("DashboardPageStub");
+    await userEvent.click(screen.getByRole("button", { name: "dash-open-game-ply" }));
+    expect(await screen.findByText("GamePageStub")).toBeInTheDocument();
+    expect(screen.getByTestId("game-id")).toHaveTextContent("42");
+    expect(screen.getByTestId("game-focus")).toHaveTextContent("7");
+    await waitFor(() => expect(h.visit).toHaveBeenCalledWith(42, "alice"));
+
+    await userEvent.click(screen.getByRole("button", { name: "game-open-other" }));
+    await waitFor(() => expect(h.visit).toHaveBeenCalledWith(77, "alice"));
+    expect(screen.getByTestId("game-id")).toHaveTextContent("77");
+    expect(screen.getByTestId("game-focus")).toHaveTextContent("null");
+
+    await userEvent.click(screen.getByRole("button", { name: "game-back" }));
+    expect(await screen.findByText("DashboardPageStub")).toBeInTheDocument();
+  });
+
+  test("habits drill shortcut navigates to drills", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+    await userEvent.click(screen.getByRole("button", { name: "patterns" }));
+    await screen.findByText("HabitsPageStub");
+    await userEvent.click(screen.getByRole("button", { name: "habits-go-drills" }));
+    expect(await screen.findByText("DrillsPageStub")).toBeInTheDocument();
+  });
+
+  test("profile wizard links lichess, surfaces errors and cancels editing", async () => {
+    h.accounts.mockResolvedValue([]);
+    h.linkSession
+      .mockRejectedValueOnce(new Error("422 unknown user"))
+      .mockRejectedValueOnce("500 offline");
+    renderApp();
+    const nameInput = await screen.findByPlaceholderText("your profile name");
+    await userEvent.type(nameInput, "wiz");
+    await userEvent.click(screen.getByRole("button", { name: "create" }));
+    await screen.findByText("profile “newuser” created — add your usernames");
+
+    await userEvent.click(screen.getByRole("button", { name: /link a lichess username/i }));
+    expect(screen.getByPlaceholderText("lichess username")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "cancel" }));
+    expect(screen.queryByPlaceholderText("lichess username")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /link a chess\.com username/i }));
+    const handle = screen.getByPlaceholderText("chess.com username");
+    await userEvent.type(handle, "bad");
+    await userEvent.click(screen.getByRole("button", { name: "link" }));
+    expect(await screen.findByText("unknown user")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "link" }));
+    expect(await screen.findByText("offline")).toBeInTheDocument();
+
+    h.linkSession.mockResolvedValueOnce({ self_player_id: 3, names: {} });
+    await userEvent.click(screen.getByRole("button", { name: "cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: /link a lichess username/i }));
+    await userEvent.type(screen.getByPlaceholderText("lichess username"), "wiz_li");
+    await userEvent.click(screen.getByRole("button", { name: "link" }));
+    await waitFor(() => {
+      expect(h.linkSession).toHaveBeenLastCalledWith("newuser", "wiz_li", "lichess");
+    });
+    expect(await screen.findByText("wiz_li")).toBeInTheDocument();
+  });
+
+  test("profile creation ignores empty submits and strips non-Error rejections", async () => {
+    h.accounts.mockResolvedValue([]);
+    h.createProfile.mockRejectedValueOnce("500 server busy");
+    renderApp();
+    const nameInput = await screen.findByPlaceholderText("your profile name");
+    fireEvent.submit(nameInput.closest("form")!);
+    expect(h.createProfile).not.toHaveBeenCalled();
+
+    await userEvent.type(nameInput, "newbie");
+    await userEvent.click(screen.getByRole("button", { name: "create" }));
+    expect(await screen.findByText("server busy")).toBeInTheDocument();
+  });
+
+  test("system theme follows OS preference changes and persists system mode", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+    await userEvent.click(screen.getByRole("combobox", { name: "theme" }));
+    await userEvent.click(await screen.findByRole("option", { name: /system theme/i }));
+    expect(localStorage.getItem("chessstats.theme")).toBe('"system"');
+    expect(document.documentElement).not.toHaveClass("dark");
+
+    act(() => { lastMq!.listeners.forEach((cb) => cb({ matches: true })); });
+    expect(document.documentElement).toHaveClass("dark");
+    act(() => { lastMq!.listeners.forEach((cb) => cb({ matches: false })); });
+    expect(document.documentElement).not.toHaveClass("dark");
+  });
+
+  test("sync completion toast click navigates and dismisses the toast", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    h.syncStatus
+      .mockResolvedValueOnce({
+        job_id: 7, status: "running", auto: false,
+        synced_utc: null, new_games: null, error: null,
+      })
+      .mockResolvedValueOnce({
+        job_id: 7, status: "complete", auto: false,
+        synced_utc: null, new_games: 2, error: null,
+      });
+    vi.useFakeTimers();
+    try {
+      renderApp();
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByText("syncing games…")).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(screen.getByText("2 new games")).toBeInTheDocument();
+      fireEvent.click(screen.getByText("2 new games"));
+      expect(screen.queryByText("2 new games")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("unmounting while nav badges are in flight ignores the late response", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    const pending = Promise.withResolvers<NavBadgesResponse>();
+    h.navBadges.mockReturnValue(pending.promise);
+    const { unmount } = renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+    await waitFor(() => expect(h.navBadges).toHaveBeenCalledWith("alice"));
+    unmount();
+    pending.resolve(emptyBadges);
+    await act(async () => { await Promise.resolve(); });
+  });
+
+  test("signed-in user missing from accounts falls back to the raw name", async () => {
+    localStorage.setItem("chessstats.user", "ghost");
+    renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+    await userEvent.click(screen.getByRole("combobox", { name: "switch account" }));
+    expect(await screen.findByRole("option", { name: /ghost/ })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "settings" }));
+    await screen.findByText("SettingsPageStub");
+    expect(screen.getByTestId("profile-name")).toHaveTextContent("ghost");
   });
 });
