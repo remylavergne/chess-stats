@@ -246,12 +246,14 @@ export function drawCard(cv: HTMLCanvasElement, a: Analysis, t: T, locale: strin
     const x = PAD + 400 + i * 150;
     label(ctx, s.k, x, 212, 11, 1.7);
     ctx.font = `600 17px ${FONT}`;
-    if (s.v.length === 2) {
-      ctx.fillStyle = s.c[0]; ctx.fillText(s.v[0], x, 238);
-      ctx.fillStyle = s.c[1]; ctx.fillText(s.v[1], x + 48, 238);
+    // strings are single values ("10" moves); arrays are white/black pairs
+    const vals = Array.isArray(s.v) ? s.v : [s.v];
+    if (vals.length === 2) {
+      ctx.fillStyle = s.c[0]; ctx.fillText(vals[0], x, 238);
+      ctx.fillStyle = s.c[1]; ctx.fillText(vals[1], x + 48, 238);
       ctx.fillStyle = C.sub; ctx.font = `400 14px ${FONT}`;
       ctx.fillText("·", x + 40, 238);
-    } else { ctx.fillStyle = s.c[0]; ctx.fillText(s.v[0], x, 238); }
+    } else { ctx.fillStyle = s.c[0]; ctx.fillText(vals[0], x, 238); }
   });
 
   // band 2: label counts, white · black, in the label's color

@@ -1,9 +1,9 @@
-// Run: node --test tests/ (npm test)
+// Run: npm test (vitest)
 // Locks the country-flag code resolution shared by the Flag component (cards,
 // game page, opponents) and the share card PNG: ISO 3166-1 alpha-2 codes map
 // to flag-icons classes, the chess.com specials to their real flag or text
 // badge, and junk/unknown codes to nothing (no empty box, no broken image).
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { countryName, flagBadge, flagFi } from "../src/lib/flags.ts";
 
@@ -36,4 +36,11 @@ test("country names resolve in the UI locale (specials included)", () => {
   assert.equal(countryName("XW", "fr"), "Pays de Galles");
   assert.equal(countryName("XG", "en"), "Galicia");
   assert.equal(countryName("XX", "en"), "International");
+});
+
+test("regional locale tags resolve specials by their base language", () => {
+  // Flag calls countryName with useLocale() = "fr-FR" / "en-US"
+  assert.equal(countryName("XW", "fr-FR"), "Pays de Galles");
+  assert.equal(countryName("XG", "en-US"), "Galicia");
+  assert.equal(countryName("XX", "fr-FR"), "International");
 });

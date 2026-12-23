@@ -5,7 +5,7 @@ PORT ?= 8000
 CHESS_USER ?= remylavergne
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev api web test refresh habits report clean docker docker-up
+.PHONY: help setup dev api web test test-web refresh habits report clean docker docker-up
 
 help: ## show targets
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:\([^ ]*\)\?## /\t/'
@@ -26,6 +26,9 @@ web: ## serve frontend dev server on :5173
 
 test: ## run the pytest suite
 	PYTHONPATH=src $(PY) -m pytest tests/ -q
+
+test-web: ## run the frontend vitest suite
+	cd web && npm test
 
 refresh: ## fetch new chess.com games + analyze (needs api running)
 	curl -s -X POST localhost:$(PORT)/refresh \

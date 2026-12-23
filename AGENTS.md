@@ -28,6 +28,13 @@
   reformatting or renames in unrelated code are off-limits. (User,
   2026-12-04, after a board-orientation regression found in code touched
   only for i18n.)
+- **Tests ship with the code (user, 2026-12-23).** Every new feature, bug
+  fix, endpoint, page, component or non-trivial behaviour change gets tests
+  in the same change: backend in `tests/test_*.py`, frontend in
+  `web/tests/*.test.ts(x)` (vitest + Testing Library). A bug fix gets a
+  regression test that fails without the fix. No change is "done" without
+  them; stale tests that pin the old behaviour are updated, never deleted to
+  go green.
 - **UI changes follow `docs/ui-guidelines.md`** — clay card shell, the
   canonical `StatTile` (`web/src/components/StatTile.tsx`: tinted icon circle
   + semantic color, no local stat-tile copies), `How`/`Def` explanations for
@@ -58,6 +65,17 @@
 
 ## Verification conventions
 
+- **Automatic test runs (agent — do not wait to be asked).** After any edit
+  to `src/chessstats/**` or `tests/**`, run the touched tests yourself before
+  yielding: `tests/test_<module>.py` for `src/chessstats/<module>.py`, PLUS
+  the transversal files when shared code changes (`db.py`, `api.py`,
+  `core/**`, `analysis.py`, `fairplay.py`, `ingest.py`): `test_api.py`,
+  `test_dashboard.py`, `test_subject.py`, `test_subject_api.py`,
+  `test_backlog.py`. Full suite (`make test`) only for cross-cutting changes
+  or before a multi-file feature is declared done. After any edit to
+  `web/**`: `cd web && npm test` (vitest run; `npm run test:watch` while
+  iterating) and `npx tsc -b`. A failing check is never reported done: fix
+  first, then state the exact command and result.
 - Full suite: `CHESSSTATS_EMBED_URL="" .venv/bin/python -m pytest tests/ -q`
   (~3-4 min). Targeted: the touched test file.
 - Frontend: `cd web && npx tsc --noEmit` must be clean; UI changes get checked

@@ -1,7 +1,7 @@
-// Run: node --test tests/   (npm test)
+// Run: npm test (vitest)
 // Locks the coach-prose ply tokenizer: "ply 19" / "ply24" / "plies 41, 63 and
 // 83" become clickable chips while ordinary words stay plain text.
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { splitPlyRefs } from "../src/lib/plies.ts";
 

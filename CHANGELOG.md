@@ -5,6 +5,21 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-23
+- **Frontend regression suite (vitest + Testing Library)** - `npm test`
+  (`vitest run`; `npm run test:watch`, `make test-web`) replaces the
+  4-file `node --test` runner: 31 files / 366 tests in ~2.5 s covering the
+  app shell, all 12 pages, every shared component, viewer panels
+  (moment card, ply peek, chat, subject check, share card, eval chart,
+  board), stores/i18n and libs — including an endpoint-contract table for
+  all 81 `api.*` methods. Existing `engine`/`flags`/`pgn`/`plies` tests
+  migrated unchanged (plus `gamePgn` coverage). Tests typechecked by
+  `tsc -b`; AGENTS.md now requires tests with every code change and the
+  agent run them after each edit without being asked.
+- **Fixes found by the new tests** - Flag/country-name specials (Wales,
+  Galicia, International) now resolve in the French UI (`useLocale` passes
+  `fr-FR`, the specials map is keyed `fr`); the share card's white/black
+  column no longer splits a two-digit move count ("10" → "1 · 0") thanks
+  to an `Array.isArray` check.
 - **Game page - action row on its own line, grouped, icon buttons** -
   "View on {site}" (was a text link in the title row), "Analyze on
   Lichess", "PGN", "copy PGN" and "Share card" moved into a second action

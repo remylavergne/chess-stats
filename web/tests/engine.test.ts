@@ -1,11 +1,11 @@
-// Run: node --test src/lib/engine.test.ts   (npm test)
+// Run: npm test (vitest)
 // Locks the drill decision (2026-12-07): the engine sequence lives on the
 // card as SAN, computed from the moment's before_fen + stored UCI best_line.
 // The lichess drill imports position + line via /paste?pgn= (re-settled
 // 2026-12-08: user accepted the import-page costs; imports draw White at
 // the bottom). A "Sequence in Lichess" button was tried and removed the
 // same day before this re-settlement.
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { engineLineSan } from "../src/lib/engine.ts";
 

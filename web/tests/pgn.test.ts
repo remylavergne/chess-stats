@@ -1,11 +1,11 @@
-// Run: node --test tests/   (npm test)
+// Run: npm test (vitest)
 // Locks the drill PGN (re-settled 2026-12-08): position + engine line travel
 // to lichess via /paste?pgn= with both names and ratings; numbering must
 // match the full game when the sequence starts mid-game, both sides.
 // The continuation PGN (real game from the moment, same route) is locked below.
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { momentContinuationPgn, momentPuzzlePgn } from "../src/lib/pgn.ts";
+import { gamePgn, momentContinuationPgn, momentPuzzlePgn } from "../src/lib/pgn.ts";
 
 const W = "4k3/8/8/8/8/8/8/4K3 w - -";
 const B = "4k3/8/8/8/8/8/8/4K3 b - -";
@@ -75,4 +75,82 @@ test("continuation: 4-field FEN gets the counter; unknown result stays *; no Elo
 
 test("continuation: no moves after the moment yields null", () => {
   assert.equal(momentContinuationPgn(W, [], "white", undefined), null);
+});
+
+test("gamePgn: headers, time control, result, opening and move tokens", () => {
+  const fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  const a = {
+    game_id: 77, source: "chesscom", url: null, start_utc: Date.UTC(2026, 4, 29, 14, 5, 9),
+    time_class: "blitz", time_control: "180+2", rated: 1,
+    players: { white: { name: "Alice" }, black: { name: "Bob" } },
+    result: "white", opening: { eco: "C20", name: "King's Pawn Game" },
+    start_fen: fen,
+    moves: [{ ply: 0, san: "e4" }, { ply: 1, san: "e5" }, { ply: 2, san: "Nf3" }],
+  } as unknown as Parameters<typeof gamePgn>[0];
+  const pgn = gamePgn(a);
+  assert.ok(pgn.includes(`[Event "ChessStats game 77"]`));
+  assert.ok(pgn.includes(`[Site "chess.com"]`));
+  assert.ok(pgn.includes(`[UTCDate "2026-05-29"]`));
+  assert.ok(pgn.includes(`[UTCTime "14:05:09"]`));
+  assert.ok(pgn.includes(`[TimeControl "blitz+3+2"]`));
+  assert.ok(pgn.includes(`[Round "rated"]`));
+  assert.ok(pgn.includes(`[White "Alice"]`));
+  assert.ok(pgn.includes(`[Black "Bob"]`));
+  assert.ok(pgn.includes(`[Result "1-0"]`));
+  assert.ok(pgn.includes(`[ECO "C20"]`));
+  assert.ok(pgn.includes(`[Opening "King's Pawn Game"]`));
+  assert.ok(!pgn.includes(`[SetUp`));
+  assert.ok(pgn.endsWith("\n\n1. e4 e5 2. Nf3 1-0\n"));
+});
+
+test("gamePgn: non-standard start FEN gets SetUp+FEN; lichess URL fallback; raw daily TC", () => {
+  const custom = "4k3/8/8/8/8/8/8/4K3 w - - 0 30";
+  const a = {
+    game_id: 5, source: "lichess", url: "https://lichess.org/abcd", start_utc: null,
+    time_class: "daily", time_control: "1/259200", rated: 0,
+    players: { white: null, black: null }, result: "draw", opening: null,
+    start_fen: custom,
+    moves: [{ ply: 0, san: "Ke2" }],
+  } as unknown as Parameters<typeof gamePgn>[0];
+  const pgn = gamePgn(a);
+  assert.ok(pgn.includes(`[Site "https://lichess.org/abcd"]`));
+  assert.ok(!pgn.includes("[UTCDate"));
+  assert.ok(pgn.includes(`[TimeControl "1/259200"]`));
+  assert.ok(pgn.includes(`[Round "casual"]`));
+  assert.ok(pgn.includes(`[White "White"]`));
+  assert.ok(pgn.includes(`[Black "Black"]`));
+  assert.ok(pgn.includes(`[Result "1/2-1/2"]`));
+  assert.ok(pgn.includes(`[SetUp "1"]`));
+  assert.ok(pgn.includes(`[FEN "${custom}"]`));
+  assert.ok(pgn.includes("30. Ke2 1/2-1/2"));
+});
+
+test("gamePgn: lichess site fallback, missing time class, invalid move stops the replay", () => {
+  const fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  const a = {
+    game_id: 9, source: "lichess", url: null, start_utc: null,
+    time_class: "", time_control: null, rated: null,
+    players: {}, result: "white", opening: null, start_fen: fen,
+    moves: [{ ply: 0, san: "e4" }, { ply: 1, san: "ILegal" }, { ply: 2, san: "Nf3" }],
+  } as unknown as Parameters<typeof gamePgn>[0];
+  const pgn = gamePgn(a);
+  assert.ok(pgn.includes(`[Site "lichess.org"]`));
+  assert.ok(!pgn.includes("[TimeControl"));
+  assert.ok(!pgn.includes("[Round"));
+  assert.ok(pgn.includes(`[White "White"]`));
+  assert.ok(pgn.endsWith("1. e4 1-0\n"));
+});
+
+test("gamePgn: unknown result falls back to *, seconds TC without increment", () => {
+  const fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  const a = {
+    game_id: 3, source: "chesscom", url: null, start_utc: null,
+    time_class: "bullet", time_control: "60", rated: 1,
+    players: { white: { name: "A" }, black: { name: "B" } },
+    result: null, opening: null, start_fen: fen, moves: [],
+  } as unknown as Parameters<typeof gamePgn>[0];
+  const pgn = gamePgn(a);
+  assert.ok(pgn.includes(`[TimeControl "bullet+1+0"]`));
+  assert.ok(pgn.includes(`[Result "*"]`));
+  assert.ok(pgn.endsWith(" *\n"));
 });

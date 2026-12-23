@@ -47,7 +47,9 @@ export function flagBadge(code?: string | null): string | null {
 export function countryName(code: string, locale: string): string {
   const upper = code.toUpperCase();
   const special = SPECIAL[upper];
-  if (special) return special.name[locale] ?? special.name.en ?? upper;
+  // callers pass BCP-47 tags ("fr-FR" from useLocale); the specials are
+  // keyed by bare language ("fr", "en")
+  if (special) return special.name[locale] ?? special.name[locale.split("-")[0]] ?? special.name.en ?? upper;
   try {
     return new Intl.DisplayNames([locale], { type: "region" }).of(upper) ?? upper;
   } catch {
