@@ -5,6 +5,23 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-23
+- **Cheat-simulator bench** (`scripts/cheat_sim_bench.py`) — replays the
+  public `Eugenenoble2005/chesscheat` browser-extension policy on positions
+  from the fair-play reference pool and scores the simulated player through
+  the real pipeline (`_slot_stats`/`_score`, strict + loose, cheat fractions
+  25/50/75/100 %). The extension builds a FEN without castling/en-passant
+  rights and sends `go wtime 300000 btime 300000 winc 2000 binc 2000` on
+  every move (its `go depth` line is single-quoted and ignored). Bench on
+  60 reference slots (2 213 contested midgame moves): the tool move loses
+  ≤ 0.02 win chance on 91.9 % of moves (median perfect_rate 0.92, median
+  midgame accuracy 94.1). At 100 % tool use strict flags 88 % of slots
+  (watch+, vs 12 % on the same 60 honest slots) and 27 % reach suspicious+
+  (vs 0 %); loose 95 % / 90 %. At 50 % tool use strict is back at the
+  honest baseline (22 %), so ≥ ~75 % of moves must be tool-driven for
+  strict. Castling-stripped FENs change ~2 % of moves (top-1 was a castle
+  in 8 / 2 213); no bot-shape signal fires (engine think time 10–71 s →
+  CV ≈ pool median; timing rho ≈ 0 = pool median; burst 0; top3_share
+  undefined with 92 % perfect moves). Read-only DB (`mode=ro`).
 - **Subject check — the standout star explained** —
   a legend under "Per-game verdicts" now says what the ☆ means
   (a game beyond the top 5% of the rating band, by midgame accuracy or
