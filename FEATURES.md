@@ -216,7 +216,11 @@ Dates refer to when it shipped (see CHANGELOG.md).
   own reference pool banded to ±300 Elo around them (a too-thin band skips
   the band-relative signals rather than falling back to the global pool,
   which is low-Elo-dominated and would inflate mid/high-rated opponents):
-  accuracy tail, engine-perfect rate, metronome clock
+  accuracy tail, engine-perfect rate, Maia-3 agreement at rating (share of
+  contested moves equal to Maia-3's top-1 move for the player's rating — a
+  human-move model; catches "move at your rating" helpers like ATLAS's blue
+  arrow — needs the Maia-3 prediction cache, see `docs/fairplay.md`),
+  metronome clock
   (per-move TIME SPENT — chess.com only ships the remaining clock, so spend
   is derived; daily games have no running clock, so their spend is the raw
   elapsed time), fast perfect-move bursts, two bot-shape signals gated
@@ -247,7 +251,7 @@ Dates refer to when it shipped (see CHANGELOG.md).
   suspicious-or-worse opponent count) that makes the suspicion system
   legible to a non-expert: an always-visible honest intro ("heuristics,
   not proof — a player is only flagged when several signals combine"), a
-  collapsible glossary explaining each of the seven signals in plain
+  collapsible glossary explaining each of the eight signals in plain
   words, the analyzed-game level distribution, the flagged games (date,
   opponent, rating, the signals that fired as chips — click to open the
   game) and the repeat suspects, expandable to their games. One batch

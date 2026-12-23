@@ -40,8 +40,8 @@ import sqlite3
 import statistics
 
 from . import fairplay
-from .fairplay import (BAND_ELO, DECISIVE_DIFF, MIN_BAND_SLOTS, _band_ref,
-                       _level, _score, _slot_stats)
+from .fairplay import (BAND_ELO, DECISIVE_DIFF, MIN_BAND_SLOTS, _attach_maia,
+                       _band_ref, _level, _score, _slot_stats)
 
 # minimum counted decisions for a sample verdict at all (Regan practice, as
 # the public detectors apply it): below this, chance produces spectacular
@@ -126,11 +126,12 @@ def _labeled_slots(conn: sqlite3.Connection, policy: str,
                WHERE m.game_id IN ({q})
                ORDER BY m.game_id, m.ply""", (pol["id"], *gids)):
         d = dict(r)
-        pid, run = d.pop("pid"), d.pop("run")
+        pid, run = d["pid"], d.pop("run")   # keep pid: _attach_maia keys on it
         for mp in (1, 2, 3):        # engine lines of the labeled run
             e = ev.get((pid, run, mp))
             d[f"cp{mp}"], d[f"mate{mp}"], d[f"pv{mp}"] = e if e else (None,) * 3
         out.setdefault((d["gid"], d["color"]), []).append(d)
+    _attach_maia(conn, out)
     return out
 
 

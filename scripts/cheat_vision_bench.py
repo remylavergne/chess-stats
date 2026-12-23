@@ -96,7 +96,7 @@ def fetch_slot(conn, pol_id: int, gid: int, color: str) -> list[dict]:
     want_even = 1 if color == "white" else 0
     rows = conn.execute(
         """SELECT m.id AS mid, m.ply, m.uci, m.played_position_id AS pid,
-                  pp.piece_count, pp.fen, ml.eval_run_id AS run,
+                  pp.piece_count, pp.fen, ml.eval_run_id AS run, m.clock_ms,
                   ml.wc_before, ml.wc_after, ml.wc_loss, ml.is_only_move
            FROM move m
            JOIN position pp ON pp.id = m.played_position_id
@@ -118,6 +118,7 @@ def fetch_slot(conn, pol_id: int, gid: int, color: str) -> list[dict]:
     for r in rows:
         d = {"mid": r["mid"], "ply": r["ply"], "uci": r["uci"], "pid": r["pid"],
              "run": r["run"], "fen": r["fen"], "piece_count": r["piece_count"],
+             "clock_ms": r["clock_ms"],
              "time_class": game["time_class"], "wc_before": r["wc_before"],
              "wc_after": r["wc_after"], "wc_loss": r["wc_loss"],
              "is_only_move": bool(r["is_only_move"])}

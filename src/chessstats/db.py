@@ -314,6 +314,18 @@ CREATE TABLE IF NOT EXISTS nav_seen (
     seen_utc       INTEGER NOT NULL,
     PRIMARY KEY (self_player_id, badge)
 );""",
+    "maia_move": """
+CREATE TABLE IF NOT EXISTS maia_move (
+    position_id INTEGER NOT NULL REFERENCES position(id),
+    model       TEXT NOT NULL,           -- 'maia3-5m' (CSSLab/maia3 5M)
+    self_elo    INTEGER NOT NULL,        -- rating the mover was conditioned on
+    oppo_elo    INTEGER NOT NULL,        -- rating the opponent was conditioned on
+    top1_uci    TEXT NOT NULL,           -- Maia's single most likely move
+    top1_prob   REAL,
+    top3_uci    TEXT,                    -- space-separated, up to 3 uci
+    created_utc INTEGER NOT NULL,
+    PRIMARY KEY (position_id, model, self_elo, oppo_elo)
+);""",
 }
 
 
