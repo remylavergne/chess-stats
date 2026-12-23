@@ -5,6 +5,16 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-23
+- **Unrated games: fetched + TYPE filter** - unrated games (chess.com
+  `rated=false`, e.g. the 3 rapid games vs L_R13469 played after the last
+  auto-sync) are ingested and analyzed like any other game; the sync job
+  fetched the 3 missing ones (ids 2894-2896). The games page got a TYPE
+  chip (all / rated / unrated): `/games` and `/games/count` accept
+  `rated=rated|unrated` (unrated = `rated=0` OR NULL - the feed did not
+  mark it rated - and it composes with the OPP flagged/clear path); unrated
+  cards carry an UNRATED tag next to the speed badge; the filter persists
+  (`chessstats.games.rated`) and is cleared by "✕ clear all". Test
+  `test_games_rated_unrated_filter` (partition + counts sum to the total).
 - **Opponent flags back after syncs + on the share card PNG** - flags had
   vanished before the names of every opponent met after the one-off country
   backfill (new players are inserted with country NULL and nothing fetched

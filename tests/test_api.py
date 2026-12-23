@@ -318,6 +318,51 @@ def test_games_daily_visible_unfiltered_and_counted(client):
         conn.close()
 
 
+def test_games_rated_unrated_filter(client):
+    """The TYPE chips: rated / unrated partition the games list (a NULL
+    rated flag counts as unrated - the feed did not mark it rated) and the
+    per-class counts add up to the unfiltered total."""
+    c, db = client
+    conn = open_db(db)
+    pid = conn.execute("SELECT self_player_id FROM account WHERE username=?",
+                       (USERNAME,)).fetchone()[0]
+    now = int(time.time() * 1000)
+    for gid, rated in ((99011, 1), (99012, 0), (99013, None)):
+        conn.execute(
+            "INSERT INTO game (id, source, source_game_id, rules, time_class,"
+            " time_control, start_utc, end_utc, result, rated)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (gid, "chesscom", f"rated-filter-{gid}", "chess", "rapid",
+             "600", now - 7_200_000, now - 3_600_000, "white", rated))
+        conn.execute("INSERT INTO game_player (game_id, player_id, color)"
+                     " VALUES (?,?,?)", (gid, pid, "white"))
+    conn.commit()
+    try:
+        rated = [r["id"] for r in c.get("/games", params={
+            "account": USERNAME, "rated": "rated", "limit": 500}).json()]
+        unrated = [r["id"] for r in c.get("/games", params={
+            "account": USERNAME, "rated": "unrated", "limit": 500}).json()]
+        assert 99011 in rated and 99012 not in rated and 99013 not in rated
+        assert 99012 in unrated and 99013 in unrated and 99011 not in unrated
+        total = c.get("/games/count",
+                      params={"account": USERNAME}).json()["count"]
+        nr = c.get("/games/count", params={
+            "account": USERNAME, "rated": "rated"}).json()["filtered"]
+        nu = c.get("/games/count", params={
+            "account": USERNAME, "rated": "unrated"}).json()["filtered"]
+        assert nr + nu == total
+        assert nr >= 1 and nu >= 2
+        # the OPP flagged/clear path must not blow up with the chip
+        r = c.get("/games", params={"account": USERNAME, "flag": "flagged",
+                                    "rated": "unrated"})
+        assert r.status_code == 200 and 99012 not in [x["id"] for x in r.json()]
+    finally:
+        conn.execute("DELETE FROM game_player WHERE game_id IN (99011,99012,99013)")
+        conn.execute("DELETE FROM game WHERE id IN (99011,99012,99013)")
+        conn.commit()
+        conn.close()
+
+
 def test_games_flag_closed_and_gone(client):
     """The OPP chips closed/gone filter by the opponent account-watch status
     (regression: server-side pagination dropped the client-side predicates,

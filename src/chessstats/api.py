@@ -515,12 +515,13 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         debrief: str = "all",
         seen: str = "all",
         fav: str = "all",
+        rated: str = "all",
         q: Optional[str] = None,
         conn: sqlite3.Connection = Depends(get_conn),
     ) -> list[dict]:
         where, params, me = _game_list_where(conn, account, time_class, site,
                                              result, analysis, debrief, seen,
-                                             fav, q, flag)
+                                             fav, q, flag, rated)
         clause = ("WHERE " + " AND ".join(where)) if where else ""
         if flag in ("flagged", "clear"):
             # the fair-play verdict is an engine judgment computed in Python:
@@ -528,7 +529,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             # already in end_utc DESC order)
             page_ids = _game_flagged_clear_ids(conn, account, time_class, site,
                                                result, analysis, debrief, seen,
-                                               fav, q, policy, flag)
+                                               fav, q, policy, flag, rated)
             page_ids = page_ids[offset:offset + limit]
             if not page_ids:
                 return []
@@ -666,6 +667,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         debrief: str = "all",
         seen: str = "all",
         fav: str = "all",
+        rated: str = "all",
         q: Optional[str] = None,
         policy: str = "chesscom_like_v2",
         conn: sqlite3.Connection = Depends(get_conn),
@@ -675,12 +677,12 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         `filtered` drives pagination, `unseen`/`faved` are the two badges."""
         where, params, me = _game_list_where(conn, account, time_class, site,
                                              result, analysis, debrief, seen,
-                                             fav, q, flag)
+                                             fav, q, flag, rated)
         if flag in ("flagged", "clear"):
             filtered = len(_game_flagged_clear_ids(conn, account, time_class,
                                                    site, result, analysis,
                                                    debrief, seen, fav, q,
-                                                   policy, flag))
+                                                   policy, flag, rated))
         else:
             clause = ("WHERE " + " AND ".join(where)) if where else ""
             filtered = conn.execute(
@@ -2689,7 +2691,7 @@ def _game_scope(conn: sqlite3.Connection, account: Optional[str],
 def _game_list_where(conn: sqlite3.Connection, account: Optional[str],
                      time_class: Optional[str], site: str, result: str,
                      analysis: str, debrief: str, seen: str, fav: str,
-                     q: Optional[str], flag: str = "all"):
+                     q: Optional[str], flag: str = "all", rated: str = "all"):
     """WHERE fragments for the games-page chips on top of _game_scope.
     fair-play flagged/clear is NOT handled here — its level is a Python-side
     engine verdict (see _game_flagged_clear_ids). Param order matches
@@ -2698,6 +2700,12 @@ def _game_list_where(conn: sqlite3.Connection, account: Optional[str],
     if site and site != "all":
         where.append("g.source=?")
         params.append(site)
+    if rated == "rated":
+        where.append("g.rated=1")
+    elif rated == "unrated":
+        # NULL = the feed gave no rated flag (some old imports / variants):
+        # not a rated game, so it belongs with the unrated ones
+        where.append("COALESCE(g.rated,0)=0")
     if flag in ("closed", "gone"):
         # opponent account watch (Settings): the opponent player row of the
         # game (account_id NULL, same join as the card badge) has that status
@@ -2765,7 +2773,8 @@ def _game_list_where(conn: sqlite3.Connection, account: Optional[str],
 def _game_flagged_clear_ids(conn: sqlite3.Connection, account: Optional[str],
                             time_class: Optional[str], site: str, result: str,
                             analysis: str, debrief: str, seen: str, fav: str,
-                            q: Optional[str], policy: str, want: str) -> list:
+                            q: Optional[str], policy: str, want: str,
+                            rated: str = "all") -> list:
     """Ids of the games matching the non-flag chips AND the fair-play verdict
     `want` ("flagged" = watch-or-worse, "clear" = clean). The level is an
     engine-outlier verdict computed in Python, so this pulls the candidate
@@ -2776,7 +2785,7 @@ def _game_flagged_clear_ids(conn: sqlite3.Connection, account: Optional[str],
     """
     where, params, me = _game_list_where(conn, account, time_class, site,
                                          result, analysis, debrief, seen,
-                                         fav, q)
+                                         fav, q, "all", rated)
     clause = ("WHERE " + " AND ".join(where)) if where else ""
     rows = conn.execute(
         f"SELECT g.id AS id,"
