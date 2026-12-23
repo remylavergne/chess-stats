@@ -4,6 +4,14 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-23
+- **Subject check — the standout star explained** —
+  a legend under "Per-game verdicts" now says what the ☆ means
+  (a game beyond the top 5% of the rating band, by midgame accuracy or
+  perfect rate — not a suspicion signal), and hovering the star shows
+  the number that crossed the threshold, e.g. "outstanding: midgame
+  accuracy 87.3% ≥ 85.2% (top 5% of the ±300 Elo band)".
+
 ## 2026-12-22
 - **Daily games show time spent on the move, not a fake clock** —
   chess.com daily games have no running clock: `[%clk]` there is the

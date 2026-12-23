@@ -53,6 +53,14 @@ registerFr({
   "of the reference pool's judged games reach watch+ under the same profile":
     "des parties jugées du pool de référence atteignent « à surveiller » ou plus avec le même profil",
   "Per-game verdicts": "Verdicts par partie",
+  "☆ standout — a game beyond the top 5% of the rating band (midgame accuracy or perfect rate); not a suspicion signal":
+    "☆ marquante — une partie au-delà du top 5 % de la bande de rating (précision milieu ou coups parfaits) ; pas un signal de suspicion",
+  "outstanding: {why}": "marquante : {why}",
+  "standout": "marquante",
+  "midgame accuracy {value}% ≥ {cut}% (top 5% of the ±{width} Elo band)":
+    "précision milieu {value} % ≥ {cut} % (top 5 % de la bande ±{width} Elo)",
+  "perfect rate {value}% ≥ {cut}% (top 5% of the ±{width} Elo band)":
+    "coups parfaits {value} % ≥ {cut} % (top 5 % de la bande ±{width} Elo)",
   "no games found for this player": "aucune partie trouvée pour ce joueur",
   "not analyzed yet": "pas encore analysée",
   "open game": "ouvrir la partie",
@@ -358,9 +366,16 @@ function ReportView({ report, standoutIds, onOpenGame, onRecheck }: {
 
       {/* per-game rows */}
       <div>
-        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          {t("Per-game verdicts")}
-        </p>
+        <div className="mb-1 flex items-baseline justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {t("Per-game verdicts")}
+          </p>
+          {r.standouts.length > 0 && (
+            <p className="text-right text-[10px] text-muted-foreground">
+              {t("☆ standout — a game beyond the top 5% of the rating band (midgame accuracy or perfect rate); not a suspicion signal")}
+            </p>
+          )}
+        </div>
         {r.per_game.length === 0 && (
           <p className="text-xs text-muted-foreground">{t("no games found for this player")}</p>
         )}
@@ -376,7 +391,27 @@ function ReportView({ report, standoutIds, onOpenGame, onRecheck }: {
                 {g.time_class && ` · ${g.time_class}`}
               </button>
               {standoutIds.has(g.game_id) && (
-                <Star className="size-3 shrink-0 text-[var(--warning)]" />
+                <span className="inline-flex shrink-0" role="img"
+                      aria-label={t("standout")}
+                      title={t("outstanding: {why}", {
+                        why: [
+                          r.standout_cut.acc != null && g.midgame_acc != null
+                            && g.midgame_acc >= r.standout_cut.acc
+                            ? t("midgame accuracy {value}% ≥ {cut}% (top 5% of the ±{width} Elo band)",
+                                { value: g.midgame_acc, cut: r.standout_cut.acc,
+                                  width: r.band?.width ?? 300 })
+                            : null,
+                          r.standout_cut.perfect != null && g.perfect_rate != null
+                            && g.perfect_rate >= r.standout_cut.perfect
+                            ? t("perfect rate {value}% ≥ {cut}% (top 5% of the ±{width} Elo band)",
+                                { value: Math.round(g.perfect_rate * 1000) / 10,
+                                  cut: Math.round(r.standout_cut.perfect * 1000) / 10,
+                                  width: r.band?.width ?? 300 })
+                            : null,
+                        ].filter(Boolean).join(" · "),
+                      })}>
+                  <Star className="size-3 text-[var(--warning)]" />
+                </span>
               )}
               {g.analyzed ? (
                 <>
