@@ -52,10 +52,10 @@ signals → percentiles → points → level (strict pass + loose pass)
 | `midgame_accuracy` | accuracy over contested non-forced midgame moves | **rating band** (±300 Elo) | the accuracy tail = engine-level play at that rating |
 | `perfect_rate` | share of contested moves within 0.02 win chance of the top move | **rating band** | top tail p95 / p99 |
 | `maia_agreement` | share of contested moves that are **Maia-3's top-1 move for the player's rating** (a human-move model) | **rating band** | catches "move at your rating" helpers; honest players ~2 in 5, a cheater following the arrow nearly 100 %; ≥24 moves with a prediction |
-| `flat_clock` | per-move **time spent** CV (stdev / mean) | whole pool | robotic, position-independent timing; needs ≥16 moves; known platform bots skipped |
-| `fast_perfect_burst` | longest run of consecutive <2.5 s perfect contested moves | whole pool | 3+ / 4+ in a row; prep looks like this too |
-| `timing_vs_difficulty` (bot-shape, **gated**) | Spearman ρ between time spent and position difficulty (top1–top2 margin in cp) | whole pool | humans slow down when the top choices are close; an auto-bot's delay ignores difficulty (ρ≈0). Only scored when engine-level quality is already shown (p95+). |
-| `engine_line_deviation` (bot-shape, **gated**) | share of non-perfect moves that are still in the engine's top-3 | whole pool | MultiPV-style "human-like" picks stay inside engine lines; human blunders leave them. Same quality gate. |
+| `flat_clock` | per-move **time spent** CV (stdev / mean) | **rating band** (fallback: whole pool) | robotic, position-independent timing; needs ≥16 moves; known platform bots skipped. CV drifts with rating (median 0.84 at 400 → 1.14 at 2200), so the band is the honest comparator. |
+| `fast_perfect_burst` | longest run of consecutive <2.5 s perfect contested moves | **rating band** (fallback: whole pool) | 3+ / 4+ in a row; prep looks like this too. Bursts are rarer at low rating (p95 = 2 at 400 → 6 at 2200). |
+| `timing_vs_difficulty` (bot-shape, **gated**) | Spearman ρ between time spent and position difficulty (top1–top2 margin in cp) | whole pool (rating-neutral) | humans slow down when the top choices are close; an auto-bot's delay ignores difficulty (ρ≈0). Only scored when engine-level quality is already shown (p95+). |
+| `engine_line_deviation` (bot-shape, **gated**) | share of non-perfect moves that are still in the engine's top-3 | **rating band** (fallback: whole pool) | MultiPV-style "human-like" picks stay inside engine lines; human blunders leave them. Same quality gate; the share drifts with rating (p95 0.47 at 400 → 0.67 at 2200). |
 | `rating_plausibility` (absolute) | sub-600 opponent whose accuracy or perfect rate tops the 99th percentile of the thick sub-500 pool | absolute ceiling | doesn't need a peer band; a low-rated player playing past what that rating produces |
 
 **Maia-3 predictions (`maia_move` table).** `maia_agreement` needs, per
@@ -110,11 +110,26 @@ database: your own games + the Lichess sample). A signal contributes `+1`
   **Lichess open-database sample** (CC0): 200 games per 200-Elo band from 400
   up, real-time rated only (blitz/rapid), marked `is_reference = 1`, analysed
   with the same pipeline. ~5.2k judgeable slots in the full library today.
-- **Rating band** = slots within ±300 Elo of the player. If the band has fewer
-  than 40 judgeable slots (or the rating is unknown) the band-relative signals
-  are **skipped** rather than falling back to the global pool (which is
-  low-Elo-dominated and would inflate a stronger player's percentiles).
-  Clock/burst (global) and `rating_plausibility` still apply.
+- **Rating band** = slots within ±300 Elo of the player. Every rating-sensitive
+  signal is banded: accuracy, perfect rate, Maia agreement, clock flatness
+  (CV), fast-perfect bursts and engine-line share. If the band has fewer than
+  40 judgeable slots (or the rating is unknown) the band-relative quality
+  signals and the bot-shape gate are **skipped** rather than falling back to
+  the global pool (which is low-Elo-dominated and would inflate a stronger
+  player's percentiles); clock/burst/top-3 keep the global reference for
+  that slot (and `rating_plausibility` still applies). Per-signal: a band
+  array thinner than 40 (e.g. few slots with clocks or MultiPV deviations)
+  falls back to the global array for that signal only. `timing_vs_difficulty`
+  (ρ) shows no rating drift (p5 ≈ −0.40 in every band) and stays global.
+- **Measured drift that motivated the banding** (pool of 2026-12-23):
+  `clock_cv` p5 / p50: 0.576 / 0.844 (400±300) → 0.549 / 0.874 (1000±300) →
+  0.657 / 1.135 (2200±300); `burst` p95: 2 / 3 / 6; `top3_share` p95: 0.474 /
+  0.545 / 0.667. With a global reference, a normal 2200 slot with burst 4–5
+  or top-3 share 0.58–0.66 was flagged (global p95 4 / 0.583) and its
+  `flat_clock` was nearly dead (needed CV < 0.584 vs local p5 0.657).
+  After banding (strict): watch+ 552 → 541 of 5186 slots; in the 1800+ bands
+  watch 178 → 147 and suspicious 15 → 8; in the <600 band watch 97 → 143
+  (low-Elo bursts of 3 are now judged against low-Elo peers, whose p95 is 2).
 - **Lichess ratings start at 400**, so the 0–399 band is always library-only.
 - Subject-check games are third-party samples: they never enter the pool
   (`POOL_GAME_COND` keeps them out).

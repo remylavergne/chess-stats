@@ -58,9 +58,62 @@ def test_band_ref_full_band_restricts_and_describes():
     # acc/perfect restricted to the in-band slots only
     assert ref["acc"] == [80.0] * 50
     assert ref["perfect"] == [0.5] * 50
-    # cv / burst / perfect_share are copied from the global reference
+    # these synthetic slots carry no cv/burst/top3 -> the thin signal arrays
+    # keep the global reference; perfect_share is copied too
     assert ref["cv"] is g["cv"] and ref["burst"] is g["burst"]
+    assert ref["top3"] is g["top3"] and ref["rho"] is g["rho"]
     assert ref["perfect_share"] == 0.25
+
+
+def _band_stats(entries):
+    """entries: (rating, acc, perfect, cv, burst, top3) -> slot dicts."""
+    return {(i, "white"): {"rating": r, "midgame_acc": a, "perfect_rate": p,
+                           "clock_cv": cv, "burst": b, "top3_share": t}
+            for i, (r, a, p, cv, b, t) in enumerate(entries)}
+
+
+def test_band_ref_bands_clock_burst_and_top3():
+    """The rating-sensitive shape signals follow the band too: in-band
+    high-Elo slots (slow clock, bursts, engine lines) must not be compared
+    against the low-Elo-leaning global pool. timing_vs_difficulty is
+    rating-neutral and stays global."""
+    g = _global_ref([0.6], [0], rho=[0.0], top3=[0.2])
+    inb = [(1000, 80.0, 0.5, 1.2, 5, 0.6)] * MIN_BAND_SLOTS
+    out = [(400, 60.0, 0.3, 0.7, 0, 0.2)] * MIN_BAND_SLOTS
+    ref, desc = _band_ref(_band_stats(inb + out), 1000, g)
+    assert desc is not None
+    assert ref["cv"] == [1.2] * MIN_BAND_SLOTS      # banded, not global
+    assert ref["burst"] == [5] * MIN_BAND_SLOTS
+    assert ref["top3"] == [0.6] * MIN_BAND_SLOTS
+    assert ref["rho"] is g["rho"]                    # rating-neutral: global
+
+
+def test_band_ref_thin_shape_arrays_keep_global_per_signal():
+    g = _global_ref([0.6], [0, 1], rho=[0.0], top3=[0.2])
+    # acc/perfect fill the band, but only 3 slots carry cv/burst/top3
+    entries = ([(1000, 80.0, 0.5, 1.2, 5, 0.6)] * 3
+               + [(1000, 80.0, 0.5, None, None, None)] * (MIN_BAND_SLOTS - 3))
+    ref, desc = _band_ref(_band_stats(entries), 1000, g)
+    assert desc is not None
+    assert ref["cv"] is g["cv"] and ref["burst"] is g["burst"]
+    assert ref["top3"] is g["top3"]
+
+
+def test_score_burst_uses_the_rating_band_not_the_global_pool():
+    """A 2200 opponent with burst 4 is at the global 95th percentile (the
+    pool leans low-Elo) but ordinary for 2200: the banded reference must
+    not flag it."""
+    g = _global_ref([0.6], [0] * 19 + [10], rho=[0.0], top3=[0.5])
+    entries = ([(2200, 70.0, 0.6, 1.0, 2, 0.5)] * 37
+               + [(2200, 70.0, 0.6, 1.0, 6, 0.5)] * 3)
+    bref, bdesc = _band_ref(_band_stats(entries), 2200, g)
+    st = {"midgame_acc": None, "perfect_rate": None, "clock_cv": None,
+          "burst": 4, "timing_rho": None, "top3_share": None, "rating": 2200}
+    _, sig_g = _score(st, g, band_ok=True)          # global: 4 = p95 -> mild
+    assert next(s for s in sig_g if s["key"] == "fast_perfect_burst")["verdict"] == "mild"
+    pts_b, sig_b = _score(st, bref, band_ok=bdesc is not None)
+    assert next(s for s in sig_b if s["key"] == "fast_perfect_burst")["verdict"] == "normal"
+    assert pts_b == 0
 
 
 def test_band_ref_edge_is_inclusive_beyond_is_not():
