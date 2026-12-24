@@ -204,14 +204,16 @@ const db: DbLocation = {
   redirected: false,
 };
 
-function renderPage(props: { user?: string; profileName?: string | null } = {}) {
-  const { user = "alice", profileName } = props;
+function renderPage(props: {
+  user?: string; profileName?: string | null; focusSection?: string | null;
+} = {}) {
+  const { user = "alice", profileName, focusSection } = props;
   const onAccounts = vi.fn();
   const onRenamed = vi.fn();
   const utils = render(
     <LangProvider>
       <SettingsPage user={user} onAccounts={onAccounts} onRenamed={onRenamed}
-                    profileName={profileName} />
+                    profileName={profileName} focusSection={focusSection} />
     </LangProvider>,
   );
   return { ...utils, onAccounts, onRenamed };
@@ -469,6 +471,21 @@ describe("SettingsPage", () => {
 });
 
 describe("SettingsPage sections and navigation", () => {
+  test("focusSection deep-links to the card once settings load", async () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      value: scrollIntoView, configurable: true, writable: true,
+    });
+    renderPage({ focusSection: "reference" });
+    await screen.findByText("Reference pool — fair-play baseline");
+    await waitFor(() => {
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "auto", block: "start" });
+    });
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
+    expect(within(nav).getByRole("link", { name: "Reference pool" }))
+      .toHaveAttribute("aria-current", "true");
+  });
+
   test("section links scroll to the card and scroll-spy marks the active section", async () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(Element.prototype, "scrollIntoView", {

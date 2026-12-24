@@ -330,7 +330,12 @@ Dates refer to when it shipped (see CHANGELOG.md).
   for an update. Built on demand with `python -m chessstats.reference`
   (a few hundred MB of one monthly dump, then Stockfish), cached and
   resumable; a band that cannot be filled is topped up from the other time
-  class. The ±300 Elo rating band is recomputed per game, so a player's
+  class. While the build runs, a global bottom-right chip shows its
+  percentage (or the current step before batches) on every screen,
+  survives reload/navigation and clicks through to Settings → Reference
+  pool; completion or failure raises a toast. Workers default to every
+  logical CPU (`CHESSSTATS_SF_WORKERS` overrides).
+  The ±300 Elo rating band is recomputed per game, so a player's
   rating evolution is followed without rebuilding. Removing the sample again:
   `python -m chessstats.reference --purge` (or the Settings card, which
   shows the split and a two-step Remove button) drops only

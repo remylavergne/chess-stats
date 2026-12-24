@@ -1691,6 +1691,10 @@ def test_reference_status_dismiss_and_build_endpoint(tmp_path, monkeypatch):
 
     def fake_build(db_path, **kwargs):
         calls.append((db_path, kwargs))
+        progress = kwargs.get("progress")
+        if progress:
+            progress("batch 1/2: new=50 analyzed+=50")
+            progress("downloading 10 / 600 MB of 2026-12 dump")
         return {"sample": {"month": "2026-12", "selected": 0},
                 "parsed": 0, "ingested": 0, "analyzed": 0,
                 "elapsed_s": 0.01, "pool": st["pool"]}

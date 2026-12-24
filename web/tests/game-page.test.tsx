@@ -672,6 +672,8 @@ describe("GamePage player cards and subject check", () => {
     }));
     await loaded();
     const bd = screen.getByTestId("fair-play-breakdown");
+    expect(within(bd).getByTestId("fp-breakdown-toggle"))
+      .toHaveAttribute("aria-expanded", "true");
     expect(within(bd).getByText("Fair-play analysis")).toBeInTheDocument();
     expect(within(bd).getByText("opponent · Bob")).toBeInTheDocument();
     expect(within(bd).getByText("you · Alice")).toBeInTheDocument();
@@ -720,6 +722,12 @@ describe("GamePage player cards and subject check", () => {
     }));
     await loaded();
     const bd = screen.getByTestId("fair-play-breakdown");
+    const toggle = within(bd).getByTestId("fp-breakdown-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(bd).getByText("opponent: no flags")).toBeInTheDocument();
+    expect(within(bd).queryByText(/^No flag:/)).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(within(bd).getByText("Fair play: no flags")).toBeInTheDocument();
     expect(within(bd).getByText(
       "No flag: 1 signal(s) sit above their individual threshold (Clock flatness), but they do not meet the quality-evidence bar — isolated timing or move-shape outliers do not make a suspicious pattern.",
@@ -727,6 +735,9 @@ describe("GamePage player cards and subject check", () => {
     const flat = screen.getByTestId("fp-signal-flat_clock");
     expect(within(flat).getByText("isolated")).toBeInTheDocument();
     expect(flat).not.toHaveClass("bg-[var(--warning)]/5");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(bd).queryByText(/^No flag:/)).toBeNull();
   });
 
   test("omits the fair-play breakdown when neither side has a fair-play score", async () => {

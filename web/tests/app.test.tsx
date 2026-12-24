@@ -375,6 +375,30 @@ describe("App shell", () => {
     expect(screen.queryByText("SettingsPageStub")).not.toBeInTheDocument();
   });
 
+  test("global reference build chip persists across tabs and opens settings on click", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    h.referenceStatus.mockResolvedValue({
+      ...refStatus,
+      active_job: {
+        job_id: 44, status: "running",
+        cursor: JSON.stringify({ message: "batch 12/48: new=50" }),
+      },
+    });
+    renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+    const chip = await screen.findByTestId("reference-build-chip");
+    expect(chip).toHaveTextContent("reference sample 25%");
+    expect(chip).toHaveTextContent("batch 12/48");
+
+    // the chip is app-wide: it survives tab navigation
+    await userEvent.click(screen.getByRole("button", { name: "dashboard" }));
+    expect(await screen.findByText("DashboardPageStub")).toBeInTheDocument();
+    expect(screen.getByTestId("reference-build-chip")).toBeInTheDocument();
+
+    await userEvent.click(within(chip).getByRole("button"));
+    expect(await screen.findByText("SettingsPageStub")).toBeInTheDocument();
+  });
+
   test("nav badges display new counts and entering a tab acknowledges them via navSeen", async () => {
     localStorage.setItem("chessstats.user", "alice");
     const badgeResponse: NavBadgesResponse = {

@@ -363,7 +363,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         with _pool_lock:
             if _pool is None:
                 _pool = StockfishPool(
-                    int(os.environ.get("CHESSSTATS_SF_WORKERS", "12")), hash_mb=384)
+                    reference.default_workers(), hash_mb=384)
             return _pool
 
     def get_conn():
@@ -944,9 +944,9 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             jobs.start(job_id)
             def progress(msg: str) -> None:
                 try:
-                    jobs.update_cursor(job_id, {
-                        "message": msg, "updated_utc": int(time.time() * 1000),
-                    })
+                    jobs.update_cursor(
+                        job_id,
+                        reference.progress_cursor(msg, int(time.time() * 1000)))
                 except Exception:
                     pass    # progress is best-effort; never fail the build
             res = reference.build(

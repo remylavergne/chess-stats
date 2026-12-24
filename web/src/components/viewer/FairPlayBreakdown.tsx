@@ -1,3 +1,4 @@
+import { useId, useState } from "react";
 import { type Analysis, type FairPlay, type FairPlayLevel, type FairPlaySignal } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Def, How } from "@/components/How";
@@ -8,10 +9,11 @@ import {
   SIGNAL_NAME,
 } from "@/components/viewer/FairPlayDot";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
-import { ShieldAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, ShieldAlert } from "lucide-react";
 
 registerFr({
   "Fair-play analysis": "Analyse fair-play",
+  "show or hide the fair-play breakdown": "afficher ou masquer le détail fair-play",
   "Same signals and thresholds applied to both sides of this game — a clue to read, never a proof.":
     "Les mêmes signaux et seuils appliqués aux deux camps de cette partie — un indice à lire, jamais une preuve.",
   Signal: "Signal",
@@ -264,15 +266,50 @@ export function FairPlayBreakdown({ a }: { a: Analysis }) {
     ? "sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]"
     : "sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]";
 
+  // Collapsed by default when nothing is flagged (strict or loose pass), so
+  // a clean game stays compact; a flagged side keeps the full breakdown open.
+  const flagged = (fp: FairPlay | null) =>
+    fp != null && fp.level !== "clear" && fp.level !== "unknown";
+  const defaultOpen = entries.some((e) => flagged(e.fp) || flagged(e.loose));
+  const [open, setOpen] = useState(defaultOpen);
+  const bodyId = useId();
+
   return (
     <Card data-testid="fair-play-breakdown">
       <CardHeader className="pb-2">
-        <CardTitle className="flex items-center gap-2 text-sm">
-          <ShieldAlert className="size-4 text-muted-foreground" aria-hidden />
-          {t("Fair-play analysis")}
+        <CardTitle className="text-sm">
+          <button
+            type="button"
+            data-testid="fp-breakdown-toggle"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            title={t("show or hide the fair-play breakdown")}
+            onClick={() => setOpen((v) => !v)}
+            className="flex w-full items-center gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ShieldAlert className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span>{t("Fair-play analysis")}</span>
+            {!open && (
+              <span className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-xs font-normal text-muted-foreground">
+                {entries.map((entry) => (
+                  <span key={entry.role} className="inline-flex items-center gap-1">
+                    <span
+                      className={`inline-block size-2 shrink-0 rounded-full ${FAIR_PLAY_DOT[entry.fp.level]}`}
+                      aria-hidden
+                    />
+                    {roleLabel(entry.role)}: {t(LEVEL_SHORT[entry.fp.level])}
+                  </span>
+                ))}
+              </span>
+            )}
+            {open
+              ? <ChevronDown className="ml-auto size-4 shrink-0 text-muted-foreground" aria-hidden />
+              : <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
+          </button>
         </CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      {open && (
+      <CardContent id={bodyId} className="flex flex-col gap-3">
         <p className="text-xs text-muted-foreground">
           {t("Same signals and thresholds applied to both sides of this game — a clue to read, never a proof.")}
         </p>
@@ -386,6 +423,7 @@ export function FairPlayBreakdown({ a }: { a: Analysis }) {
           })}
         </How>
       </CardContent>
+      )}
     </Card>
   );
 }

@@ -5,6 +5,20 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-24
+- **Reference build progress chip + full-CPU workers**:
+  - global bottom-right chip (`ReferenceBuildIndicator`, docked above the
+    sync badge) shows the running Lichess reference build on every screen
+    and after reload: percentage + mini bar from `batch x/y`, or the raw
+    step (downloading MB / sampling) before batches; clicking opens
+    Settings → Reference pool directly.
+  - completion/failure toast once the job ends (8 s auto-dismiss).
+  - reference-build workers now default to `CHESSSTATS_SF_WORKERS` or every
+    logical CPU (16 on M4 Max: 12 P + 4 E; was hard-coded 12); the download
+    stream and dump sampling report periodic progress messages; `progress_cursor`
+    attaches structured `batch/batches/percent` to batch lines.
+  - tests: backend default workers / sampling + download progress /
+    progress cursor (3 new); frontend indicator (10) + App chip persistence
+    + Settings deep link.
 - **Lichess reference sample: 500/band, first-launch proposal, Settings
   build/update, evolution tracking**:
   - `PER_BAND` raised from 200 to **500** games per 200-Elo band (400+);

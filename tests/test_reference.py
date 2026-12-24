@@ -595,10 +595,12 @@ def test_sample_from_dump_uses_mocks_and_removes_prefix(monkeypatch):
         calls["latest"] = True
         return "2026-10"
 
-    def fake_download(url, max_bytes, dest):
+    def fake_download(url, max_bytes, dest, progress=None):
         calls["download"] = (url, max_bytes, dest)
         tmp_paths.append(dest)
         dest.write_bytes(b"fake")
+        if progress:
+            progress(1234, 1234)
         return 1234
 
     def fake_lines(path):
@@ -620,8 +622,47 @@ def test_sample_from_dump_uses_mocks_and_removes_prefix(monkeypatch):
     assert stats["selected"] == 2
     assert stats["complete"] is False
     assert len(stats["bands"]) == len(reference.BANDS)
+    assert any("downloading" in m for m in progress)
     assert any("downloaded" in m for m in progress)
     assert not tmp_paths[0].exists()       # prefix unlinked
+
+
+def test_sample_from_dump_reports_sampling_progress(monkeypatch):
+    monkeypatch.setattr(reference, "latest_month", lambda: "2026-10")
+    monkeypatch.setattr(reference, "download_slice",
+                        lambda url, max_bytes, dest, progress=None: 1)
+    monkeypatch.setattr(reference, "_decompressed_lines", lambda p: iter([]))
+    monkeypatch.setattr(reference, "iter_blocks",
+                        lambda lines: ("[Event x]\n\n" for _ in range(5001)))
+    progress: list[str] = []
+    reference.sample_from_dump(per_band=1, progress=progress.append)
+    assert any(m.startswith("sampling:") for m in progress)
+
+
+def test_default_workers_env_and_cpu_fallback(monkeypatch):
+    monkeypatch.setenv("CHESSSTATS_SF_WORKERS", "16")
+    assert reference.default_workers() == 16
+    monkeypatch.setenv("CHESSSTATS_SF_WORKERS", "   ")
+    monkeypatch.setattr(reference.os, "cpu_count", lambda: 20)
+    assert reference.default_workers() == 20
+    monkeypatch.delenv("CHESSSTATS_SF_WORKERS", raising=False)
+    assert reference.default_workers() == 20
+    monkeypatch.setattr(reference.os, "cpu_count", lambda: None)
+    assert reference.default_workers() == 12
+    monkeypatch.setenv("CHESSSTATS_SF_WORKERS", "0")
+    assert reference.default_workers() == 1
+
+
+def test_progress_cursor_parses_batches():
+    cur = reference.progress_cursor("batch 3/48: new=50 analyzed+=50", 123)
+    assert cur == {"message": "batch 3/48: new=50 analyzed+=50",
+                   "updated_utc": 123, "batch": 3, "batches": 48, "percent": 6}
+    plain = reference.progress_cursor(
+        "downloading 250 / 600 MB of 2026-12 dump", 5)
+    assert plain == {"message": "downloading 250 / 600 MB of 2026-12 dump",
+                     "updated_utc": 5}
+    zero = reference.progress_cursor("batch 1/0: weird", 1)
+    assert zero["percent"] == 0 and zero["batches"] == 0
 
 
 # ---------------------------------------------------------- pool and purge

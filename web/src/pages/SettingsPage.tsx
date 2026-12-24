@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Coins } from "lucide-react";
 import {
   api, type Account, type BackupFile, type DbLocation, type LlmPrice,
@@ -1221,9 +1221,11 @@ function AccountCard({ user, onAccounts, onRenamed }:
   );
 }
 
-export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
+export function SettingsPage({ user, onAccounts, onRenamed, profileName,
+                             focusSection }:
   { user: string; onAccounts: (a: Account[]) => void;
-    onRenamed?: (name: string) => void; profileName?: string | null }) {
+    onRenamed?: (name: string) => void; profileName?: string | null;
+    focusSection?: string | null }) {
   const t = useT();
   const { lang, setLang } = useLang();
   const [howShown, setHowShown] = usePersistentState("chessstats.how.shown", true);
@@ -1267,6 +1269,28 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName }:
     document.getElementById(`sec-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
     setActiveSection(id);
   };
+
+  // deep link from the global reference-build chip: land on the Reference pool
+  // card once the settings (and therefore the section cards) are rendered.
+  const jumpedSection = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusSection || !s || jumpedSection.current === focusSection) return;
+    jumpedSection.current = focusSection;
+    setActiveSection(focusSection);
+    const land = () =>
+      document.getElementById(`sec-${focusSection}`)?.scrollIntoView?.(
+        { behavior: "auto", block: "start" });
+    land();
+    // cards above finish loading asynchronously and push the target down:
+    // re-align on layout growth during the first seconds after the deep link
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && document.body) {
+      ro = new ResizeObserver(land);
+      ro.observe(document.body);
+    }
+    const stop = window.setTimeout(() => ro?.disconnect(), 4_000);
+    return () => { ro?.disconnect(); window.clearTimeout(stop); };
+  }, [focusSection, s]);
 
   // ?account=: the effective settings of the SIGNED-IN session (account row
   // over the server-wide row) — the page edits the account it shows

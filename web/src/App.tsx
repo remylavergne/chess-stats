@@ -18,6 +18,7 @@ const OpeningsPage = lazy(() => import("@/pages/OpeningsPage").then((m) => ({ de
 import { Segmented } from "@/components/Segmented";
 import { SyncProvider } from "@/components/SyncIndicator";
 import { ReferencePrompt } from "@/components/ReferencePrompt";
+import { ReferenceBuildIndicator } from "@/components/ReferenceBuildIndicator";
 import { BrandLogo } from "@/components/BrandLogo";
 import { SiteIcon, SITE_LABEL } from "@/components/SiteIcon";
 import { Button } from "@/components/ui/button";
@@ -196,6 +197,7 @@ export default function App() {
   const [gameFocusPly, setGameFocusPly] = useState<number | null>(null);
   const [tab, setTab] = useState<"games" | "dashboard" | "journey" | "analysis" | "patterns" | "openings" | "drills" | "coach" | "opponents" | "fairplay" | "settings">("games");
   const [openingFocus, setOpeningFocus] = useState<{ eco: string; name: string } | null>(null);
+  const [settingsSection, setSettingsSection] = useState<string | null>(null);
   // nav badges: number of NEW items since this session last opened the tab
   // (server-side watermark, POST /nav/seen acknowledges on tab entry)
   const [navBad, setNavBad] = useState<Record<NavBadgeKey, number>>({
@@ -305,7 +307,7 @@ export default function App() {
       badgeTitle: t("{count} new suspicious or worse opponent(s)", { count: navBad.fairplay }) },
     { v: "settings", label: t("settings"), icon: iconEl("settings", "size-3.5") },
   ];
-  const pickTab = (v: string) => setTab(v as typeof tab);
+  const pickTab = (v: string) => { setSettingsSection(null); setTab(v as typeof tab); };
 
   if (!user) {
     return (
@@ -397,7 +399,12 @@ export default function App() {
   const noHandles = me != null && !me.chesscom_username && !me.lichess_username;
 
   return (
-    <SyncProvider onDoneClick={() => { setGameId(null); setTab("games"); }}>
+    <SyncProvider
+      onDoneClick={() => { setGameId(null); setTab("games"); }}
+      extra={<ReferenceBuildIndicator
+        onOpenSettings={() => {
+          setGameId(null); setSettingsSection("reference"); setTab("settings");
+        }} />}>
     <div className="min-h-screen">
       {gameId == null ? (
         <>
@@ -587,7 +594,8 @@ export default function App() {
             ) : (
               <SettingsPage user={user} onAccounts={setAccounts}
                             onRenamed={(n) => { setUser(n); localStorage.setItem(LS_KEY, n); }}
-                            profileName={me?.display_name ?? user} />
+                            profileName={me?.display_name ?? user}
+                            focusSection={settingsSection} />
             )}
           </Suspense>
         </>

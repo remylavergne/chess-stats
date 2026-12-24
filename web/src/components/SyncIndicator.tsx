@@ -56,9 +56,10 @@ export function useSync(): SyncCtxValue {
   return c;
 }
 
-export function SyncProvider({ children, onDoneClick }: {
+export function SyncProvider({ children, onDoneClick, extra }: {
   children: ReactNode;
   onDoneClick: () => void;            // navigate to the games list
+  extra?: ReactNode;                  // extra docked status above the chips
 }) {
   const t = useT();
   const [active, setActive] = useState(false);
@@ -136,8 +137,11 @@ export function SyncProvider({ children, onDoneClick }: {
     <SyncCtx.Provider value={{ active, auto, lastCompleted, doneJobId, toast,
                                notifyStarted, reportError, dismissToast }}>
       {children}
-      <SyncChip />
-      <SyncToast onDoneClick={onDoneClick} />
+      <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2">
+        {extra}
+        <SyncChip />
+        <SyncToast onDoneClick={onDoneClick} />
+      </div>
     </SyncCtx.Provider>
   );
 }
@@ -147,7 +151,7 @@ function SyncChip() {
   const t = useT();
   if (!active) return null;
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-full
+    <div className="flex items-center gap-2 rounded-full
                     bg-card px-3 py-1.5 text-sm shadow-clay ring-1 ring-foreground/10"
          role="status" aria-live="polite">
       <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
@@ -169,7 +173,7 @@ function SyncToast({ onDoneClick }: { onDoneClick: () => void }) {
   if (!toast) return null;
   const click = () => { if (toast.navigate) onDoneClick(); dismissToast(); };
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex max-w-[calc(100vw-2rem)] items-center gap-2.5
+    <div className="flex max-w-[calc(100vw-2rem)] items-center gap-2.5
                     rounded-xl bg-card px-3 py-2 text-sm shadow-clay ring-1 ring-foreground/10"
          role={toast.navigate ? "button" : undefined}
          tabIndex={toast.navigate ? 0 : undefined}

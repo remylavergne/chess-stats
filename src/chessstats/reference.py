@@ -119,6 +119,32 @@ def dump_url(month: str) -> str:
             f"lichess_db_standard_rated_{month}.pgn.zst")
 
 
+def default_workers() -> int:
+    """Stockfish worker count when none is passed: CHESSSTATS_SF_WORKERS,
+    else one per logical CPU (Apple M4 Max: 12 performance + 4 efficiency
+    cores). Every worker runs one single-threaded engine."""
+    raw = os.environ.get("CHESSSTATS_SF_WORKERS", "").strip()
+    if raw:
+        return max(1, int(raw))
+    return max(1, os.cpu_count() or 12)
+
+
+_BATCH_RE = re.compile(r"batch (\d+)/(\d+)")
+
+
+def progress_cursor(message: str, now_ms: int) -> dict:
+    """Job cursor payload for one reference-build progress line. Batch lines
+    ("batch 4/48: ...") also carry structured batch/batches/percent so the UI
+    can render a stable percentage without parsing the free text."""
+    cur: dict = {"message": message, "updated_utc": now_ms}
+    m = _BATCH_RE.search(message)
+    if m:
+        done, total = int(m.group(1)), int(m.group(2))
+        cur["batch"], cur["batches"] = done, total
+        cur["percent"] = round(100 * done / total) if total else 0
+    return cur
+
+
 def download_slice(url: str, max_bytes: int, dest: Path,
                    progress: Optional[Callable[[int, int], None]] = None,
                    client: Optional[httpx.Client] = None) -> int:
@@ -330,12 +356,24 @@ def sample_from_dump(*, per_band: int = PER_BAND, month: Optional[str] = None,
     url = dump_url(month)
     tmp = Path(tempfile.mkstemp(suffix=".pgn.zst", prefix="lichess-ref-")[1])
     try:
-        got = download_slice(url, max_bytes, tmp)
+        last_report = [0.0]
+
+        def on_download(got: int, total: int) -> None:
+            now = time.monotonic()
+            if now - last_report[0] >= 2.0 or got >= total:
+                last_report[0] = now
+                say(f"downloading {got / 1e6:.0f} / {total / 1e6:.0f} MB "
+                    f"of {month} dump")
+
+        got = download_slice(url, max_bytes, tmp, progress=on_download)
         say(f"downloaded {got / 1e6:.0f} MB of {month} dump (prefix)")
         sampler = Sampler(per_band=per_band, self_handles=self_handles)
-        for block in iter_blocks(_decompressed_lines(tmp)):
+        for scanned, block in enumerate(iter_blocks(_decompressed_lines(tmp)), 1):
             if sampler.offer(block):
                 break
+            if scanned % 5000 == 0:
+                say(f"sampling: scanned={sampler.scanned} "
+                    f"selected={len(sampler.selected())}")
         selected = sampler.selected()
         stats = {"month": month, "scanned": sampler.scanned,
                  "eligible": sampler.eligible, "selected": len(selected),
@@ -617,7 +655,7 @@ def build(db_path: str | Path, *, per_band: int = PER_BAND,
                 continue
         say(f"parsed {len(games)}/{len(blocks)} games")
 
-        n_workers = workers or int(os.environ.get("CHESSSTATS_SF_WORKERS", "12"))
+        n_workers = workers or default_workers()
         pool = StockfishPool(n_workers=n_workers, hash_mb=384)
         analyzer = Analyzer(conn, pool)
         ingestor = Ingestor(conn, {h: h for h in handles}, reference=True)
@@ -685,7 +723,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--max-mb", type=int, default=MAX_COMPRESSED_BYTES // 1_000_000,
                     help="max MB of the (compressed) monthly dump to stream")
     ap.add_argument("--workers", type=int, default=None,
-                    help="Stockfish workers (default: CHESSSTATS_SF_WORKERS or 12)")
+                    help="Stockfish workers (default: CHESSSTATS_SF_WORKERS or CPU count)")
     ap.add_argument("--batch", type=int, default=100,
                     help="games analyzed per batch (progress/commit unit)")
     ap.add_argument("--cache", default=None,
