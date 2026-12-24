@@ -10,7 +10,7 @@ import type { ApiModule } from "./helpers/api";
 import type {
   Account, BackupFile, BackupRunResult, DbLocation, DbMoveResult, LlmSettings,
   LlmUsageSummary, OpponentClosedReport, OpponentWatchStatus, PurgeResult,
-  PurgeStatus, ReferencePool, SettingsTestResult,
+  PurgeStatus, ReferencePool, ReferenceStatus, SettingsTestResult,
 } from "@/lib/api";
 
 const h = vi.hoisted(() => ({
@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   backupRun: vi.fn(),
   backupDelete: vi.fn(),
   referencePool: vi.fn(),
+  referenceStatus: vi.fn(),
+  referenceBuild: vi.fn(),
   referencePurge: vi.fn(),
   opponentsWatch: vi.fn(),
   opponentsClosedReport: vi.fn(),
@@ -55,7 +57,9 @@ vi.mock("@/lib/api", async (orig) => {
       backups: h.backups,
       backupRun: h.backupRun,
       backupDelete: h.backupDelete,
-      referencePool: h.referencePool,
+       referencePool: h.referencePool,
+      referenceStatus: h.referenceStatus,
+      referenceBuild: h.referenceBuild,
       referencePurge: h.referencePurge,
       opponentsWatch: h.opponentsWatch,
       opponentsClosedReport: h.opponentsClosedReport,
@@ -162,6 +166,22 @@ const pool: ReferencePool = {
   bands: [],
 };
 
+const refStatus: ReferenceStatus = {
+  pool,
+  target_per_band: 500,
+  per_band: 500,
+  month: "2026-12",
+  built_utc: at("2026-12-20"),
+  age_days: 2,
+  stale: false,
+  incomplete: false,
+  should_prompt: false,
+  should_update: false,
+  prompt_dismissed: false,
+  update_prompt_key: "key-1",
+  active_job: null,
+};
+
 const watch: OpponentWatchStatus = {
   enabled: false,
   interval_hours: 168,
@@ -224,6 +244,8 @@ beforeEach(() => {
   } satisfies BackupRunResult);
   h.backupDelete.mockResolvedValue({ deleted: "chess-2026-12-20.db" });
   h.referencePool.mockResolvedValue(pool);
+  h.referenceStatus.mockResolvedValue(refStatus);
+  h.referenceBuild.mockResolvedValue({ job_id: 77, status: "queued", reused: false });
   h.referencePurge.mockResolvedValue({
     games: 500, moves: 1000, positions: 500, evaluations: 200, payloads: 500,
   });
@@ -935,6 +957,88 @@ describe("SettingsPage reference pool card", () => {
     });
     expect(within(card).getByRole("button", { name: "Remove the Lichess sample" }))
       .toBeDisabled();
+  });
+
+  test("build button starts the sample job and follows progress", async () => {
+    const user = userEvent.setup();
+    h.referencePool.mockResolvedValue({ ...pool, reference_games: 0 });
+    h.referenceStatus.mockResolvedValue({
+      ...refStatus, pool: { ...pool, reference_games: 0 },
+      per_band: null, month: null, should_prompt: true, should_update: false,
+    });
+    h.job.mockResolvedValue({
+      status: "running", error: null,
+      cursor: JSON.stringify({ message: "downloading 42 MB" }),
+    });
+    renderPage();
+    await screen.findByText("Settings");
+    const card = sec("reference");
+    const build = await within(card).findByRole("button",
+      { name: "Build the Lichess sample" });
+    await user.click(build);
+    expect(h.referenceBuild).toHaveBeenCalledWith();
+    await waitFor(() => expect(h.job).toHaveBeenCalledWith(77));
+    expect(await within(card).findByText(
+      "Building in the background — progress: downloading 42 MB")).toBeInTheDocument();
+    expect(build).toBeDisabled();
+  });
+
+  test("stale or incomplete samples expose the update button and warnings", async () => {
+    h.referenceStatus.mockResolvedValue({
+      ...refStatus, per_band: 200, incomplete: true, should_update: true,
+      month: "2026-10", age_days: 60, stale: true,
+    });
+    renderPage();
+    await screen.findByText("Settings");
+    const card = sec("reference");
+    expect(await within(card).findByRole("button",
+      { name: "Update the Lichess sample" })).toBeInTheDocument();
+    expect(card.textContent).toContain("Sample is incomplete (200 of 500 games per band)");
+    expect(card.textContent).toContain("Sample: 2026-10 · 200 games per band");
+  });
+
+  test("legacy samples show the rebuild target and unknown age", async () => {
+    h.referenceStatus.mockResolvedValue({
+      ...refStatus, per_band: null, month: null, built_utc: null, age_days: null,
+      incomplete: true, stale: true, should_update: true,
+    });
+    renderPage();
+    await screen.findByText("Settings");
+    const card = sec("reference");
+    expect(await within(card).findByText(
+      "Legacy sample — rebuild it to reach 500 games per band")).toBeInTheDocument();
+    expect(card.textContent).toContain(
+      "Sample age is unknown — update it to follow the latest Lichess dump");
+  });
+
+  test("build-start errors and failed resumed jobs are surfaced", async () => {
+    const user = userEvent.setup();
+    h.referencePool.mockResolvedValue({ ...pool, reference_games: 0 });
+    h.referenceStatus.mockResolvedValue({
+      ...refStatus, pool: { ...pool, reference_games: 0 },
+      per_band: null, month: null, should_prompt: true,
+    });
+    h.referenceBuild.mockRejectedValueOnce(new Error("build refused"));
+    renderPage();
+    await screen.findByText("Settings");
+    const card = sec("reference");
+    await user.click(await within(card).findByRole("button",
+      { name: "Build the Lichess sample" }));
+    expect(await within(card).findByText("build refused")).toBeInTheDocument();
+  });
+
+  test("a resumed build job showing progress and a failure updates the card", async () => {
+    h.referenceStatus.mockResolvedValue({
+      ...refStatus,
+      active_job: { job_id: 9, status: "running", cursor: null },
+    });
+    h.job.mockResolvedValue({ status: "failed", error: "stockfish crashed", cursor: "not-json" });
+    renderPage();
+    await screen.findByText("Settings");
+    const card = sec("reference");
+    expect(await within(card).findByText("Build failed: stockfish crashed"))
+      .toBeInTheDocument();
+    expect(h.job).toHaveBeenCalledWith(9);
   });
 });
 

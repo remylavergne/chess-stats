@@ -125,7 +125,7 @@ CAVEATS = [
     "rating plausibility is an absolute low-Elo anchor, scored only below "
     "~600 Elo (above that the percentile band is the honest comparator)",
     "the reference pool is your analyzed library plus a Lichess open-database "
-    "sample (~200 real-time games per 200-Elo band from 400 up; bullet and "
+    "sample (~500 real-time games per 200-Elo band from 400 up; bullet and "
     "daily excluded) — a Lichess human population, not chess.com",
     "maia_agreement compares the played move to Maia-3 5M's top-1 move at "
     "the mover's rating (a human-move model): following a 'move at your "

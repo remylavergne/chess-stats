@@ -115,6 +115,27 @@ export interface ReferencePool {
   slots: number; reference_slots: number;
   bands: ReferenceBand[];
 }
+export interface ReferenceActiveJob {
+  job_id: number; status: string; cursor: string | null;
+}
+export interface ReferenceStatus {
+  pool: ReferencePool;
+  target_per_band: number;
+  per_band: number | null;
+  month: string | null;
+  built_utc: number | null;
+  age_days: number | null;
+  stale: boolean;
+  incomplete: boolean;
+  should_prompt: boolean;
+  should_update: boolean;
+  prompt_dismissed: boolean;
+  update_prompt_key: string;
+  active_job: ReferenceActiveJob | null;
+}
+export interface ReferenceBuildStart {
+  job_id: number; status: string; reused: boolean;
+}
 export interface FairPlayFlagged {
   counts: FairPlayFlaggedCounts;
   self_counts?: FairPlayFlaggedCounts;
@@ -747,6 +768,12 @@ export const api = {
       `/api/fairplay/flagged?${new URLSearchParams(
         { account, summary: summary ? "1" : "0" })}`),
   referencePool: () => j<ReferencePool>("/api/fairplay/reference"),
+  referenceStatus: () => j<ReferenceStatus>("/api/fairplay/reference/status"),
+  referenceBuild: () =>
+    j<ReferenceBuildStart>("/api/fairplay/reference/build", { method: "POST" }),
+  referenceDismiss: (kind: "first" | "update" = "first") =>
+    j<ReferenceStatus>(`/api/fairplay/reference/dismiss?kind=${kind}`,
+      { method: "POST" }),
   referencePurge: () =>
     j<{ games: number; moves: number; positions: number;
         evaluations: number; payloads: number }>(

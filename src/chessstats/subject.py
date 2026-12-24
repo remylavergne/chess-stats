@@ -30,7 +30,7 @@ the public detectors' book filter on top of fairplay's contested window.
 
 Honest limits (mirrored in the payload): statistical anomaly, never proof;
 the reference pool is the analyzed library plus the Lichess reference
-sample (200 real-time games per 200-Elo band from 400 up), so a subject
+sample (500 real-time games per 200-Elo band from 400 up), so a subject
 outside the sampled range still gets clock/burst signals only; preparation
 and sandbagging look identical.
 """
@@ -56,7 +56,7 @@ CAVEATS = fairplay.CAVEATS + [
     "subject check samples the subject's PUBLIC profile only — casual and "
     "unlisted games are invisible; the sample is whatever the site exposes",
     "the reference pool is your analyzed library plus the Lichess reference "
-    "sample (200 real-time games per 200-Elo band from 400 up): a subject "
+    "sample (500 real-time games per 200-Elo band from 400 up): a subject "
     "whose rating band is still thin is judged on clock/burst signals only, "
     "never band quality",
 ]

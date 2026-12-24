@@ -5,6 +5,25 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-24
+- **Lichess reference sample: 500/band, first-launch proposal, Settings
+  build/update, evolution tracking**:
+  - `PER_BAND` raised from 200 to **500** games per 200-Elo band (400+);
+    existing samples stay and the next build adds the missing games.
+  - first launch on a database without a reference sample now proposes a
+    one-click background build (or **Later**, remembered in `app_config`);
+    nothing downloads before the click.
+  - Settings → **Reference pool** gains **Build / Update the Lichess
+    sample**, shows month, games per band, incomplete/stale warnings
+    (legacy <500/band or older than 45 days) and live job progress.
+  - the ±300 Elo band is recomputed per game from stored ratings, so a
+    player's rating evolution is followed without rebuilding; stale or
+    incomplete samples propose an update at launch.
+  - new `reference_build` job kind, `GET /fairplay/reference/status`,
+    `POST /fairplay/reference/build`, `POST /fairplay/reference/dismiss`;
+    `reference.py` stores build metadata in `app_config`.
+  - tests: backend status/staleness/dismiss/build endpoint; frontend
+    ReferencePrompt (App + component), Settings build/update/errors, API
+    contract; coverage gates green.
 - **Fair-play false positives reduced**: non-clear verdicts now need real
   quality evidence (`midgame_accuracy`, `perfect_rate`, `maia_agreement`,
   `rating_plausibility`; mild=1 / strong=2 points):

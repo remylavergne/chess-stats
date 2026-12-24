@@ -118,9 +118,21 @@ database: your own games + the Lichess sample). A signal contributes `+1`
 ### Reference pool & rating bands
 
 - **Pool** = your own analyzed games (`kind='self'`) **plus** a public
-  **Lichess open-database sample** (CC0): 200 games per 200-Elo band from 400
-  up, real-time rated only (blitz/rapid), marked `is_reference = 1`, analysed
-  with the same pipeline. ~5.2k judgeable slots in the full library today.
+  **Lichess open-database sample** (CC0): 500 games per 200-Elo band from
+  400 up, real-time rated only (blitz/rapid), marked `is_reference = 1`,
+  analysed with the same pipeline. The sample covers every band in one build,
+  so a player whose rating changes is scored dynamically against the ±300
+  window around each game's stored rating with no re-download; the pool
+  measured at 200/band on 2026-12-23 had ~5.2k judgeable slots.
+- **Building and keeping it fresh**: the first launch of a database without a
+  sample offers a one-click build (or **Later**, remembered in
+  `app_config`); Settings → Reference pool can build or update it any time.
+  A legacy (<500/band) or older-than-45-day sample is flagged incomplete/stale
+  and proposes an update, again dismissible. Builds run as a background job
+  (`reference_build`) with progress; nothing is downloaded before the click.
+  The default CLI is `python -m chessstats.reference` (`--per-band 500`); the
+  sample is additive and idempotent, and `--purge` / Settings removes only
+  `is_reference=1` rows.
 - **Rating band** = slots within ±300 Elo of the player. Every rating-sensitive
   signal is banded: accuracy, perfect rate, Maia agreement, clock flatness
   (CV), fast-perfect bursts and engine-line share. If the band has fewer than

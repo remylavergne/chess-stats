@@ -4,7 +4,8 @@ import {
   api, type Account, type BackupFile, type DbLocation, type LlmPrice,
   type LlmSettings, type LlmUsageSummary,
   type OpponentClosedReport, type OpponentWatchStatus,
-  type PurgeStatus, type ReferencePool, type SettingsTestResult,
+  type PurgeStatus, type ReferencePool, type ReferenceStatus,
+  type SettingsTestResult,
 } from "@/lib/api";
 import { StatTile } from "@/components/StatTile";
 import { Button } from "@/components/ui/button";
@@ -24,8 +25,19 @@ registerFr({
   "Everything about the app and your data — account, language, explanations, coach model, storage, fair-play reference pool, opponent accounts, backups and the database. Each section is one card; jump straight to it from the menu.":
     "Tout ce qui concerne l’application et vos données — compte, langue, explications, modèle du coach, stockage, pool de référence fair-play, comptes adverses, sauvegardes et base de données. Chaque rubrique est une carte ; le menu y amène directement.",
   "Reference pool — fair-play baseline": "Pool de référence — base fair-play",
-  "The fair-play verdicts compare every game against a reference pool: your own analyzed games plus a Lichess open-database sample (200 games per 200-Elo band from 400 up, rapid/blitz, bots excluded). It is additive — removing the sample never touches your games.":
-    "Les verdicts fair-play comparent chaque partie à un pool de référence : tes propres parties analysées plus un échantillon de la base ouverte Lichess (200 parties par bande de 200 Elo dès 400, rapides/blitz, bots exclus). C’est additif — retirer l’échantillon ne touche jamais à tes parties.",
+  "The fair-play verdicts compare every game against a reference pool: your own analyzed games plus a Lichess open-database sample (500 games per 200-Elo band from 400 up, rapid/blitz, bots excluded). It is additive — removing the sample never touches your games.":
+    "Les verdicts fair-play comparent chaque partie à un pool de référence : vos propres parties analysées plus un échantillon de la base ouverte Lichess (500 parties par bande de 200 Elo dès 400, rapides/blitz, bots exclus). C’est additif — retirer l’échantillon ne touche jamais à vos parties.",
+  "Build the Lichess sample": "Construire l’échantillon Lichess",
+  "Update the Lichess sample": "Mettre à jour l’échantillon Lichess",
+  "Building the sample…": "Construction de l’échantillon…",
+  "Sample: {month} · {perBand} games per band": "Échantillon : {month} · {perBand} parties par bande",
+  "Legacy sample — rebuild it to reach {target} games per band": "Échantillon hérité — reconstruisez-le pour atteindre {target} parties par bande",
+  "Sample is incomplete ({perBand} of {target} games per band)": "Échantillon incomplet ({perBand} sur {target} parties par bande)",
+  "Sample is older than {days} days — update it to follow the latest Lichess dump": "Échantillon de plus de {days} jours — mettez-le à jour pour suivre le dernier dump Lichess",
+  "Sample age is unknown — update it to follow the latest Lichess dump": "Âge de l’échantillon inconnu — mettez-le à jour pour suivre le dernier dump Lichess",
+  "Build failed: {error}": "Échec de la construction : {error}",
+  "Reference sample updated": "Échantillon de référence mis à jour",
+  "Building in the background — progress: {message}": "Construction en arrière-plan — progression : {message}",
   "{games} analyzed games": "{games} parties analysées",
   "{n} from the Lichess sample": "{n} issues de l’échantillon Lichess",
   "{n} reference game(s) removed": "{n} partie(s) de référence supprimée(s)",
@@ -716,22 +728,64 @@ function BackupsCard({ enabled, interval, keep, onEnabled, onInterval,
 }
 
 /** Fair-play reference pool: the library + the Lichess sample, with the
- * split and a way to remove the sample again (self games, their engine
- * data and payloads are untouched). */
+ * split, a way to (re)build the sample and a way to remove it again (self
+ * games, their engine data and payloads are untouched). */
 function ReferencePoolCard() {
   const t = useT();
   const locale = useLocale();
   const [pool, setPool] = useState<ReferencePool | null>(null);
+  const [status, setStatus] = useState<ReferenceStatus | null>(null);
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [jobId, setJobId] = useState<number | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const refresh = () => {
     api.referencePool().then(setPool)
       .catch((e) => setErr(String(e instanceof Error ? e.message : e)));
+    api.referenceStatus().then((s) => {
+      setStatus(s);
+      if (s.active_job) setJobId(s.active_job.job_id);
+    }).catch(() => {});
   };
   useEffect(refresh, []);
+
+  useEffect(() => {
+    if (jobId == null) return;
+    let stop = false;
+    const tick = async () => {
+      try {
+        const j = await api.job(jobId);
+        if (stop) return;
+        let message: string | null = null;
+        if (j.cursor) {
+          try {
+            const cur = JSON.parse(j.cursor) as { message?: unknown };
+            if (typeof cur.message === "string") message = cur.message;
+          } catch { /* non-JSON cursor is ignored */ }
+        }
+        if (message) setProgress(message);
+        if (j.status === "complete" || j.status === "failed") {
+          stop = true;
+          setJobId(null);
+          setProgress(null);
+          setMsg(j.status === "failed"
+            ? t("Build failed: {error}", { error: j.error ?? "unknown error" })
+            : t("Reference sample updated"));
+          refresh();
+        }
+      } catch {
+        /* a lost poll just retries */
+      }
+    };
+    tick();
+    const h = setInterval(tick, 3000);
+    return () => { stop = true; clearInterval(h); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobId]);
 
   async function purgeNow() {
     setBusy(true); setErr(null); setMsg(null);
@@ -748,7 +802,23 @@ function ReferencePoolCard() {
     }
   }
 
+  async function buildNow() {
+    setStarting(true); setErr(null); setMsg(null);
+    try {
+      const r = await api.referenceBuild();
+      setJobId(r.job_id);
+      setProgress(t("Building the sample…"));
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setStarting(false);
+    }
+  }
+
   const refGames = pool?.reference_games ?? 0;
+  const needsBuild = refGames === 0;
+  const needsUpdate = refGames > 0 && Boolean(status?.incomplete || status?.stale);
+  const showBuild = Boolean(status && (needsBuild || needsUpdate));
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -756,7 +826,7 @@ function ReferencePoolCard() {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <p className="text-xs text-muted-foreground">
-          {t("The fair-play verdicts compare every game against a reference pool: your own analyzed games plus a Lichess open-database sample (200 games per 200-Elo band from 400 up, rapid/blitz, bots excluded). It is additive — removing the sample never touches your games.")}
+          {t("The fair-play verdicts compare every game against a reference pool: your own analyzed games plus a Lichess open-database sample (500 games per 200-Elo band from 400 up, rapid/blitz, bots excluded). It is additive — removing the sample never touches your games.")}
         </p>
         {pool && (
           <p className="text-sm">
@@ -765,10 +835,55 @@ function ReferencePoolCard() {
             {t("{n} from the Lichess sample", { n: refGames.toLocaleString(locale) })}
           </p>
         )}
+        {status && refGames > 0 && (
+          <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+            {status.per_band != null ? (
+              <p>{t("Sample: {month} · {perBand} games per band",
+                { month: status.month ?? "—",
+                  perBand: status.per_band.toLocaleString(locale) })}</p>
+            ) : (
+              <p className="text-warning">
+                {t("Legacy sample — rebuild it to reach {target} games per band",
+                  { target: status.target_per_band })}
+              </p>
+            )}
+            {status.incomplete && status.per_band != null && (
+              <p className="text-warning">
+                {t("Sample is incomplete ({perBand} of {target} games per band)",
+                  { perBand: status.per_band,
+                    target: status.target_per_band })}
+              </p>
+            )}
+            {status.stale && status.age_days != null && (
+              <p className="text-warning">
+                {t("Sample is older than {days} days — update it to follow the latest Lichess dump",
+                  { days: Math.round(status.age_days) })}
+              </p>
+            )}
+            {status.stale && status.age_days == null && (
+              <p className="text-warning">
+                {t("Sample age is unknown — update it to follow the latest Lichess dump")}
+              </p>
+            )}
+          </div>
+        )}
+        {progress && (
+          <p className="text-xs text-muted-foreground">
+            {t("Building in the background — progress: {message}", { message: progress })}
+          </p>
+        )}
         <div className="flex items-center gap-2 flex-wrap">
+          {showBuild && (
+            <Button size="sm" onClick={buildNow} disabled={starting || jobId != null}>
+              {starting
+                ? t("Building the sample…")
+                : needsUpdate ? t("Update the Lichess sample")
+                  : t("Build the Lichess sample")}
+            </Button>
+          )}
           <Button variant={armed ? "destructive" : "outline"} size="sm"
                   onClick={() => (armed ? purgeNow() : setArmed(true))}
-                  disabled={busy || !pool || refGames === 0}>
+                  disabled={busy || !pool || refGames === 0 || jobId != null}>
             {busy
               ? t("removing…")
               : armed

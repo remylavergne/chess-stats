@@ -833,6 +833,13 @@ def test_build_uses_cached_sample_batches_and_is_idempotent(tmp_path,
     assert any("sample:" in m for m in msgs)
     assert _FakePool.instances[-1].closed is True
     assert _FakePool.instances[-1].n_workers == 3
+    check = open_db(db_path)
+    try:
+        meta = reference.get_meta(check)
+        assert meta["per_band"] == 2
+        assert meta["built_utc"] > 0
+    finally:
+        check.close()
 
     # second run: games already ingested and analyzed -> no new work
     res2 = reference.build(db_path, per_band=2, cache=cache, workers=1,
@@ -877,6 +884,66 @@ def test_build_invalid_cache_samples_and_engine_failure(tmp_path, monkeypatch):
     cache.write_text(json.dumps(blocks))
     with pytest.raises(RuntimeError, match="stockfish binary unavailable"):
         reference.build(db_path, cache=cache, workers=1)
+
+
+def test_per_band_default_is_500():
+    assert reference.PER_BAND == 500
+
+
+def test_sample_status_prompts_update_and_dismiss(tmp_path, monkeypatch):
+    db = open_db(tmp_path / "meta.db")
+    try:
+        # unrelated settings in the shared app_config row survive our writes
+        db.execute(
+            "INSERT INTO app_config(id, settings) VALUES (1, ?)",
+            (json.dumps({"language": "fr"}),))
+        db.commit()
+        fake_pool = {"games": 0, "reference_games": 0, "slots": 0,
+                     "reference_slots": 0, "bands": []}
+        monkeypatch.setattr(reference, "pool_bands",
+                            lambda conn, policy="chesscom_like_v2": dict(fake_pool))
+
+        st = reference.sample_status(db, now_ms=1_700_000_000_000)
+        assert st["target_per_band"] == 500
+        assert st["should_prompt"] is True
+        assert st["should_update"] is False
+        assert st["prompt_dismissed"] is False
+
+        st = reference.dismiss_prompt(db, "first")
+        assert st["prompt_dismissed"] is True
+        assert st["should_prompt"] is False
+        assert json.loads(db.execute(
+            "SELECT settings FROM app_config WHERE id=1").fetchone()["settings"]
+        )["language"] == "fr"
+
+        # a legacy 200-per-band sample is incomplete and proposes an update
+        fake_pool.update({"games": 21, "reference_games": 20})
+        reference.update_meta(db, {"per_band": 200, "built_utc": 1_700_000_000_000,
+                                   "month": "2026-11"})
+        st = reference.sample_status(db, now_ms=1_700_000_000_000)
+        assert st["incomplete"] is True
+        assert st["stale"] is False
+        assert st["should_update"] is True
+        st = reference.dismiss_prompt(db, "update")
+        assert st["should_update"] is False
+
+        # a 500-per-band sample older than 45 days is stale and prompts again
+        fake_pool.update({"games": 1001, "reference_games": 1000})
+        reference.update_meta(db, {"per_band": 500,
+                                   "built_utc": 1_700_000_000_000 - 50 * 86_400_000,
+                                   "month": "2026-10"})
+        st = reference.sample_status(db, now_ms=1_700_000_000_000)
+        assert st["incomplete"] is False
+        assert st["stale"] is True
+        assert st["age_days"] == 50.0
+        assert st["should_update"] is True
+        # recent build: no update (new key)
+        recent = 1_700_000_000_000 - 10 * 86_400_000
+        reference.update_meta(db, {"built_utc": recent})
+        st = reference.sample_status(db, now_ms=1_700_000_000_000)
+        assert st["stale"] is False and st["should_update"] is False
+    finally:
+        db.close()
 
 
 def test_main_purge_and_build_argv(tmp_path, capsys, monkeypatch):

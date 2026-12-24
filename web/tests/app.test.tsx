@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { ApiModule } from "./helpers/api";
 import type {
-  Account, GamesStats, NavBadgesResponse, RepeatOffender, SettingsResponse,
+  Account, GamesStats, NavBadgesResponse, ReferenceStatus, RepeatOffender,
+  SettingsResponse,
 } from "@/lib/api";
 import App from "@/App";
 import { LangProvider } from "@/lib/i18n";
@@ -29,6 +30,10 @@ const h = vi.hoisted(() => ({
   unfavorite: vi.fn(),
   createProfile: vi.fn(),
   linkSession: vi.fn(),
+  referenceStatus: vi.fn(),
+  referenceBuild: vi.fn(),
+  referenceDismiss: vi.fn(),
+  job: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (orig) => {
@@ -129,6 +134,22 @@ const emptyBadges: NavBadgesResponse = {
 
 const settingsResponse = { settings: { language: "en" } } as unknown as SettingsResponse;
 
+const refStatus: ReferenceStatus = {
+  pool: { games: 10, reference_games: 500, slots: 20, reference_slots: 400, bands: [] },
+  target_per_band: 500,
+  per_band: 500,
+  month: "2026-12",
+  built_utc: 1_700_000_000_000,
+  age_days: 2,
+  stale: false,
+  incomplete: false,
+  should_prompt: false,
+  should_update: false,
+  prompt_dismissed: false,
+  update_prompt_key: "key-1",
+  active_job: null,
+};
+
 function renderApp() {
   return render(
     <LangProvider>
@@ -178,6 +199,10 @@ beforeEach(() => {
   h.unfavorite.mockResolvedValue({ ok: true });
   h.createProfile.mockResolvedValue({ self_player_id: 3, display_name: "newuser", names: {} });
   h.linkSession.mockResolvedValue({ self_player_id: 3, names: {} });
+  h.referenceStatus.mockResolvedValue(refStatus);
+  h.referenceBuild.mockResolvedValue({ job_id: 5, status: "queued", reused: false });
+  h.referenceDismiss.mockResolvedValue({ ...refStatus, should_prompt: false, prompt_dismissed: true });
+  h.job.mockResolvedValue({ status: "complete", error: null, cursor: null });
 
   lastMq = null;
   stubMatchMedia(false);
@@ -693,5 +718,53 @@ describe("App shell", () => {
     await userEvent.click(screen.getByRole("button", { name: "settings" }));
     await screen.findByText("SettingsPageStub");
     expect(screen.getByTestId("profile-name")).toHaveTextContent("ghost");
+  });
+
+  test("first launch proposes the Lichess sample and Later dismisses it", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    h.referenceStatus.mockResolvedValue({
+      ...refStatus, pool: { ...refStatus.pool, reference_games: 0 },
+      should_prompt: true,
+    });
+    renderApp();
+    const dialog = await screen.findByRole("dialog",
+      { name: "Build the Lichess fair-play sample?" });
+    expect(dialog).toHaveTextContent("500 real-time rated games per 200-Elo band");
+    await userEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(h.referenceDismiss).toHaveBeenCalledWith("first");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  test("build button starts the reference job and shows progress", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    h.referenceStatus.mockResolvedValue({
+      ...refStatus, pool: { ...refStatus.pool, reference_games: 0 },
+      should_prompt: true,
+    });
+    h.job.mockResolvedValue({
+      status: "running", error: null,
+      cursor: JSON.stringify({ message: "downloading 12 MB of 2026-12 dump" }),
+    });
+    renderApp();
+    await screen.findByRole("dialog", { name: "Build the Lichess fair-play sample?" });
+    await userEvent.click(screen.getByRole("button", { name: "Build the sample" }));
+    expect(h.referenceBuild).toHaveBeenCalledWith();
+    await waitFor(() => expect(h.job).toHaveBeenCalledWith(5));
+    expect(await screen.findByText(
+      "Progress: downloading 12 MB of 2026-12 dump")).toBeInTheDocument();
+  });
+
+  test("stale sample proposes an update instead of a first build", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    h.referenceStatus.mockResolvedValue({
+      ...refStatus, should_prompt: false, should_update: true,
+      incomplete: true, per_band: 200, month: "2026-10", age_days: 60,
+    });
+    renderApp();
+    await screen.findByRole("dialog", { name: "Update the Lichess reference sample?" });
+    expect(screen.getByText(/The current sample holds 200 games per band/))
+      .toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(h.referenceDismiss).toHaveBeenCalledWith("update");
   });
 });

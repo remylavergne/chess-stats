@@ -254,6 +254,16 @@ class JobStore:
         finally:
             conn.close()
 
+    def update_cursor(self, job_id: int, cursor: dict) -> None:
+        """Best-effort live progress for a long-running job."""
+        conn = self._conn()
+        try:
+            conn.execute("UPDATE job SET cursor=? WHERE id=?",
+                         (json.dumps(cursor), job_id))
+            conn.commit()
+        finally:
+            conn.close()
+
     def finish(self, job_id: int, status: str, error: Optional[str] = None,
                cursor: Optional[dict] = None) -> None:
         conn = self._conn()
@@ -343,6 +353,7 @@ def create_app(db_path: str | Path = DEFAULT_DB,
     jobs = JobStore(current_db)
     _job_lock = threading.Lock()
     _pool_lock = threading.Lock()
+    _REFERENCE_BUILD_LOCK = threading.Lock()
     _OPPONENT_SWEEP_LOCK = threading.Lock()
     _COUNTRY_SWEEP_LOCK = threading.Lock()
     _pool: Optional[StockfishPool] = None
@@ -885,6 +896,80 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         band, with the share that came from the Lichess sample. Settings
         card + fair-play page."""
         return reference.pool_bands(conn)
+
+    @app.get("/fairplay/reference/status")
+    def fairplay_reference_status(
+            conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Pool summary + freshness/prompt state + active build job, used by
+        the first-launch proposal and the Settings card."""
+        st = reference.sample_status(conn)
+        active = conn.execute(
+            "SELECT id, status, cursor FROM job "
+            "WHERE kind='reference_build' AND status IN ('queued','running') "
+            "ORDER BY id DESC LIMIT 1").fetchone()
+        st["active_job"] = ({"job_id": active["id"], "status": active["status"],
+                             "cursor": active["cursor"]} if active else None)
+        return st
+
+    @app.post("/fairplay/reference/build")
+    def fairplay_reference_build(
+            conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Start the Lichess reference sample build (500 games/band) in the
+        background. One build at a time; returns the running job instead of
+        starting a duplicate."""
+        with _REFERENCE_BUILD_LOCK:
+            running = conn.execute(
+                "SELECT id, status FROM job WHERE kind='reference_build' "
+                "AND status IN ('queued','running') ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            if running:
+                return {"job_id": running["id"], "status": running["status"],
+                        "reused": True}
+            other = conn.execute(
+                "SELECT id, kind FROM job WHERE status IN ('queued','running') "
+                "ORDER BY id DESC LIMIT 1").fetchone()
+            if other:
+                raise HTTPException(
+                    409, f"a {other['kind']} job (#{other['id']}) is running — "
+                         "wait for it before building the reference sample")
+            job_id = jobs.create("reference_build",
+                                 {"per_band": reference.PER_BAND})
+            jobs.update_cursor(job_id, {"message": "starting reference sample"})
+            threading.Thread(target=_run_reference_build,
+                             args=(job_id, current_db()), daemon=True).start()
+            return {"job_id": job_id, "status": "queued", "reused": False}
+
+    def _run_reference_build(job_id: int, db_path: Path) -> None:
+        try:
+            jobs.start(job_id)
+            def progress(msg: str) -> None:
+                try:
+                    jobs.update_cursor(job_id, {
+                        "message": msg, "updated_utc": int(time.time() * 1000),
+                    })
+                except Exception:
+                    pass    # progress is best-effort; never fail the build
+            res = reference.build(
+                db_path, per_band=reference.PER_BAND, cache=None,
+                progress=progress)
+            summary = {k: res.get(k) for k in (
+                "sample", "parsed", "ingested", "analyzed", "elapsed_s", "pool")}
+            jobs.finish(job_id, "complete",
+                        cursor={"message": "complete", "result": summary})
+        except Exception as e:
+            try:
+                jobs.finish(job_id, "failed", error=repr(e))
+            except Exception:
+                pass
+
+    @app.post("/fairplay/reference/dismiss")
+    def fairplay_reference_dismiss(kind: str = "first",
+                                   conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Stop proposing the sample at launch (kind='first') or the current
+        update (kind='update'); Settings keeps the manual build button."""
+        if kind not in ("first", "update"):
+            raise HTTPException(422, "kind must be 'first' or 'update'")
+        return reference.dismiss_prompt(conn, kind)
 
     @app.post("/fairplay/reference/purge")
     def fairplay_reference_purge(conn: sqlite3.Connection = Depends(get_conn)) -> dict:

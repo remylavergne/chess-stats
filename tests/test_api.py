@@ -9,7 +9,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from chessstats import coach, report
+from chessstats import coach, reference, report
 from chessstats.api import create_app
 from chessstats.db import open_db
 from chessstats.sources.chesscom import ChessComAdapter
@@ -1667,6 +1667,43 @@ def test_reference_pool_endpoints(client):
     r = c.post("/fairplay/reference/purge")
     assert r.status_code == 200
     assert r.json()["games"] == 0
+
+
+def test_reference_status_dismiss_and_build_endpoint(tmp_path, monkeypatch):
+    db = tmp_path / "ref-api.db"
+    app = create_app(db, adapter_factory=StubAdapter,
+                     standard_params=FAST_STANDARD,
+                     brilliant_params=FAST_BRILLIANT,
+                     auto_coach=False)
+    c = TestClient(app)
+    st = c.get("/fairplay/reference/status").json()
+    assert st["target_per_band"] == 500
+    assert st["should_prompt"] is True
+    assert st["active_job"] is None
+    assert st["pool"]["reference_games"] == 0
+
+    assert c.post("/fairplay/reference/dismiss?kind=nope").status_code == 422
+    st = c.post("/fairplay/reference/dismiss?kind=first").json()
+    assert st["prompt_dismissed"] is True
+    assert st["should_prompt"] is False
+
+    calls = []
+
+    def fake_build(db_path, **kwargs):
+        calls.append((db_path, kwargs))
+        return {"sample": {"month": "2026-12", "selected": 0},
+                "parsed": 0, "ingested": 0, "analyzed": 0,
+                "elapsed_s": 0.01, "pool": st["pool"]}
+
+    monkeypatch.setattr(reference, "build", fake_build)
+    r = c.post("/fairplay/reference/build")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["reused"] is False and body["status"] == "queued"
+    job = _wait_job(c, body["job_id"], timeout=20)
+    assert job["status"] == "complete"
+    assert calls and calls[0][1]["per_band"] == 500
+    assert calls[0][1]["cache"] is None
 
 
 def test_startup_fails_stale_jobs(tmp_path):

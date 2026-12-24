@@ -17,6 +17,7 @@ const SettingsPage = lazy(() => import("@/pages/SettingsPage").then((m) => ({ de
 const OpeningsPage = lazy(() => import("@/pages/OpeningsPage").then((m) => ({ default: m.OpeningsPage })));
 import { Segmented } from "@/components/Segmented";
 import { SyncProvider } from "@/components/SyncIndicator";
+import { ReferencePrompt } from "@/components/ReferencePrompt";
 import { BrandLogo } from "@/components/BrandLogo";
 import { SiteIcon, SITE_LABEL } from "@/components/SiteIcon";
 import { Button } from "@/components/ui/button";
@@ -596,6 +597,7 @@ export default function App() {
                     onBack={() => setGameId(null)} onOpenOther={openGame} />
         </Suspense>
       )}
+      <ReferencePrompt />
     </div>
     </SyncProvider>
   );

@@ -5,7 +5,7 @@ The user's library is small and mostly low-Elo, so the fair-play percentile
 gates (rating bands, expected-by-chance base rate, low-Elo ceiling) computed
 from it alone cannot represent humans at large. This module samples the
 public Lichess standard-games database (CC0, database.lichess.org): a
-stratified sample of ~200 games per 200-Elo band from 400 up (top band
+stratified sample of ~500 games per 200-Elo band from 400 up (top band
 2400+ open), real-time rated games only, time-class balanced (half
 rapid/classical, half blitz when available; bullet and daily excluded),
 ingested as *reference* rows (game.is_reference=1) — never attached to the
@@ -16,7 +16,7 @@ fair-play reference pass sees a broad, real human pool.
 CLI (run from the repo root, long-running Stockfish work):
 
     PYTHONPATH=src .venv/bin/python -m chessstats.reference \
-        --db var/chessstats.db --per-band 200
+        --db var/chessstats.db --per-band 500
 """
 from __future__ import annotations
 
@@ -67,8 +67,12 @@ SLOW_CLASSES = ("rapid", "classical")
 FAST_CLASSES = ("blitz",)
 ALLOWED_CLASSES = SLOW_CLASSES + FAST_CLASSES
 
-PER_BAND = 200            # games per band
-MAX_COMPRESSED_BYTES = 600_000_000   # ~1 GB PGN: enough for ~100 slow 2400+ games
+PER_BAND = 500            # games per band
+MAX_COMPRESSED_BYTES = 600_000_000   # ~1 GB PGN prefix of one monthly dump
+# Reference metadata lives inside the shared app_config JSON under this key,
+# leaving every unrelated setting untouched.
+META_KEY = "fairplay_reference"
+STALE_AFTER_DAYS = 45
 # Per-position wall-clock cap for the reference analysis (seconds). On this
 # machine Stockfish needs 10-60 s on complex tactical positions and a rare
 # pathological FEN never returns (runaway search) — the pool kills it and
@@ -400,6 +404,89 @@ def pool_bands(conn: sqlite3.Connection,
             "slots": slots, "reference_slots": ref_slots, "bands": bands}
 
 
+def _app_settings(conn: sqlite3.Connection) -> dict:
+    row = conn.execute(
+        "SELECT settings FROM app_config WHERE id=1").fetchone()
+    if not row:
+        return {}
+    try:
+        data = json.loads(row["settings"])
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def get_meta(conn: sqlite3.Connection) -> dict:
+    """Stored reference metadata (month, per_band, built_utc, prompt flags)."""
+    meta = _app_settings(conn).get(META_KEY)
+    return dict(meta) if isinstance(meta, dict) else {}
+
+
+def update_meta(conn: sqlite3.Connection, patch: dict) -> dict:
+    """Merge `patch` into the fair-play reference metadata in app_config;
+    unrelated settings in the shared JSON row are preserved."""
+    data = _app_settings(conn)
+    meta = dict(data.get(META_KEY)) if isinstance(data.get(META_KEY), dict) else {}
+    meta.update(patch)
+    data[META_KEY] = meta
+    conn.execute(
+        "INSERT INTO app_config (id, settings) VALUES (1,?) "
+        "ON CONFLICT(id) DO UPDATE SET settings=excluded.settings",
+        (json.dumps(data),))
+    conn.commit()
+    return meta
+
+
+def _prompt_state(conn: sqlite3.Connection, *, now_ms: Optional[int] = None,
+                  policy: str = "chesscom_like_v2") -> dict:
+    pool = pool_bands(conn, policy)
+    meta = get_meta(conn)
+    ref_games = int(pool.get("reference_games") or 0)
+    per_band = meta.get("per_band")
+    per_band = int(per_band) if isinstance(per_band, (int, float)) else None
+    built_utc = meta.get("built_utc")
+    built_utc = int(built_utc) if isinstance(built_utc, (int, float)) else None
+    now = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    age_days = ((now - built_utc) / 86_400_000) if built_utc else None
+    stale = bool(ref_games > 0 and (
+        built_utc is None or (age_days is not None and age_days > STALE_AFTER_DAYS)))
+    incomplete = bool(ref_games > 0 and (per_band is None or per_band < PER_BAND))
+    prompt_dismissed = bool(meta.get("prompt_dismissed"))
+    update_key = f"{built_utc or 0}:{per_band or 0}:{PER_BAND}"
+    update_dismissed = meta.get("update_prompt_dismissed") == update_key
+    return {
+        "pool": pool,
+        "target_per_band": PER_BAND,
+        "per_band": per_band,
+        "month": meta.get("month"),
+        "built_utc": built_utc,
+        "age_days": round(age_days, 1) if age_days is not None else None,
+        "stale": stale,
+        "incomplete": incomplete,
+        "should_prompt": ref_games == 0 and not prompt_dismissed,
+        "should_update": ref_games > 0 and (incomplete or stale) and not update_dismissed,
+        "prompt_dismissed": prompt_dismissed,
+        "update_prompt_key": update_key,
+    }
+
+
+def sample_status(conn: sqlite3.Connection, *, now_ms: Optional[int] = None,
+                  policy: str = "chesscom_like_v2") -> dict:
+    """Pool summary + sample freshness/prompt state for the UI."""
+    return _prompt_state(conn, now_ms=now_ms, policy=policy)
+
+
+def dismiss_prompt(conn: sqlite3.Connection, kind: str = "first") -> dict:
+    """Stop proposing the sample at launch (kind='first') or the current
+    refresh (kind='update'). Settings remains available either way."""
+    if kind == "update":
+        state = _prompt_state(conn)
+        update_meta(conn, {"update_prompt_dismissed": state["update_prompt_key"]})
+    else:
+        update_meta(conn, {"prompt_dismissed": True})
+    return sample_status(conn)
+
+
 def purge(conn: sqlite3.Connection) -> dict:
     """Remove the Lichess reference sample (game.is_reference=1) and
     everything that hangs off those games: moves + labels, per-game rows
@@ -565,6 +652,14 @@ def build(db_path: str | Path, *, per_band: int = PER_BAND,
                 f"{len(ids)} positions={positions_total} "
                 f"elapsed={elapsed / 60:.1f}m eta={eta / 60:.1f}m")
             conn.commit()
+        prior_month = get_meta(conn).get("month")
+        update_meta(conn, {
+            "built_utc": int(time.time() * 1000),
+            "per_band": int(per_band),
+            "month": stats.get("month") or prior_month,
+            "selected": stats.get("selected"),
+            "complete": stats.get("complete"),
+        })
         # make sure the in-process caches drop the old reference
         from . import fairplay
         fairplay.invalidate_level_cache()

@@ -24,8 +24,8 @@ registerFr({
     "Pool de référence — {games} parties analysées, {ref} issues de l’échantillon Lichess",
   "Player sides per 200-Elo band (Lichess reference share in parentheses).":
     "Côtés joueurs par bande de 200 Elo (part de la référence Lichess entre parenthèses).",
-  "The reference pool is your analyzed games plus a Lichess open-database sample: 200 real-time games per 200-Elo band from 400 up (bullet and daily excluded).":
-    "Le pool de référence est tes parties analysées plus un échantillon de la base ouverte Lichess : 200 parties temps réel par bande de 200 Elo dès 400 (bullet et daily exclus).",
+  "The reference pool is your analyzed games plus a Lichess open-database sample: 500 real-time games per 200-Elo band from 400 up (bullet and daily excluded).":
+    "Le pool de référence est tes parties analysées plus un échantillon de la base ouverte Lichess : 500 parties temps réel par bande de 200 Elo dès 400 (bullet et daily exclus).",
   "game(s) analyzed": "partie(s) analysée(s)",
   "no flags": "sans alerte",
   "worth a second look": "à regarder",
@@ -207,7 +207,7 @@ export function FairPlayPage({ user, onOpen }:
                  ref: flagged.reference.reference_games.toLocaleString(locale) })}
           </summary>
           <p className="mt-2 text-xs text-muted-foreground">
-            {t("The reference pool is your analyzed games plus a Lichess open-database sample: 200 real-time games per 200-Elo band from 400 up (bullet and daily excluded).")}
+            {t("The reference pool is your analyzed games plus a Lichess open-database sample: 500 real-time games per 200-Elo band from 400 up (bullet and daily excluded).")}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
             {t("Player sides per 200-Elo band (Lichess reference share in parentheses).")}

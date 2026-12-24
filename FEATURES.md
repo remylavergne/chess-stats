@@ -313,19 +313,25 @@ Dates refer to when it shipped (see CHANGELOG.md).
   read over the DB, recomputed on demand. *Use: when one game flags an
   opponent, check whether their whole recent play does — without touching
   your own stats.*
-- **Reference pool — Lichess sample per Elo band** (2026-12-14) — the
-  fair-play percentiles are computed against a representative human
-  baseline: alongside your own analyzed games, the database carries a
-  sample of the public Lichess games dump (CC0) — 200 games per 200-Elo
+- **Reference pool — Lichess sample per Elo band** (2026-12-14, 500/band
+  and first-launch prompt 2026-12-24) — the fair-play percentiles are
+  computed against a representative human baseline: alongside your own
+  analyzed games, the database carries a sample of the public Lichess
+  games dump (CC0) — 500 games per 200-Elo
   band from 400 up (top band 2400+), real-time rated only (blitz/rapid;
   bullet and daily excluded), time-class balanced, bots / custom-start /
   clockless games skipped. Reference games are marked `is_reference` (never
   attached to your profile, never shown in your lists or stats) and
   engine-analyzed with the same standard pass; the fair-play page shows
-  the pool per band and how much came from the sample. Built on demand
-  with `python -m chessstats.reference` (a few hundred MB of one monthly
-  dump, then Stockfish), cached and resumable; a band that cannot be filled
-  is topped up from the other time class. Removing the sample again:
+  the pool per band and how much came from the sample. Proposed on first
+  launch (one-click background build, or Later remembered in settings),
+  and buildable/updateable any time from Settings → Reference pool; a
+  sample older than 45 days or built below 500/band is flagged and prompts
+  for an update. Built on demand with `python -m chessstats.reference`
+  (a few hundred MB of one monthly dump, then Stockfish), cached and
+  resumable; a band that cannot be filled is topped up from the other time
+  class. The ±300 Elo rating band is recomputed per game, so a player's
+  rating evolution is followed without rebuilding. Removing the sample again:
   `python -m chessstats.reference --purge` (or the Settings card, which
   shows the split and a two-step Remove button) drops only
   `is_reference=1` games/moves/labels/payloads and the positions/evals no

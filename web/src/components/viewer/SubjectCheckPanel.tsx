@@ -64,8 +64,8 @@ registerFr({
   "no games found for this player": "aucune partie trouvée pour ce joueur",
   "not analyzed yet": "pas encore analysée",
   "open game": "ouvrir la partie",
-  "The reference pool is your library plus a Lichess sample (200 games per 200-Elo band from 400 up) — a subject outside the sampled range is judged on clock/burst signals only. Results are statistical anomalies, never proof; preparation and sandbagging look identical.":
-    "Le pool de référence est ta bibliothèque plus un échantillon Lichess (200 parties par bande de 200 Elo dès 400) — un joueur hors de la plage échantillonnée n'est jugé que sur les signaux horloge/rafale. Les résultats sont des anomalies statistiques, jamais des preuves ; la préparation et le sandbagging sont identiques.",
+  "The reference pool is your library plus a Lichess sample (500 games per 200-Elo band from 400 up) — a subject outside the sampled range is judged on clock/burst signals only. Results are statistical anomalies, never proof; preparation and sandbagging look identical.":
+    "Le pool de référence est ta bibliothèque plus un échantillon Lichess (500 parties par bande de 200 Elo dès 400) — un joueur hors de la plage échantillonnée n'est jugé que sur les signaux horloge/rafale. Les résultats sont des anomalies statistiques, jamais des preuves ; la préparation et le sandbagging sont identiques.",
   "close": "fermer",
   "re-check": "re-vérifier",
   "check failed: {error}": "vérification échouée : {error}",
@@ -438,7 +438,7 @@ function ReportView({ report, standoutIds, onOpenGame, onRecheck }: {
       </div>
 
       <p className="text-[10px] leading-relaxed text-muted-foreground">
-        {t("The reference pool is your library plus a Lichess sample (200 games per 200-Elo band from 400 up) — a subject outside the sampled range is judged on clock/burst signals only. Results are statistical anomalies, never proof; preparation and sandbagging look identical.")}
+        {t("The reference pool is your library plus a Lichess sample (500 games per 200-Elo band from 400 up) — a subject outside the sampled range is judged on clock/burst signals only. Results are statistical anomalies, never proof; preparation and sandbagging look identical.")}
       </p>
     </div>
   );
