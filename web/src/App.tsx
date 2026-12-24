@@ -58,8 +58,8 @@ registerFr({
   "each profile keeps its own games, favorites, drills and reports — picking one never changes another's data. Linked handles open the same library.":
     "chaque profil garde ses propres parties, favoris, entraînements et rapports — en choisir un ne modifie jamais les données d'un autre. Les identifiants liés ouvrent la même bibliothèque.",
   "signed in — data is per account": "connecté — les données sont par compte",
-  "link a lichess username…": "lier un utilisateur lichess…",
-  "lichess username for this session": "utilisateur lichess de cette session",
+  "link a lichess username…": "lier un pseudo lichess…",
+  "lichess username for this session": "pseudo lichess de cette session",
   "checking…": "vérification…",
   link: "lier",
   "{count} scheduled": "{count} programmés",

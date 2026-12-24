@@ -70,7 +70,7 @@ registerFr({
   acc: "préc.", score: "score", "err/game": "err/partie",
   "no games in this window": "aucune partie sur cette période",
   "window": "période", "time window": "période",
-  "share of all your moves where you played Stockfish's top choice.": "part de tes coups où tu as joué le premier choix de Stockfish.",
+  "share of all your moves where you played Stockfish's top choice.": "part de vos coups où vous avez joué le premier choix de Stockfish.",
   "{n} games": "{n} parties",
   "{n} games · {p} plies": "{n} parties · {p} coups",
   "{n} days": "{n} jours",

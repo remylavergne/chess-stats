@@ -9,7 +9,6 @@ import { formatDate, formatDateTime } from "@/lib/date";
 // page-local FR entries (watch-state glossary keys live in OpponentWatchBadge)
 registerFr({
   opponents: "adversaires",
-  opp: "adv.",
   "Opponents — account watch": "Adversaires — veille des comptes",
   "The watch checks the account of every opponent you have played and records when it turns bad: closed (banned or hand-closed) or gone (deleted). This page lists the accounts that went bad and every game you played against them. Configure the sweep — on/off, interval, run now — in Settings.":
     "La veille vérifie le compte de chaque adversaire rencontré et enregistre le moment où il tourne au mauvais statut : fermé (banni ou fermé à la main) ou disparu (supprimé). Un compte renommé est vérifié sous son nouveau nom avant d’être marqué disparu. Cette page liste les comptes devenus mauvais et toutes les parties jouées contre eux. Réglez la vérification — activation, intervalle, lancement manuel — dans Réglages.",

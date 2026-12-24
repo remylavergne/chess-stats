@@ -230,9 +230,14 @@ function firstStringLiteral(arg: string): string | null {
 
 const files = sourceFiles(SRC_DIR);
 const entries = new Map<string, FrEntry>();
+const conflicts: { key: string; first: FrEntry; again: FrEntry }[] = [];
 
 function addEntry(entry: FrEntry) {
-  if (!entries.has(entry.key)) entries.set(entry.key, entry);
+  const prev = entries.get(entry.key);
+  if (prev && prev.value !== entry.value) {
+    conflicts.push({ key: entry.key, first: prev, again: entry });
+  }
+  if (!prev) entries.set(entry.key, entry);
 }
 
 const calls: LiteralCall[] = [];
@@ -313,6 +318,15 @@ describe("i18n completeness", () => {
       .filter((e) => !e.value || e.value.includes("<non-literal>"))
       .map((e) => `${e.key} in ${e.file} -> ${JSON.stringify(e.value)}`);
     expect(bad).toEqual([]);
+  });
+
+  test("no conflicting FR values registered for the same English key", () => {
+    // registerFr is last-wins: two modules claiming one English literal with
+    // different French makes the translation depend on import order.
+    const report = conflicts.map(
+      (c) => `${JSON.stringify(c.key)}: ${c.first.file}=${JSON.stringify(c.first.value)}` +
+        ` vs ${c.again.file}=${JSON.stringify(c.again.value)}`);
+    expect(report).toEqual([]);
   });
 
   test("t() placeholders are supplied at the call site and covered by the FR string", () => {

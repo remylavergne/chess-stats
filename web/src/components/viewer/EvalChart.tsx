@@ -27,9 +27,9 @@ registerFr({
   "(white POV)": "(côté Blancs)",
   "{kind} — click for coach": "{kind} — cliquez pour le coach",
   // how-to-read panel
-  "the line": "la courbe",
+  "the line": "la ligne",
   "Stockfish's evaluation after every move, in pawns, from White's side (+1 = a pawn up for White). The fill above the line is White's share, below is Black's — lichess-style. Ticks stop at ±6 but the scale runs to ±15 pawns; beyond that — and for forced mates — the line flattens against the edges.":
-    "l’évaluation de Stockfish après chaque coup, en pions, du côté des Blancs (+1 = un pion de plus pour les Blancs). Le remplissage au-dessus de la courbe est la part des Blancs, en dessous celle des Noirs — à la lichess. Les graduations s’arrêtent à ±6 mais l’échelle va jusqu’à ±15 pions ; au-delà — et pour les mats forcés — la courbe s’aplatit contre les bords.",
+    "l’évaluation de Stockfish après chaque coup, en pions, du côté des Blancs (+1 = un pion de plus pour les Blancs). Le remplissage au-dessus de la ligne est la part des Blancs, en dessous celle des Noirs — à la lichess. Les graduations s’arrêtent à ±6 mais l’échelle va jusqu’à ±15 pions ; au-delà — et pour les mats forcés — la ligne s’aplatit contre les bords.",
   "tiny dots on the zero line": "les petits points sur la ligne zéro",
   "one per move, coloured by its quality label — a yellow/red cluster is where the game was decided.":
     "un par coup, coloré selon son étiquette de qualité — un amas jaune/rouge montre où la partie s’est jouée.",

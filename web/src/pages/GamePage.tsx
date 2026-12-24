@@ -34,7 +34,7 @@ registerFr({
   "open online profile": "ouvrir le profil en ligne",
   "Check this player": "Vérifier ce joueur",
   white: "blancs", black: "noirs",
-  "{clock} left": "{clock} restantes",
+  "{clock} left": "il reste {clock}",
   // header
   back: "retour",
   "loading game…": "chargement de la partie…",

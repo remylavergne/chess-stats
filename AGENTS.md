@@ -117,22 +117,24 @@
 - **Frontend** — vitest 5 + jsdom + RTL 16 + user-event + jest-dom;
   `web/vite.config.ts` (`tests/**/*.test.{ts,tsx}`, env `node`, setup
   `tests/setup.ts` cleanup + localStorage clear, restoreMocks /
-  unstubGlobals). 35 files / 556 tests (~5-7 s): `cd web && npm test`
+  unstubGlobals). 35 files / 557 tests (~5-7 s): `cd web && npm test`
   (`vitest run`), `npm run test:coverage` (v8 + thresholds), `npm run
   test:watch`, `make test-web`; `npx tsc -b` typechecks tests. UI files start
   with `// @vitest-environment jsdom`; partial `@/lib/api` mocks use the
   typed `ApiModule` from `tests/helpers/api.ts`; `api.test.ts` is the
   81-method contract table. Coverage gate: v8 thresholds 98 lines /
   96 statements / 87 branches / 94 functions (measured 98.18 / 96.15 /
-  87.95 / 94.79). `tests/i18n-completeness.test.ts` statically scans `src/`
+  87.98 / 94.79). `tests/i18n-completeness.test.ts` statically scans `src/`
   for every literal `t("…")` key against the base FR dict + every
-  `registerFr({…})` block (1 070 entries / 1 049 calls), checks non-empty FR
-  values and call-site `{placeholder}` coverage. jsdom limits: React 19 never
+  `registerFr({…})` block (1 069 entries / 1 049 calls), checks non-empty FR
+  values, rejects conflicting FR values registered for the same English key
+  (last-wins import-order hazard) and checks call-site `{placeholder}`
+  coverage. jsdom limits: React 19 never
   delivers `animationend` (`BrandLogo` spin end untestable), Radix needs
   pointer-capture / scrollIntoView stubs; existing silent catches in Games /
   Openings / Dashboard / Coach / Habits pages are pinned as-is.
 - **Regression pins** — frontend: i18n completeness (missing FR key /
-  placeholder), FR special country names (`flags.ts`),
+  placeholder / conflicting duplicate key), FR special country names (`flags.ts`),
   ShareCard two-digit move count; page-level flags (GamesPage, GamePage,
   OpponentsPage, JourneyPage, ShareCardPreview country -> `flagImageSrc` ->
   canvas); every GamesPage filter chip -> exact API params, `closed`/`gone`

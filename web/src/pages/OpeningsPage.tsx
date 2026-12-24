@@ -35,8 +35,8 @@ registerFr({
   "Book line from lichess openings — step through it with the buttons or click a move.":
     "ligne du livre lichess — avancez avec les boutons ou cliquez un coup.",
   "start": "début",
-  "prev": "préc.",
-  "next": "suiv.",
+  "prev": "précédent",
+  "next": "suivant",
   "This opening has no book line — use your game below.":
     "cette ouverture n’a pas de ligne dans le livre — utilisez votre partie ci-dessous.",
   "your repeated mistake": "votre erreur répétée",

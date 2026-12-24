@@ -40,7 +40,6 @@ const FR: Record<string, string> = {
   apply: "appliquer",
   copy: "copier",
   copied: "copié",
-  clear: "effacer",
   "loading…": "chargement…",
   analyze: "analyser",
   refresh: "actualiser",

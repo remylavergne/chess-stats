@@ -233,7 +233,7 @@ registerFr({
   "repertoire (as played)": "répertoire (tel que joué)",
   games: "parties",
   expected: "attendu",
-  "err/game": "err./partie",
+  "err/game": "err/partie",
   "leaves book": "sort du livre",
   "in book": "dans le livre",
   "ply {n}": "coup {n}",
@@ -311,7 +311,7 @@ registerFr({
   // stage progression card
   "avg win-chance loss across the game (move 1 → end)": "perte moyenne de chances de victoire au fil de la partie (coup 1 → fin)",
   "avg win-chance loss": "perte moyenne de chances de victoire",
-  "the line": "la courbe",
+  "the line": "la ligne",
   "averaged over all your games in the window: how much win chance you give up per move in each 10-move stretch. Move numbers, not phases — every game is stretched onto the same axis, so short games only reach the left part.":
     "moyenne sur toutes vos parties de la période : combien de chances de victoire vous abandonnez par coup sur chaque tranche de 10 coups. Des numéros de coup, pas des phases — chaque partie est étirée sur le même axe, donc les parties courtes n’atteignent que la partie gauche.",
   "a hump late in the line = the tiredness/endgame pattern; a spike at move 1–8 is an opening-memory hole. Flat and low = the damage isn't concentrated anywhere.":

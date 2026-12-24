@@ -21,7 +21,7 @@ registerFr({
   white: "blancs", black: "noirs",
   opening: "ouverture", middlegame: "milieu de partie", endgame: "finale",
   "win {before} → {after}%": "gain {before} → {after} %",
-  "{clock} left": "{clock} restants",
+  "{clock} left": "il reste {clock}",
   "{clock} on the move": "{clock} sur ce coup",
   "label:": "étiquette :",
   Inaccuracy: "Imprécision", Dubious: "Douteux", Good: "Bon",

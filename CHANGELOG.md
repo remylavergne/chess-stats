@@ -10,8 +10,8 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   - `make coverage` runs the backend suite with branch coverage and fails
     under 98 % (`pyproject.toml`, measured 98.22 %, 648 passed / 9 skipped,
     35 files); `npm run test:coverage` adds `@vitest/coverage-v8` and fails
-    under 98 lines / 96 statements / 87 branches / 94 functions (556 tests,
-    35 files; measured 98.18 / 96.15 / 87.95 / 94.79). `make check` chains
+  under 98 lines / 96 statements / 87 branches / 94 functions (557 tests,
+  35 files; measured 98.18 / 96.15 / 87.98 / 94.79). `make check` chains
     backend coverage + frontend coverage + build + bundle-size budget; `make
     test` pins `CHESSSTATS_EMBED_URL=""`.
   - `tests/test_query_budgets.py` counts SQL statements via a connection
@@ -23,7 +23,11 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
     `registerFr({…})` block and that every `{placeholder}` is supplied at the
     call site. Found and fixed 5 missing FR strings (`sections`, GamePage
     explanation help, Settings cache help, `Chat:`, `Embeddings:`) and the
-    FR plural `{plural}` on superseded vector rows.
+    FR plural `{plural}` on superseded vector rows. Also rejects conflicting
+    FR values for the same English key: fixed the 10 existing collisions
+    (`err/partie`, formal `vos` wording, `il reste {clock}`, `la ligne`,
+    `précédent`/`suivant`, `pseudo lichess…`, and removed the unused `opp` /
+    base `clear` collisions).
 - **Chart, evaluation-colour, fair-play and brilliant-move regression
   tests** - 31 new frontend tests (34 files / 552 total, ~4.3 s), no `src`
   change except one fix: the Board's inaccuracy arrow used the drifted
