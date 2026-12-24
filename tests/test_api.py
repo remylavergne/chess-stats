@@ -120,6 +120,8 @@ def test_refresh_then_games_and_analysis(client):
     assert a["fair_play_self"] is not None
     assert a["fair_play_self"]["side"] == a["owner_color"]
     assert a["fair_play_self_loose"] is not None
+    assert a["fair_play_self_evidence"]["side"] == a["owner_color"]
+    assert isinstance(a["fair_play_self_evidence"]["moves"], list)
     labels = {mv["label"] for mv in a["moves"]}
     assert labels <= {"blunder", "mistake", "inaccuracy", "dubious", "good",
                       "excellent", "best", "brilliant"}

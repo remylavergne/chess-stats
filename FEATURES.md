@@ -258,9 +258,13 @@ Dates refer to when it shipped (see CHANGELOG.md).
   drives the colored dot + tooltip ("no flags" … "highly suspicious"); a
   loose pass (lower percentiles, lower gate) runs beside it on the same pool
   and adds a discreet secondary dot when its verdict differs, the tooltip
-  detailing both. The game page lists every signal with its percentile. It
-  is a suspicion signal, never an accusation. *Use: spot which opponents'
-  play deserved a second look.*
+  detailing both. The game page lists every signal with its percentile, shows
+  the same scale on your own side (false-positive calibration) and renders a
+  side-by-side **fair-play breakdown** under the eval chart: both players'
+  values, percentiles, verdicts, a generated plain-language verdict
+  explanation, loose-pass difference, ±300 Elo reference band and glossary.
+  It is a suspicion signal, never an accusation. *Use: spot which opponents'
+  play deserved a second look and understand exactly why.*
 - **Repeat suspects** (2026-12-09) — the games page aggregates the fair-play
   dot across games: opponents flagged (watch or worse) in at least two of
   your analyzed games surface in a "repeat suspects" strip, worst-level

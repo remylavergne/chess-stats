@@ -5,12 +5,26 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-24
+- **Game detail fair-play breakdown**: below the eval chart, a two-sided
+  comparison now explains both players' verdicts in plain language:
+  - side-by-side value + percentile + verdict (`normal` / `mild` / `strong`)
+    for every fair-play signal, with flagged rows tinted;
+  - generated verdict explanation (`clear`: no signal above threshold;
+    `watch`/`suspicious`: the exact signals that fired, e.g. fast-perfect
+    bursts 3 at p95 mild, with other signals normal);
+  - strict + loose verdict and the ±300 Elo reference band with side count;
+  - `How` glossary reused from the shared fair-play vocabulary. EN+FR tests
+    in `game-page.test.tsx` + `i18n-completeness.test.ts`.
 - **Self fair-play stats (false-positive calibration)**: the same reference
   pool, rating band and strict/loose thresholds now also score the account's
   own side:
   - `/games/{id}/analysis` ships `fair_play_self` / `fair_play_self_loose`
-    for the owner color (same signals/tooltip payload as the opponent dot);
+    for the owner color (same signals/tooltip payload as the opponent dot),
+    plus `fair_play_self_evidence` (own move markers for the eval-chart
+    overlay);
   - the GamePage shows the fair-play dot on the owner's player card too;
+  - the eval-chart evidence overlay has a **you / opponent** side switch
+    when both sides have evidence (default = side with the higher level);
   - `/fairplay/flagged` adds `self_counts` (distribution of own sides across
     analyzed games), rendered as a "Votre côté — même échelle fair-play"
     card with canonical StatTiles on the Fair-play page.

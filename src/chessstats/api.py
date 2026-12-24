@@ -977,7 +977,8 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                     "debrief": None,
                     "moments": [], "moment_coach": {},
                     "moment_status": None, "fair_play": None,
-                    "fair_play_self": None, "fair_play_self_loose": None}
+                    "fair_play_self": None, "fair_play_self_loose": None,
+                    "fair_play_self_evidence": None}
         if not pol:
             raise HTTPException(404, f"policy {policy} not found")
         run = conn.execute(
@@ -1111,6 +1112,9 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         evidence_side = fp["strict"].get("side") or fp["loose"].get("side")
         evidence = (fairplay.move_evidence(conn, game_id, evidence_side, policy)
                     if evidence_side else None)
+        self_evidence = (fairplay.move_evidence(conn, game_id, owner_color,
+                                                policy)
+                         if owner_color else None)
         return {**base, "eval_run_id": run_id, "moves": moves,
                 "accuracy": {c: round(accuracy_from_losses(v), 1)
                              for c, v in losses.items()},
@@ -1128,7 +1132,8 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 "fair_play": fp["strict"], "fair_play_loose": fp["loose"],
                 "fair_play_self": self_fp["strict"] if self_fp else None,
                 "fair_play_self_loose": self_fp["loose"] if self_fp else None,
-                "fair_play_evidence": evidence}
+                "fair_play_evidence": evidence,
+                "fair_play_self_evidence": self_evidence}
 
     # ---------------------------------------------------------------- coach
 

@@ -19,6 +19,7 @@ import { ShareCardPreview } from "@/components/viewer/ShareCard";
 import { Def, How } from "@/components/How";
 import { resultGlyph } from "@/components/viewer/bits";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
+import { FairPlayBreakdown } from "@/components/viewer/FairPlayBreakdown";
 import { SubjectCheckPanel } from "@/components/viewer/SubjectCheckPanel";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
 import { Flag } from "@/components/Flag";
@@ -455,6 +456,8 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
       ) : (
         <Card><CardContent className="pt-4 text-sm text-muted-foreground italic">{t("no moves in this game")}</CardContent></Card>
       )}
+
+      <FairPlayBreakdown a={a} />
 
       {/* coach's take */}
       <Card>

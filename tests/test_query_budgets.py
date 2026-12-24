@@ -74,7 +74,7 @@ def test_query_budgets(client, sql_log):
         ("/games/count", account, 10),                       # 8
         ("/games/stats", account, 8),                        # 6
         ("/games/stats", {**account, "time_class": "rapid"}, 8),
-        (f"/games/{analyzed}/analysis", account, 36),        # 34 (evidence adds 5)
+        (f"/games/{analyzed}/analysis", account, 42),        # 40 (both evidence sides)
         (f"/games/{analyzed}/moments", account, 8),          # 6
         ("/nav/badges", account, 12),                        # 10
         ("/fairplay/repeat-offenders", account, 5),          # 3

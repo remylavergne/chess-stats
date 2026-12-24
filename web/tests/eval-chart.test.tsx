@@ -92,6 +92,15 @@ const EVIDENCE: NonNullable<Analysis["fair_play_evidence"]> = {
   burst_spans: [{ from_ply: 3, to_ply: 4, length: 2 }],
 };
 
+const SELF_EVIDENCE: NonNullable<Analysis["fair_play_self_evidence"]> = {
+  side: "white",
+  moves: [
+    { ply: 0, wc_loss: 0, spent_ms: null, margin_cp: 40, perfect: true,
+      fast_perfect: false, maia_match: false, in_top3: true, maia_top1: null },
+  ],
+  burst_spans: [],
+};
+
 const WATCH: FairPlay = {
   side: "white", level: "watch", score: 1, signals: [], reason: null,
   reference: { slots: 0, acc_p95: null, acc_p99: null, cv_p02: null, band: null },
@@ -312,6 +321,29 @@ describe("EvalChart", () => {
     expect(text).toContain("fast-perfect burst");
     expect(text).toContain("engine-perfect");
     expect(text).toContain("moves in contested middlegame positions");
+  });
+
+  test("fair-play evidence switches between the opponent and own side", async () => {
+    const a = {
+      ...ANALYSIS,
+      fair_play: { ...WATCH, side: "black" as const, level: "clear" as const },
+      fair_play_self: { ...WATCH, side: "white" as const, level: "watch" as const },
+      fair_play_evidence: EVIDENCE,
+      fair_play_self_evidence: SELF_EVIDENCE,
+    };
+    const { container } = renderChart({ a, activePly: null });
+    await waitFor(() => expect(byRadius(container, "4")).toHaveLength(1));
+
+    const you = screen.getByRole("button", { name: "you" });
+    const opp = screen.getByRole("button", { name: "opponent" });
+    expect(you).toHaveAttribute("aria-pressed", "true");
+    expect(opp).toHaveAttribute("aria-pressed", "false");
+    expect(container.textContent).toContain("engine-perfect (1)");
+
+    fireEvent.click(opp);
+    await waitFor(() => expect(byRadius(container, "4")).toHaveLength(5));
+    expect(opp).toHaveAttribute("aria-pressed", "true");
+    expect(you).toHaveAttribute("aria-pressed", "false");
   });
 
   test("fair-play evidence is open by default for a flagged opponent", async () => {

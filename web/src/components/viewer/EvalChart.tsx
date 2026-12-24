@@ -63,6 +63,9 @@ registerFr({
   "click to show these markers": "cliquer pour afficher ces marqueurs",
   "click to hide these markers": "cliquer pour masquer ces marqueurs",
   "click a point for Lichess": "cliquez sur un point → Lichess",
+  you: "vous",
+  opponent: "adversaire",
+  "fair-play side": "côté fair-play",
   "opens Lichess analysis at the position before the move — the played move is not applied, so you can compare it with the engine lines.":
     "ouvre l’analyse Lichess à la position avant le coup — le coup joué n’est pas appliqué, vous pouvez donc le comparer aux lignes du moteur.",
   "moves in contested middlegame positions that feed the opponent's fair-play signals: engine-perfect (within 0.02 win chance of the top move), fast-perfect (< 2.5 s), Maia-3 top-1 at the mover's rating, and imperfect moves still inside the engine's top-3 lines. Shaded spans mark consecutive fast-perfect bursts. Evidence only — never a verdict.":
@@ -72,6 +75,7 @@ registerFr({
 });
 
 type EvidenceKind = "perfect" | "fast" | "maia" | "top3";
+type EvidenceSide = "self" | "opponent";
 const EVIDENCE_COLOR: Record<EvidenceKind, string> = {
   perfect: "var(--success)", fast: "var(--warning)",
   maia: "var(--accent)", top3: "var(--foreground)",
@@ -124,9 +128,24 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
     window.open(`https://lichess.org/analysis/standard/${fen.replace(/ /g, "_")}`,
                 "_blank", "noopener");
   }
-  const evidence = a.fair_play_evidence ?? null;
+  const oppEvidence = a.fair_play_evidence ?? null;
+  const selfEvidence = a.fair_play_self_evidence ?? null;
+  const hasOppEvidence = (oppEvidence?.moves ?? []).some((m) => evidenceKind(m) != null);
+  const hasSelfEvidence = (selfEvidence?.moves ?? []).some((m) => evidenceKind(m) != null);
+  const hasEvidence = hasOppEvidence || hasSelfEvidence;
+  const levelRank = (l?: string | null) =>
+    l === "highly_suspicious" ? 3 : l === "suspicious" ? 2 : l === "watch" ? 1 : 0;
+  const oppRank = Math.max(levelRank(a.fair_play?.level),
+    levelRank(a.fair_play_loose?.level));
+  const selfRank = Math.max(levelRank(a.fair_play_self?.level),
+    levelRank(a.fair_play_self_loose?.level));
+  const defaultSide: EvidenceSide = hasSelfEvidence && (!hasOppEvidence || selfRank > oppRank)
+    ? "self" : "opponent";
+  const [evidenceSide, setEvidenceSide] = useState<EvidenceSide>(defaultSide);
+  const activeSide: EvidenceSide = (evidenceSide === "self" && hasSelfEvidence)
+    || (evidenceSide === "opponent" && hasOppEvidence) ? evidenceSide : defaultSide;
+  const evidence = activeSide === "self" ? selfEvidence : oppEvidence;
   const evidenceMoves = evidence?.moves ?? [];
-  const hasEvidence = evidenceMoves.some((m) => evidenceKind(m) != null);
   const evidenceByPly = new Map(evidenceMoves.map((m) => [m.ply, m]));
   const evidenceCounts: Record<EvidenceKind, number> = {
     perfect: evidenceMoves.filter((m) => m.perfect).length,
@@ -134,10 +153,7 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
     maia: evidenceMoves.filter((m) => m.maia_match).length,
     top3: evidenceMoves.filter((m) => !m.perfect && m.in_top3).length,
   };
-  const levelFlagged = (l?: string | null) =>
-    l === "watch" || l === "suspicious" || l === "highly_suspicious";
-  const defaultShow = hasEvidence && (levelFlagged(a.fair_play?.level)
-    || levelFlagged(a.fair_play_loose?.level));
+  const defaultShow = hasEvidence && (oppRank > 0 || selfRank > 0);
   const [showEvidence, setShowEvidence] = useState(defaultShow);
   const shownEvidence: { m: FairPlayEvidenceMove; p: SeriesPoint; kind: EvidenceKind }[] =
     (showEvidence ? evidenceMoves : []).flatMap((m) => {
@@ -332,7 +348,24 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
               </TooltipContent>
             </HoverTooltip>
           )}
-           <span>{t("white ↑ · black ↓ · shaded bands: opening / middlegame / endgame")}</span>
+          {showEvidence && hasEvidence && hasOppEvidence && hasSelfEvidence && (
+            <span className="inline-flex items-center gap-1" role="group"
+                  aria-label={t("fair-play side")}>
+              <Button size="xs" variant={activeSide === "self" ? "default" : "outline"}
+                      className="h-5 px-1.5 text-[10px]"
+                      aria-pressed={activeSide === "self"}
+                      onClick={() => setEvidenceSide("self")}>
+                {t("you")}
+              </Button>
+              <Button size="xs" variant={activeSide === "opponent" ? "default" : "outline"}
+                      className="h-5 px-1.5 text-[10px]"
+                      aria-pressed={activeSide === "opponent"}
+                      onClick={() => setEvidenceSide("opponent")}>
+                {t("opponent")}
+              </Button>
+            </span>
+          )}
+          <span>{t("white ↑ · black ↓ · shaded bands: opening / middlegame / endgame")}</span>
           <span>{t("click a point for Lichess")}</span>
           <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.blunder }} /> {t("blunder")}</span>
           <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.missed_win }} /> {t("missed win")}</span>

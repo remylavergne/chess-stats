@@ -52,6 +52,7 @@ export interface Analysis {
   fair_play_self?: FairPlay | null;
   fair_play_self_loose?: FairPlay | null;
   fair_play_evidence?: FairPlayEvidence | null;
+  fair_play_self_evidence?: FairPlayEvidence | null;
 }
 
 export type FairPlayLevel = "clear" | "watch" | "suspicious" | "highly_suspicious" | "unknown";

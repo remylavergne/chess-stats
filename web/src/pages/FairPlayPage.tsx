@@ -2,7 +2,7 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { api, type FairPlayFlagged, type RepeatOffender } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatTile } from "@/components/StatTile";
-import { FairPlayDot, SIGNAL_NAME } from "@/components/viewer/FairPlayDot";
+import { FairPlayDot, SIGNAL_GLOSSARY, SIGNAL_NAME } from "@/components/viewer/FairPlayDot";
 import { SubjectCheckPanel } from "@/components/viewer/SubjectCheckPanel";
 import { SiteIcon } from "@/components/SiteIcon";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
@@ -51,44 +51,7 @@ registerFr({
   "your side — suspicious": "votre côté — suspect",
   "your side — highly suspicious": "votre côté — très suspect",
   "your side — insufficient data": "votre côté — données insuffisantes",
-  // glossary — plain-language descriptions (English keys → FR)
-  "How precisely you play in complex middlegame positions, compared with players of a similar rating. Sitting far above your rating band can mean help.":
-    "La précision de jeu en milieu de partie sur des positions complexes, comparée aux joueurs d’un rating similaire. Être très au-dessus de sa bande de rating peut signifier une aide.",
-  "The share of moves that are the engine’s absolute best. Humans rarely sustain this level move after move.":
-    "La part de coups qui sont le meilleur coup absolu du moteur. Les humains y parviennent rarement coup après coup.",
-  "Share of moves that are Maia-3's single most likely move for a player of that rating (a human-move model). A cheater following a move-at-your-rating arrow matches it almost every time; a human matches roughly 2 in 5.":
-    "Part des coups qui sont le coup le plus probable de Maia-3 pour un joueur de ce rating (un modèle de coups humains). Un tricheur qui suit une flèche « coup de son niveau » le suit presque à chaque fois ; un humain le retrouve environ 2 fois sur 5.",
-  "Time spent per move is unnaturally regular — like a machine. Humans vary their thinking.":
-    "Le temps passé par coup est anormalement régulier — comme une machine. Les humains varient leur réflexion.",
-  "A run of engine-best moves played in very short time — hard for a human to produce.":
-    "Une série de coups parfaits joués en très peu de temps — difficile pour un humain.",
-  "Thinking time does not grow with how hard the position is. A human slows down in complex positions; a bot’s delay ignores difficulty.":
-    "Le temps de réflexion n’augmente pas avec la difficulté de la position. Un humain ralentit sur les positions complexes ; le délai d’un bot ignore la difficulté.",
-  "Imperfect moves that still sit inside the engine’s top candidate lines (MultiPV). Human errors usually leave the engine’s lines.":
-    "Des coups imparfaits qui restent dans les meilleures lignes du moteur (MultiPV). Les erreurs humaines sortent généralement des lignes moteur.",
-  "Playing far above what the rating should produce — a 400 moving like a 2000. The rating and the quality of play don’t match.":
-    "Jouer bien au-dessus de ce que le rating devrait produire — un 400 qui joue comme un 2000. Le rating et la qualité du jeu ne correspondent pas.",
 });
-
-// glossary order matches the signal keys the scorer emits.
-const GLOSSARY: { key: string; desc: string }[] = [
-  { key: "midgame_accuracy",
-    desc: "How precisely you play in complex middlegame positions, compared with players of a similar rating. Sitting far above your rating band can mean help." },
-  { key: "perfect_rate",
-    desc: "The share of moves that are the engine’s absolute best. Humans rarely sustain this level move after move." },
-  { key: "maia_agreement",
-    desc: "Share of moves that are Maia-3's single most likely move for a player of that rating (a human-move model). A cheater following a move-at-your-rating arrow matches it almost every time; a human matches roughly 2 in 5." },
-  { key: "flat_clock",
-    desc: "Time spent per move is unnaturally regular — like a machine. Humans vary their thinking." },
-  { key: "fast_perfect_burst",
-    desc: "A run of engine-best moves played in very short time — hard for a human to produce." },
-  { key: "timing_vs_difficulty",
-    desc: "Thinking time does not grow with how hard the position is. A human slows down in complex positions; a bot’s delay ignores difficulty." },
-  { key: "engine_line_deviation",
-    desc: "Imperfect moves that still sit inside the engine’s top candidate lines (MultiPV). Human errors usually leave the engine’s lines." },
-  { key: "rating_plausibility",
-    desc: "Playing far above what the rating should produce — a 400 moving like a 2000. The rating and the quality of play don’t match." },
-];
 
 function signalName(t: (k: string) => string, key: string): string {
   return key in SIGNAL_NAME ? t(SIGNAL_NAME[key]) : key;
@@ -226,7 +189,7 @@ export function FairPlayPage({ user, onOpen }:
           {t("Understanding the signals")}
         </summary>
         <ul className="mt-2 flex flex-col gap-2">
-          {GLOSSARY.map((g) => (
+          {SIGNAL_GLOSSARY.map((g) => (
             <li key={g.key} className="text-sm">
               <span className="font-medium">{signalName(t, g.key)}</span>
               {" — "}

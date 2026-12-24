@@ -23,9 +23,25 @@ registerFr({
   strong: "fort",
   "reference pool {n} games": "bassin de référence de {n} parties",
   "loose pass": "vérification souple",
+  "How precisely you play in complex middlegame positions, compared with players of a similar rating. Sitting far above your rating band can mean help.":
+    "La précision de jeu en milieu de partie sur des positions complexes, comparée aux joueurs d’un rating similaire. Être très au-dessus de sa bande de rating peut signifier une aide.",
+  "The share of moves that are the engine’s absolute best. Humans rarely sustain this level move after move.":
+    "La part de coups qui sont le meilleur coup absolu du moteur. Les humains y parviennent rarement coup après coup.",
+  "Share of moves that are Maia-3's single most likely move for a player of that rating (a human-move model). A cheater following a move-at-your-rating arrow matches it almost every time; a human matches roughly 2 in 5.":
+    "Part des coups qui sont le coup le plus probable de Maia-3 pour un joueur de ce rating (un modèle de coups humains). Un tricheur qui suit une flèche « coup de son niveau » le suit presque à chaque fois ; un humain le retrouve environ 2 fois sur 5.",
+  "Time spent per move is unnaturally regular — like a machine. Humans vary their thinking.":
+    "Le temps passé par coup est anormalement régulier — comme une machine. Les humains varient leur réflexion.",
+  "A run of engine-best moves played in very short time — hard for a human to produce.":
+    "Une série de coups parfaits joués en très peu de temps — difficile pour un humain.",
+  "Thinking time does not grow with how hard the position is. A human slows down in complex positions; a bot’s delay ignores difficulty.":
+    "Le temps de réflexion n’augmente pas avec la difficulté de la position. Un humain ralentit sur les positions complexes ; le délai d’un bot ignore la difficulté.",
+  "Imperfect moves that still sit inside the engine’s top candidate lines (MultiPV). Human errors usually leave the engine’s lines.":
+    "Des coups imparfaits qui restent dans les meilleures lignes du moteur (MultiPV). Les erreurs humaines sortent généralement des lignes moteur.",
+  "Playing far above what the rating should produce — a 400 moving like a 2000. The rating and the quality of play don’t match.":
+    "Jouer bien au-dessus de ce que le rating devrait produire — un 400 qui joue comme un 2000. Le rating et la qualité de jeu ne correspondent pas.",
 });
 
-const DOT: Record<FairPlayLevel, string> = {
+export const FAIR_PLAY_DOT: Record<FairPlayLevel, string> = {
   clear: "bg-[var(--success)]",
   watch: "bg-[var(--warning)]",
   suspicious: "bg-[var(--error)]",
@@ -33,13 +49,32 @@ const DOT: Record<FairPlayLevel, string> = {
   unknown: "bg-muted-foreground/40",
 };
 
-const TITLE: Record<FairPlayLevel, string> = {
+export const FAIR_PLAY_LEVEL_TITLE: Record<FairPlayLevel, string> = {
   clear: "Fair play: no flags",
   watch: "Fair play: worth a second look",
   suspicious: "Fair play: suspicious pattern",
   highly_suspicious: "Fair play: highly suspicious pattern",
   unknown: "Fair play: not enough data to judge",
 };
+
+export const SIGNAL_GLOSSARY: { key: string; desc: string }[] = [
+  { key: "midgame_accuracy",
+    desc: "How precisely you play in complex middlegame positions, compared with players of a similar rating. Sitting far above your rating band can mean help." },
+  { key: "perfect_rate",
+    desc: "The share of moves that are the engine’s absolute best. Humans rarely sustain this level move after move." },
+  { key: "maia_agreement",
+    desc: "Share of moves that are Maia-3's single most likely move for a player of that rating (a human-move model). A cheater following a move-at-your-rating arrow matches it almost every time; a human matches roughly 2 in 5." },
+  { key: "flat_clock",
+    desc: "Time spent per move is unnaturally regular — like a machine. Humans vary their thinking." },
+  { key: "fast_perfect_burst",
+    desc: "A run of engine-best moves played in very short time — hard for a human to produce." },
+  { key: "timing_vs_difficulty",
+    desc: "Thinking time does not grow with how hard the position is. A human slows down in complex positions; a bot’s delay ignores difficulty." },
+  { key: "engine_line_deviation",
+    desc: "Imperfect moves that still sit inside the engine’s top candidate lines (MultiPV). Human errors usually leave the engine’s lines." },
+  { key: "rating_plausibility",
+    desc: "Playing far above what the rating should produce — a 400 moving like a 2000. The rating and the quality of play don’t match." },
+];
 
 export const SIGNAL_NAME: Record<string, string> = {
   midgame_accuracy: "Midgame accuracy vs pool",
@@ -93,19 +128,19 @@ export function FairPlayDot({ fp, fpLoose, level, levelLoose }: {
       <TooltipTrigger asChild>
         <span className="inline-flex items-center gap-1">
           <span
-            className={`inline-block size-2.5 shrink-0 rounded-full ${DOT[lvl]}`}
-            aria-label={t(TITLE[lvl])}
+            className={`inline-block size-2.5 shrink-0 rounded-full ${FAIR_PLAY_DOT[lvl]}`}
+            aria-label={t(FAIR_PLAY_LEVEL_TITLE[lvl])}
           />
           {differs && (
             <span
-              className={`inline-block size-1.5 shrink-0 rounded-full opacity-60 ${DOT[lvlLoose!]}`}
-              aria-label={`${t(TITLE[lvlLoose!])} — ${t("loose pass")}`}
+              className={`inline-block size-1.5 shrink-0 rounded-full opacity-60 ${FAIR_PLAY_DOT[lvlLoose!]}`}
+              aria-label={`${t(FAIR_PLAY_LEVEL_TITLE[lvlLoose!])} — ${t("loose pass")}`}
             />
           )}
         </span>
       </TooltipTrigger>
       <TooltipContent side="bottom" className="max-w-90">
-        <div className="font-semibold">{t(TITLE[lvl])}</div>
+        <div className="font-semibold">{t(FAIR_PLAY_LEVEL_TITLE[lvl])}</div>
         {fp?.reason && <div className="mt-1">{fp.reason}</div>}
         {fp && !fp.reason && sigList(fp)}
         {fp && (
@@ -118,7 +153,7 @@ export function FairPlayDot({ fp, fpLoose, level, levelLoose }: {
             <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
               {t("loose pass")}
             </div>
-            <div className="text-xs">{t(TITLE[lvlLoose!])}</div>
+            <div className="text-xs">{t(FAIR_PLAY_LEVEL_TITLE[lvlLoose!])}</div>
             {fpLoose && !fpLoose.reason && sigList(fpLoose)}
           </div>
         )}

@@ -634,6 +634,166 @@ describe("GamePage player cards and subject check", () => {
     expect(screen.getByLabelText("Fair play: no flags")).toBeInTheDocument();
   });
 
+  test("renders the side-by-side fair-play breakdown with plain-language verdicts", async () => {
+    const opponent: FairPlay = {
+      ...FAIR,
+      side: "black", level: "watch", score: 1,
+      signals: [
+        { key: "midgame_accuracy", verdict: "normal", value: 53.3, percentile: 39 },
+        { key: "perfect_rate", verdict: "normal", value: 0.595, percentile: 63 },
+        { key: "maia_agreement", verdict: "normal", value: 0.5, percentile: 93 },
+        { key: "flat_clock", verdict: "normal", value: 1.02, percentile: 22 },
+        { key: "fast_perfect_burst", verdict: "mild", value: 3, percentile: 95 },
+      ],
+      reference: {
+        ...FAIR.reference,
+        band: { center: 455, width: 300, slots: 1756 },
+      },
+    };
+    const self: FairPlay = {
+      ...FAIR,
+      side: "white", level: "clear", score: 0,
+      signals: [
+        { key: "midgame_accuracy", verdict: "normal", value: 67.8, percentile: 68 },
+        { key: "perfect_rate", verdict: "normal", value: 0.703, percentile: 83 },
+        { key: "maia_agreement", verdict: "normal", value: 0.378, percentile: 59 },
+        { key: "flat_clock", verdict: "normal", value: 0.86, percentile: 48 },
+        { key: "fast_perfect_burst", verdict: "normal", value: 2, percentile: 86 },
+      ],
+      reference: {
+        ...FAIR.reference,
+        band: { center: 482, width: 300, slots: 1791 },
+      },
+    };
+    h.analysis.mockResolvedValue(analysis({
+      owner_color: "white",
+      fair_play: opponent, fair_play_loose: { ...opponent, level: "watch" },
+      fair_play_self: self, fair_play_self_loose: self,
+    }));
+    await loaded();
+    const bd = screen.getByTestId("fair-play-breakdown");
+    expect(within(bd).getByText("Fair-play analysis")).toBeInTheDocument();
+    expect(within(bd).getByText("opponent · Bob")).toBeInTheDocument();
+    expect(within(bd).getByText("you · Alice")).toBeInTheDocument();
+    expect(within(bd).getByText("Fair play: worth a second look")).toBeInTheDocument();
+    expect(within(bd).getByText("Fair play: no flags")).toBeInTheDocument();
+    expect(within(bd).getByText(
+      "Verdict “worth a second look”: Fast perfect-move bursts 3 p95 (mild). Other signals are in the normal range.",
+    )).toBeInTheDocument();
+    expect(within(bd).getByText(
+      "No signal is above its threshold — everything sits in the normal range.",
+    )).toBeInTheDocument();
+    expect(within(bd).getByText(
+      "Reference: ±300 Elo around 455 · 1,756 sides",
+    )).toBeInTheDocument();
+    expect(within(bd).getByText(
+      "Reference: ±300 Elo around 482 · 1,791 sides",
+    )).toBeInTheDocument();
+    const burst = screen.getByTestId("fp-signal-fast_perfect_burst");
+    expect(within(burst).getAllByText("3")[0]).toBeInTheDocument();
+    expect(within(burst).getAllByText("2")[0]).toBeInTheDocument();
+    expect(within(burst).getAllByText("mild")[0]).toBeInTheDocument();
+    expect(within(burst).getAllByText("p95").length).toBeGreaterThan(0);
+    expect(within(burst).getAllByText("in range").length).toBeGreaterThan(0);
+    const accuracy = screen.getByTestId("fp-signal-midgame_accuracy");
+    expect(within(accuracy).getByText("53.3 %")).toBeInTheDocument();
+    expect(within(accuracy).getByText("67.8 %")).toBeInTheDocument();
+    expect(within(accuracy).getByText("p39")).toBeInTheDocument();
+    expect(within(accuracy).getByText("p68")).toBeInTheDocument();
+  });
+
+  test("omits the fair-play breakdown when neither side has a fair-play score", async () => {
+    await loaded();
+    expect(screen.queryByTestId("fair-play-breakdown")).toBeNull();
+  });
+
+  test("fair-play breakdown handles missing data, loose pass, reasons and single side", async () => {
+    h.analysis.mockResolvedValue(analysis({
+      owner_color: "white",
+      fair_play: {
+        ...FAIR,
+        side: "black", level: "unknown", score: null, signals: [],
+        reason: null,
+        reference: { ...FAIR.reference, band: null },
+      },
+      fair_play_loose: { ...FAIR_LOOSE, level: "watch", signals: [] },
+    }));
+    await loaded();
+    const bd = screen.getByTestId("fair-play-breakdown");
+    expect(within(bd).getByText("Not enough moves or data to judge this side."))
+      .toBeInTheDocument();
+    expect(within(bd).getByText("Loose pass: worth a second look"))
+      .toBeInTheDocument();
+    expect(within(bd).queryByTestId(/^fp-signal-/)).toBeNull();
+    expect(within(bd).queryByText(/^Reference:/)).toBeNull();
+    expect(screen.queryByText("you · Alice")).toBeNull();
+  });
+
+  test("fair-play breakdown explains a stored reason without repeating the signal list", async () => {
+    h.analysis.mockResolvedValue(analysis({
+      owner_color: "white",
+      fair_play: { ...FAIR, side: "black", reason: "manual explanation" },
+      fair_play_self: { ...FAIR, side: "white", level: "clear", reason: null },
+      fair_play_self_loose: { ...FAIR_LOOSE, side: "white", level: "suspicious" },
+    }));
+    await loaded();
+    const bd = screen.getByTestId("fair-play-breakdown");
+    expect(within(bd).getByText("manual explanation")).toBeInTheDocument();
+    expect(within(bd).getByText("Loose pass: suspicious")).toBeInTheDocument();
+  });
+
+  test("fair-play breakdown formats every signal kind, strong verdicts and missing cells", async () => {
+    h.analysis.mockResolvedValue(analysis({
+      owner_color: "white",
+      fair_play: {
+        ...FAIR,
+        side: "black", level: "suspicious", score: 3,
+        signals: [
+          { key: "perfect_rate", verdict: "strong", value: 0.95, percentile: 99 },
+          { key: "fast_perfect_burst", verdict: "normal", value: 2, percentile: 80 },
+          { key: "timing_vs_difficulty", verdict: "normal", value: 0.123, percentile: 50 },
+          { key: "rating_plausibility", verdict: "mild", value: 88, percentile: 97,
+            ceiling_acc: 70 },
+          { key: "mystery_signal", verdict: "normal", value: 1.2345, percentile: 50 },
+        ],
+      },
+      fair_play_self: {
+        ...FAIR,
+        side: "white", level: "watch", score: 1,
+        signals: [
+          { key: "maia_agreement", verdict: "normal", value: 0.378, percentile: 59 },
+          { key: "flat_clock", verdict: "normal", value: 0.86, percentile: 48 },
+          { key: "engine_line_deviation", verdict: "normal", value: 0.36, percentile: 81 },
+          { key: "rating_plausibility", verdict: "normal", value: 0.8, percentile: 50,
+            ceiling_perfect: 0.7 },
+        ],
+      },
+    }));
+    await loaded();
+    expect(within(screen.getByTestId("fp-signal-perfect_rate")).getByText("95 %"))
+      .toBeInTheDocument();
+    expect(within(screen.getByTestId("fp-signal-perfect_rate")).getByText("strong"))
+      .toBeInTheDocument();
+    expect(within(screen.getByTestId("fp-signal-perfect_rate")).getByText("—"))
+      .toBeInTheDocument();
+    expect(within(screen.getByTestId("fp-signal-maia_agreement")).getByText("37.8 %"))
+      .toBeInTheDocument();
+    expect(within(screen.getByTestId("fp-signal-flat_clock")).getByText("0.86"))
+      .toBeInTheDocument();
+    expect(within(screen.getByTestId("fp-signal-engine_line_deviation")).getByText("36 %"))
+      .toBeInTheDocument();
+    expect(within(screen.getByTestId("fp-signal-engine_line_deviation")).getByText("—"))
+      .toBeInTheDocument();
+    expect(within(screen.getByTestId("fp-signal-timing_vs_difficulty")).getByText("+0.12"))
+      .toBeInTheDocument();
+    const plaus = screen.getByTestId("fp-signal-rating_plausibility");
+    expect(within(plaus).getByText("88 % (≤ 70 %)")).toBeInTheDocument();
+    expect(within(plaus).getByText("80 % (≤ 70 %)")).toBeInTheDocument();
+    const mystery = screen.getByTestId("fp-signal-mystery_signal");
+    expect(within(mystery).getAllByText("mystery_signal").length).toBeGreaterThan(0);
+    expect(within(mystery).getByText("1.23")).toBeInTheDocument();
+  });
+
   test("owner on black flips card order and board orientation, shows fair-play dots", async () => {
     h.analysis.mockResolvedValue(analysis({
       owner_color: "black",

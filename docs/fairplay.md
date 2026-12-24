@@ -138,11 +138,16 @@ database: your own games + the Lichess sample). A signal contributes `+1`
 
 ## Surfaces in the app
 
-- **Game page** — fair-play dot per player card and the full signal list with
-  percentiles. The dot's tooltip shows both passes; the owner's card also
+- **Game page** — fair-play dot per player card, the full signal list with
+  percentiles, and a side-by-side **fair-play breakdown** under the eval
+  chart: both players' values, percentiles, verdicts, a generated
+  plain-language explanation of each verdict, loose-pass difference,
+  reference band ±300 Elo and the shared signal glossary. The dot's tooltip
+  shows both passes; the owner's card also
   shows the same strict/loose score for the account's own side (calibration
   against false positives). The eval chart has a
-  fair-play evidence overlay (default on for watch-or-worse opponents):
+  fair-play evidence overlay (default on when either side is watch-or-worse)
+  with a you/opponent switch when both sides have evidence:
   markers on the curve for engine-perfect, fast-perfect, Maia top-1 and
   imperfect top-3 moves, shaded fast-perfect bursts, click-to-seek and a
   tooltip with spent time / engine margin / Maia top-1.
