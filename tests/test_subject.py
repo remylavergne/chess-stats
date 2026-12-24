@@ -381,7 +381,8 @@ def _report_env(monkeypatch, n_games, accs):
     monkeypatch.setattr(subject, "_slot_stats", fake_slot_stats)
     monkeypatch.setattr(subject, "_score",
                         lambda st, band, prof, band_ok=True:
-                        ((5, [{"verdict": "strong"}])
+                        ((5, [{"key": "midgame_accuracy",
+                               "verdict": "strong"}])
                          if st["midgame_acc"] >= 90.0 else (0, [])))
     return accs
 

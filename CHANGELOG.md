@@ -5,6 +5,22 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-24
+- **Fair-play false positives reduced**: non-clear verdicts now need real
+  quality evidence (`midgame_accuracy`, `perfect_rate`, `maia_agreement`,
+  `rating_plausibility`; mild=1 / strong=2 points):
+  - strict requires 2 quality points, loose 3; isolated timing-only outliers
+    (`flat_clock`, `fast_perfect_burst`) stay `clear` even at p99. Timing
+    signals now support quality evidence instead of creating a flag alone.
+  - effect on the live library: opponent flags 70 → 4 (66 `watch` were
+    almost all single-signal timing noise), own-side watch+ 84 → 8.
+    Games 700, 677 and 353 (known players / son, all flat-clock or burst
+    outliers) now read clear on both sides.
+  - the game-detail breakdown explains a clear-with-outlier case literally
+    ("No flag: N signal(s) sit above their individual threshold … but they
+    do not meet the quality-evidence bar") instead of listing them as
+    suspicious reasons; How text and FR/EN strings updated.
+  - regression tests for the quality gate (strict + loose, cited game
+    patterns) and the new frontend explanation.
 - **Game detail fair-play breakdown**: below the eval chart, a two-sided
   comparison now explains both players' verdicts in plain language:
   - side-by-side value + percentile + verdict (`normal` / `mild` / `strong`)

@@ -254,11 +254,13 @@ Dates refer to when it shipped (see CHANGELOG.md).
   own band is too thin to judge. Every move signal
   counts only contested positions (win chance 0.1-0.9): in a dead ending —
   lost or won — any quiet move is "engine-perfect", so shuffles there are
-  noise. Known bots (lichess AI) never trip the clock signal. A strict pass
-  drives the colored dot + tooltip ("no flags" … "highly suspicious"); a
-  loose pass (lower percentiles, lower gate) runs beside it on the same pool
-  and adds a discreet secondary dot when its verdict differs, the tooltip
-  detailing both. The game page lists every signal with its percentile, shows
+  noise. Known bots (lichess AI) never trip the clock signal. Non-clear
+  verdicts need real quality evidence (accuracy, perfect rate, Maia agreement
+  or rating plausibility; strict 2 points, loose 3) — isolated clock or burst
+  outliers stay clear. A strict pass drives the colored dot + tooltip ("no
+  flags" … "highly suspicious"); a loose pass (lower percentiles, lower gate,
+  higher quality bar) runs beside it on the same pool and adds a discreet
+  secondary dot when its verdict differs, the tooltip detailing both. The game page lists every signal with its percentile, shows
   the same scale on your own side (false-positive calibration) and renders a
   side-by-side **fair-play breakdown** under the eval chart: both players'
   values, percentiles, verdicts, a generated plain-language verdict

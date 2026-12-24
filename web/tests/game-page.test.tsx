@@ -702,6 +702,33 @@ describe("GamePage player cards and subject check", () => {
     expect(within(accuracy).getByText("p68")).toBeInTheDocument();
   });
 
+  test("fair-play breakdown explains why an isolated timing outlier stays clear", async () => {
+    h.analysis.mockResolvedValue(analysis({
+      owner_color: "white",
+      fair_play: {
+        ...FAIR,
+        side: "black", level: "clear", score: 1,
+        signals: [
+          { key: "midgame_accuracy", verdict: "normal", value: 50, percentile: 40 },
+          { key: "flat_clock", verdict: "mild", value: 0.55, percentile: 98 },
+        ],
+      },
+      fair_play_loose: {
+        ...FAIR_LOOSE, side: "black", level: "clear", score: 2,
+        signals: [{ key: "flat_clock", verdict: "strong", value: 0.55, percentile: 98 }],
+      },
+    }));
+    await loaded();
+    const bd = screen.getByTestId("fair-play-breakdown");
+    expect(within(bd).getByText("Fair play: no flags")).toBeInTheDocument();
+    expect(within(bd).getByText(
+      "No flag: 1 signal(s) sit above their individual threshold (Clock flatness), but they do not meet the quality-evidence bar — isolated timing or move-shape outliers do not make a suspicious pattern.",
+    )).toBeInTheDocument();
+    const flat = screen.getByTestId("fp-signal-flat_clock");
+    expect(within(flat).getByText("isolated")).toBeInTheDocument();
+    expect(flat).not.toHaveClass("bg-[var(--warning)]/5");
+  });
+
   test("omits the fair-play breakdown when neither side has a fair-play score", async () => {
     await loaded();
     expect(screen.queryByTestId("fair-play-breakdown")).toBeNull();

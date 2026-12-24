@@ -71,22 +71,33 @@ POOL_GAME_COND = (
     "WHERE _sx.game_id = g.id AND _sy.kind = 'self'))"
 )
 
+# Signals that describe the QUALITY of play (not only timing / move shape).
+# Sole timing outliers — a flat clock or one fast burst at p95 — are common
+# in ordinary games and were the bulk of `watch` false positives; the level
+# gate requires real quality evidence (see `quality_min` below).
+QUALITY_SIGNAL_KEYS = frozenset({
+    "midgame_accuracy", "perfect_rate", "maia_agreement", "rating_plausibility",
+})
+
 # scoring profiles: (mild_pct, strong_pct) per signal, the quality gate that
-# unlocks the bot-shape pair, and the level point thresholds (high,
-# suspicious, watch). "strict" is the verdict the dot shows; "loose" is the
-# discreet secondary pass — lower percentiles, lower gate, lower thresholds,
-# so it flags more (at lower certainty). Both share the same signals + pool.
+# unlocks the bot-shape pair, the level point thresholds (high, suspicious,
+# watch), and the minimum quality-signal points required before any non-clear
+# verdict. "strict" is the verdict the dot shows; "loose" is the discreet
+# secondary pass — lower percentiles, lower gate, lower thresholds, but a
+# higher quality-evidence bar because its lower percentiles fire more often.
+# Both share the same signals + pool.
 _PROFILES = {
     "strict": {"midgame_accuracy": (95, 99), "perfect_rate": (95, 99),
                "maia_agreement": (95, 99),
                "flat_clock": (95, 98), "fast_perfect_burst": (95, 99),
                "timing_vs_difficulty": (95, 98), "engine_line_deviation": (95, 99),
-               "gate": QUALITY_GATE_P, "levels": (5, 3, 1)},
+               "gate": QUALITY_GATE_P, "levels": (5, 3, 1),
+               "quality_min": 2},
     "loose": {"midgame_accuracy": (90, 95), "perfect_rate": (90, 95),
               "maia_agreement": (90, 95),
               "flat_clock": (90, 95), "fast_perfect_burst": (90, 95),
               "timing_vs_difficulty": (90, 95), "engine_line_deviation": (90, 95),
-              "gate": 80, "levels": (4, 2, 1)},
+              "gate": 80, "levels": (4, 2, 1), "quality_min": 3},
 }
 # rating plausibility: an opponent below PLAUS_RATING_MAX whose quality tops
 # the PLAUS_CEILING_P-th percentile of the thick sub-PLAUS_POOL_MAX pool plays
@@ -518,8 +529,23 @@ def _ref(ref_stats: list[dict]) -> dict:
     }
 
 
-def _level(pts: int, profile: dict | None = None) -> str:
-    high, susp, watch = (profile or _PROFILES["strict"])["levels"]
+def _quality_points(signals: list[dict]) -> int:
+    """Points contributed by quality/plausibility signals (mild=1, strong=2).
+    Timing-only outliers do not count toward the non-clear quality gate."""
+    return sum(2 if s["verdict"] == "strong" else 1
+               for s in signals
+               if s["key"] in QUALITY_SIGNAL_KEYS and s["verdict"] != "normal")
+
+
+def _level(pts: int, profile: dict | None = None,
+           signals: list[dict] | None = None) -> str:
+    """Verdict for `pts` under `profile`. When `signals` is supplied, a
+    non-clear verdict also needs at least `quality_min` quality-signal points:
+    isolated timing bursts / flat clocks stay clear."""
+    prof = profile or _PROFILES["strict"]
+    if signals is not None and _quality_points(signals) < prof.get("quality_min", 0):
+        return "clear"
+    high, susp, watch = prof["levels"]
     return ("highly_suspicious" if pts >= high else
             "suspicious" if pts >= susp else
             "watch" if pts >= watch else "clear")
@@ -593,9 +619,10 @@ def _worst_colors(stats: dict, game_id: int, colors: list[str], ref: dict,
                 best_lvl, best_side, best_pts = "unknown", color, None
             continue
         band, bdesc = _band_ref(stats, st.get("rating"), ref)
-        pts, _ = _score(st, band, profile, band_ok=bdesc is not None)
+        pts, signals = _score(st, band, profile, band_ok=bdesc is not None)
         if best_pts is None or pts > best_pts:
-            best_lvl, best_side, best_pts = _level(pts, profile), color, pts
+            best_lvl, best_side, best_pts = (
+                _level(pts, profile, signals), color, pts)
     return best_lvl, best_side, best_pts
 
 
@@ -721,7 +748,8 @@ def _suspicion_side(stats: dict, ref: dict, game_id: int, colors: list,
         else:
             band, bdesc = _band_ref(stats, st.get("rating"), ref)
             pts, signals = _score(st, band, profile, band_ok=bdesc is not None)
-            cand = {"side": color, "level": _level(pts, profile), "score": pts,
+            cand = {"side": color, "level": _level(pts, profile, signals),
+                    "score": pts,
                     "signals": signals, "reason": None,
                     "_ref": band, "_band": bdesc}
         cand_rank = -1 if cand["score"] is None else cand["score"]

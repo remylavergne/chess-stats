@@ -248,7 +248,7 @@ def score_slot(moves: list[dict], rating: int, pool_stats: dict, ref: dict,
     prof = fairplay._PROFILES[profile]
     band, bdesc = fairplay._band_ref(pool_stats, rating, ref)
     pts, sigs = fairplay._score(st, band, prof, band_ok=bdesc is not None)
-    return fairplay._level(pts, prof), pts, sigs, st
+    return fairplay._level(pts, prof, sigs), pts, sigs, st
 
 
 def honest_levels(stats: dict, ref: dict, profile: str) -> collections.Counter:
@@ -259,8 +259,8 @@ def honest_levels(stats: dict, ref: dict, profile: str) -> collections.Counter:
             c["none"] += 1
             continue
         band, bdesc = fairplay._band_ref(stats, st.get("rating"), ref)
-        pts, _ = fairplay._score(st, band, prof, band_ok=bdesc is not None)
-        c[fairplay._level(pts, prof)] += 1
+        pts, sigs = fairplay._score(st, band, prof, band_ok=bdesc is not None)
+        c[fairplay._level(pts, prof, sigs)] += 1
     return c
 
 

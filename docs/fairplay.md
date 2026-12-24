@@ -96,11 +96,20 @@ Percentile gates come from the **reference class** (all judgeable slots in the
 database: your own games + the Lichess sample). A signal contributes `+1`
 (mild) or `+2` (strong) points; a "normal" verdict adds nothing.
 
-| Profile | Gate for bot-shape signals | Quality / clock / burst p95 | p99 | levels: watch / suspicious / highly |
-|---|---|---|---|---|
-| **strict** | quality ≥ p95 | mild 95 / strong 99 (clock: 95 / 98) | — | 1 / 3 / 5 points |
-| **loose** | quality ≥ p80 | mild 90 / strong 95 | — | 1 / 2 / 4 points |
+| Profile | Gate for bot-shape signals | Quality / clock / burst p95 | p99 | levels: watch / suspicious / highly | Quality evidence min |
+|---|---|---|---|---|---|
+| **strict** | quality ≥ p95 | mild 95 / strong 99 (clock: 95 / 98) | — | 1 / 3 / 5 points | 2 points |
+| **loose** | quality ≥ p80 | mild 90 / strong 95 | — | 1 / 2 / 4 points | 3 points |
 
+- **Quality edge** — `midgame_accuracy`, `perfect_rate`, `maia_agreement`
+  and `rating_plausibility` contribute `+1` (mild) / `+2` (strong) to the
+  quality-evidence bar (mild=1, strong=2). A non-clear verdict is returned
+  only when that bar is met. Isolated timing outliers (`flat_clock`,
+  `fast_perfect_burst`) stay **clear** even at p99; timing signals support
+  quality evidence, they cannot create a flag alone. The loose pass has a
+  higher quality bar (3) because its lower percentiles fire more often.
+  This removed the bulk of false positives (the library's 70 strict
+  watch-or-worse games fell to 4; own-side watch+ 84 → 8).
 - The **strict** pass drives the colored dot (`clear` / `watch` / `suspicious`
   / `highly_suspicious`). The **loose** pass runs beside it on the same pool
   and adds a discreet secondary dot when its verdict differs.

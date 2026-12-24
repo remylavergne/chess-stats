@@ -20,6 +20,7 @@ registerFr({
   white: "blancs",
   black: "noirs",
   "in range": "dans la norme",
+  isolated: "isolé",
   "no flags": "sans alerte",
   "worth a second look": "à regarder",
   suspicious: "suspect",
@@ -27,6 +28,8 @@ registerFr({
   "not enough data": "données insuffisantes",
   "Nothing stands out: no signal is above the thresholds for this rating band. The play looks normal for this level.":
     "Rien ne ressort : aucun signal ne dépasse les seuils de cette bande de rating. Le jeu est dans la norme pour ce niveau.",
+  "No flag: {n} signal(s) sit above their individual threshold ({names}), but they do not meet the quality-evidence bar — isolated timing or move-shape outliers do not make a suspicious pattern.":
+    "Aucune alerte : {n} signal(aux) dépasse(nt) son (leur) seuil individuel ({names}), mais pas la barre de preuves de qualité — des anomalies isolées de temps ou de forme ne forment pas un motif suspect.",
   "Not enough contested moves to judge this side — one game is a small sample.":
     "Pas assez de coups contestés pour juger ce côté — une seule partie reste un petit échantillon.",
   "No signal above the threshold is recorded for this side.":
@@ -54,8 +57,8 @@ registerFr({
   "Loose pass: {level}": "Vérification souple : {level}",
   "Reference: ±{width} Elo around {center} · {slots} sides":
     "Référence : ±{width} Elo autour de {center} · {slots} côtés",
-  "Each signal is compared with a pool of similar-rated players (±300 Elo). A p95 percentile means the player sits in the top of that band (5% above); only a signal outside the normal range moves the verdict to “worth a second look” or worse. The strict pass drives the coloured dot; the loose pass is shown only when it differs. One game proves nothing — this is a lead, not an accusation.":
-    "Chaque signal est comparé à un bassin de joueurs de niveau similaire (±300 Elo). Un percentile p95 signifie que le joueur est dans le haut de sa bande (5 % au-dessus) ; seul un signal qui sort de la norme fait passer le verdict à « à regarder » ou plus. Le verdict strict pilote le point coloré ; la vérification souple est affichée seulement si elle diffère. Une seule partie ne prouve rien — c’est un signal d’enquête, pas une accusation.",
+  "Each signal is compared with a pool of similar-rated players (±300 Elo). A p95 percentile means the player sits in the top of that band (5% above); an isolated timing or move-shape outlier stays clear — a non-clear verdict needs quality evidence (accuracy, perfect rate, Maia agreement or rating plausibility), alone or combined with supporting signals. The strict pass drives the coloured dot; the loose pass is shown only when it differs. One game proves nothing — this is a lead, not an accusation.":
+    "Chaque signal est comparé à un bassin de joueurs de niveau similaire (±300 Elo). Un percentile p95 signifie que le joueur est dans le haut de sa bande (5 % au-dessus) ; une anomalie isolée de temps ou de forme reste sans alerte — un verdict non clair demande des preuves de qualité (précision, coups parfaits, accord Maia ou plausibilité du rating), seules ou combinées à des signaux de soutien. Le verdict strict pilote le point coloré ; la vérification souple est affichée seulement si elle diffère. Une seule partie ne prouve rien — c’est un signal d’enquête, pas une accusation.",
 });
 
 const LEVEL_SHORT: Record<FairPlayLevel, string> = {
@@ -136,6 +139,13 @@ function explainSide(
     }
     return t("No signal above the threshold is recorded for this side.");
   }
+  if (fp.level === "clear") {
+    const names = firing.map((s) => signalLabel(t, s.key)).join(", ");
+    return t(
+      "No flag: {n} signal(s) sit above their individual threshold ({names}), but they do not meet the quality-evidence bar — isolated timing or move-shape outliers do not make a suspicious pattern.",
+      { n: firing.length, names },
+    );
+  }
   const tail = (s: FairPlaySignal) =>
     s.percentile != null ? String(Math.max(1, 100 - s.percentile)) : "—";
   const reasons = firing.map((s) => {
@@ -194,7 +204,9 @@ function explainSide(
   return reasons;
 }
 
-function signalVerdictClass(verdict: FairPlaySignal["verdict"]): string {
+function signalVerdictClass(verdict: FairPlaySignal["verdict"],
+                            level: FairPlayLevel): string {
+  if (level === "clear") return "text-muted-foreground";
   if (verdict === "strong") return "bg-[var(--error)]/10 text-[var(--error)]";
   if (verdict === "mild") return "bg-[var(--warning)]/15 text-[var(--warning)]";
   return "text-muted-foreground";
@@ -203,8 +215,10 @@ function signalVerdictClass(verdict: FairPlaySignal["verdict"]): string {
 function signalVerdictLabel(
   t: (key: string) => string,
   verdict: FairPlaySignal["verdict"],
+  level: FairPlayLevel,
 ): string {
-  return verdict === "normal" ? t("in range") : t(verdict);
+  if (verdict === "normal") return t("in range");
+  return level === "clear" ? t("isolated") : t(verdict);
 }
 
 /** Side-by-side fair-play breakdown for the game detail page: the same
@@ -318,7 +332,8 @@ export function FairPlayBreakdown({ a }: { a: Analysis }) {
             </div>
             {signalKeys.map((key) => {
               const rowFlagged = entries.some((e) =>
-                e.fp.signals.some((s) => s.key === key && s.verdict !== "normal"));
+                e.fp.level !== "clear"
+                && e.fp.signals.some((s) => s.key === key && s.verdict !== "normal"));
               return (
                 <div
                   key={key}
@@ -341,8 +356,8 @@ export function FairPlayBreakdown({ a }: { a: Analysis }) {
                             {s.percentile != null && (
                               <span className="text-muted-foreground">p{s.percentile}</span>
                             )}
-                            <span className={`rounded px-1 py-0.5 text-[10px] font-medium ${signalVerdictClass(s.verdict)}`}>
-                              {signalVerdictLabel(t, s.verdict)}
+                            <span className={`rounded px-1 py-0.5 text-[10px] font-medium ${signalVerdictClass(s.verdict, entry.fp.level)}`}>
+                              {signalVerdictLabel(t, s.verdict, entry.fp.level)}
                             </span>
                           </>
                         ) : (
@@ -359,7 +374,7 @@ export function FairPlayBreakdown({ a }: { a: Analysis }) {
 
         <How storeKey="chessstats.how.fairplay">
           <Def term={t("how to read this")}>
-            {t("Each signal is compared with a pool of similar-rated players (±300 Elo). A p95 percentile means the player sits in the top of that band (5% above); only a signal outside the normal range moves the verdict to “worth a second look” or worse. The strict pass drives the coloured dot; the loose pass is shown only when it differs. One game proves nothing — this is a lead, not an accusation.")}
+            {t("Each signal is compared with a pool of similar-rated players (±300 Elo). A p95 percentile means the player sits in the top of that band (5% above); an isolated timing or move-shape outlier stays clear — a non-clear verdict needs quality evidence (accuracy, perfect rate, Maia agreement or rating plausibility), alone or combined with supporting signals. The strict pass drives the coloured dot; the loose pass is shown only when it differs. One game proves nothing — this is a lead, not an accusation.")}
           </Def>
           {signalKeys.map((key) => {
             const g = SIGNAL_GLOSSARY.find((x) => x.key === key);

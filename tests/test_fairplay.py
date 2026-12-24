@@ -518,12 +518,62 @@ def test_loose_profile_flags_what_strict_calls_normal():
 
 
 def test_level_uses_profile_thresholds():
-    # strict levels (5,3,1) vs loose (4,2,1); default is strict
-    assert _level(2, _PROFILES["strict"]) == "watch"              # 2 < 3
-    assert _level(2, _PROFILES["loose"]) == "suspicious"          # 2 >= 2
-    assert _level(4, _PROFILES["strict"]) == "suspicious"         # >=3, <5
-    assert _level(4, _PROFILES["loose"]) == "highly_suspicious"   # 4 >= 4
+    # strict levels (5,3,1) vs loose (4,2,1); default is strict. Signals are
+    # passed when known: a non-clear verdict needs quality evidence.
+    q_strong = [{"key": "midgame_accuracy", "verdict": "strong"}]
+    q_mild = [{"key": "midgame_accuracy", "verdict": "mild"}]
+    q_mild2 = [{"key": "midgame_accuracy", "verdict": "mild"},
+               {"key": "perfect_rate", "verdict": "mild"}]
+    assert _level(2, _PROFILES["strict"], q_strong) == "watch"       # 2 < 3
+    assert _level(2, _PROFILES["loose"], q_strong + q_mild) == "suspicious"
+    assert _level(4, _PROFILES["strict"], q_strong + q_mild2) == "suspicious"
+    assert _level(4, _PROFILES["loose"],
+                  q_strong + q_strong) == "highly_suspicious"
+    assert _level(3, None, q_strong + q_mild) == "suspicious"
+    # legacy/no-signal callers still use the point thresholds
     assert _level(3) == "suspicious"
+
+
+def test_timing_only_outliers_do_not_raise_a_verdict():
+    # Regressions from the user's real games (700 / 677 / 353): a single mild
+    # flat-clock or fast-burst outlier scored `watch`; two timing-only signals
+    # could even reach `suspicious` in the loose pass. They stay clear.
+    flat = {"key": "flat_clock", "verdict": "mild"}
+    burst = {"key": "fast_perfect_burst", "verdict": "mild"}
+    strong_flat = {"key": "flat_clock", "verdict": "strong"}
+    strong_burst = {"key": "fast_perfect_burst", "verdict": "strong"}
+    assert _level(1, _PROFILES["strict"], [flat]) == "clear"
+    assert _level(1, _PROFILES["loose"], [strong_flat]) == "clear"
+    assert _level(4, _PROFILES["strict"], [strong_flat, strong_burst]) == "clear"
+    assert _level(4, _PROFILES["loose"], [strong_flat, strong_burst]) == "clear"
+    # maia mild + burst mild (game 677 own side): quality points = 1 -> clear
+    maia_mild = {"key": "maia_agreement", "verdict": "mild"}
+    assert _level(2, _PROFILES["strict"], [maia_mild, burst]) == "clear"
+    # loose pass turns both into strong (quality points = 2) -> still clear,
+    # loose needs 3 quality points.
+    assert _level(4, _PROFILES["loose"],
+                  [{"key": "maia_agreement", "verdict": "strong"},
+                   strong_burst]) == "clear"
+
+
+def test_quality_evidence_unlocks_watch():
+    acc_mild = {"key": "midgame_accuracy", "verdict": "mild"}
+    perf_mild = {"key": "perfect_rate", "verdict": "mild"}
+    maia_strong = {"key": "maia_agreement", "verdict": "strong"}
+    # two mild quality signals -> strict watch
+    assert _level(2, _PROFILES["strict"], [acc_mild, perf_mild]) == "watch"
+    # one strong quality signal (ATLAS-blue shape) -> strict watch
+    assert _level(2, _PROFILES["strict"], [maia_strong]) == "watch"
+    # quality mild + timing strong -> raw score 3 but only 1 quality point:
+    # strict needs 2 quality points -> clear; adding a second quality mild
+    # crosses the quality bar and the score bar.
+    assert _level(3, _PROFILES["strict"],
+                  [acc_mild, {"key": "fast_perfect_burst",
+                              "verdict": "strong"}]) == "clear"
+    assert _level(3, _PROFILES["strict"],
+                  [acc_mild, perf_mild,
+                   {"key": "fast_perfect_burst",
+                    "verdict": "strong"}]) == "suspicious"
 
 
 def _patch_scoring(monkeypatch):
@@ -706,7 +756,10 @@ def test_suspicion_side_and_decorate_branches(monkeypatch):
                             "top3_share": 0.5, "rating": 1000}}
     monkeypatch.setattr(fairplay, "_band_ref",
                         lambda stats, rating, ref: (ref, None))
-    monkeypatch.setattr(fairplay, "_score", lambda *a, **k: (3, []))
+    monkeypatch.setattr(
+        fairplay, "_score",
+        lambda *a, **k: (3, [{"key": "midgame_accuracy",
+                              "verdict": "strong"}]))
     side = fairplay._suspicion_side(stats, ref, 1, ["white"],
                                     fairplay._PROFILES["strict"])
     assert side["level"] == "unknown" and side["reason"] == "insufficient data"

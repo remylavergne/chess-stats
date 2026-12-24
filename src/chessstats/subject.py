@@ -257,7 +257,7 @@ def report(conn: sqlite3.Connection, source: str, username: str, *,
             pooled_moves.extend(qual)
             pts, signals = _score(st, band, fairplay._PROFILES["strict"],
                                   band_ok=band_ok)
-            entry["level"] = _level(pts, fairplay._PROFILES["strict"])
+            entry["level"] = _level(pts, fairplay._PROFILES["strict"], signals)
             entry["points"] = pts
             entry["signals"] = [s for s in signals if s["verdict"] != "normal"]
             entry["midgame_acc"] = (round(st["midgame_acc"], 1)
