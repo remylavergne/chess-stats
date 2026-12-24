@@ -116,7 +116,7 @@ def _labeled_slots(conn: sqlite3.Connection, policy: str,
                       (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
                           AS color,
                       pp.piece_count, m.clock_ms, ml.wc_loss, ml.is_only_move,
-                      ml.wc_before, ml.wc_after, g.time_class,
+                      ml.wc_before, ml.wc_after, g.time_class, g.time_control,
                       m.uci, m.played_position_id AS pid, ml.eval_run_id AS run,
                       m.ply
                FROM move m
@@ -150,7 +150,10 @@ def _qualifying_moves(moves: list[dict],
             continue
         if m.get("piece_count", 0) >= 28 or m.get("is_only_move"):
             continue
-        if deviation_ply is not None and m["ply"] <= deviation_ply:
+        # deviation_ply is the 1-based ply whose resulting position first
+        # leaves the book; move.ply is 0-based, so the first OUT-of-book move
+        # is ply == deviation_ply - 1 (keep it; only earlier moves are book).
+        if deviation_ply is not None and m["ply"] < deviation_ply - 1:
             continue    # still in the opening book line
         out.append(m)
     return out

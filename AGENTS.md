@@ -77,12 +77,12 @@
   iterating) and `npx tsc -b`. A failing check is never reported done: fix
   first, then state the exact command and result.
 - Full suite: `make test` (or `CHESSSTATS_EMBED_URL="" .venv/bin/python -m
-  pytest tests/ -q`, ~4 min; 657 tests: 648 passed / 9 conditional skips).
+  pytest tests/ -q`, ~4 min; 660 tests: 651 passed / 9 conditional skips).
   Coverage gate: `make coverage` (branch coverage, configured in
-  `pyproject.toml`, `fail_under = 98`; last run 98.22 % combined: 63 missed
-  lines / 89 partial branches). Frontend gate: `cd web && npm run
+  `pyproject.toml`, `fail_under = 98`; last run 98.19 % combined: 64 missed
+  lines / 91 partial branches). Frontend gate: `cd web && npm run
   test:coverage` (v8 thresholds 98 lines / 96 statements / 87 branches /
-  94 functions; last run 98.18 / 96.15 / 87.95 / 94.79). Full local gate:
+  94 functions; last run 98.18 / 96.15 / 87.98 / 94.79). Full local gate:
   `make check` = backend coverage + frontend coverage + build + size budget.
 - Frontend: `cd web && npx tsc --noEmit` must be clean; UI changes get checked
   in a real browser at http://localhost:5173 (login = `localStorage
@@ -98,12 +98,12 @@
 
 ## Test infrastructure map (keep current)
 
-- **Backend** — 35 `tests/test_*.py`, 657 tests (648 passed / 9 conditional
-  skips). Full: `make test` (~4 min; ~4m25 under coverage). Coverage gate:
+- **Backend** — 35 `tests/test_*.py`, 660 tests (651 passed / 9 conditional
+  skips). Full: `make test` (~4 min; ~3m50 under coverage). Coverage gate:
   `make coverage` runs `coverage run` with branch coverage + `coverage report`
   and fails under 98 % (`[tool.coverage.report] fail_under = 98` in
-  `pyproject.toml`; measured 98.22 % combined, 6 731 stmts / 63 missed,
-  2 122 branches / 89 partial). Offline by contract: `tests/conftest.py`
+  `pyproject.toml`; measured 98.19 % combined, 6 748 stmts / 64 missed,
+  2 132 branches / 91 partial). Offline by contract: `tests/conftest.py`
   stubs opponent profiles, `CHESSSTATS_EMBED_URL=""` disables embeddings,
   HTTP via `httpx.MockTransport`, subprocess mocked, SQLite only under
   `tmp_path` / memory — never `var/chessstats.db`. Dedicated files:

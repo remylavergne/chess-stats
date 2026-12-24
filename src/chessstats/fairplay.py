@@ -123,6 +123,20 @@ CAVEATS = [
 ]
 
 
+_TC_RE = re.compile(r"^\s*(\d+)(?:\+(\d+))?\s*$")
+
+
+def _increment_ms(time_control: str | None) -> int | None:
+    """Clock increment in ms parsed from canonical `base+inc` (seconds), or
+    None when the header is missing/unparseable (e.g. daily `1/259200`)."""
+    if not time_control:
+        return None
+    m = _TC_RE.match(str(time_control))
+    if not m:
+        return None
+    return int(m.group(2) or 0) * 1000
+
+
 def _slot_stats(moves: list[dict]) -> dict | None:
     """Per-color-slot move stats; None if the slot is too short to judge."""
     # clock_ms semantics differ by time class:
@@ -144,10 +158,20 @@ def _slot_stats(moves: list[dict]) -> dict | None:
                 m["spent_ms"] = m["clock_ms"]
                 spent.append(m["clock_ms"])
     else:
-        inc = 0
-        for a, b in zip(moves, moves[1:]):
-            if a["clock_ms"] is not None and b["clock_ms"] is not None:
-                inc = max(inc, b["clock_ms"] - a["clock_ms"])
+        # Prefer the real increment from the canonical time control. The old
+        # max-positive-jump fallback only works when a move spends ~0 (and
+        # underestimates inc when clocks never rise); keep it only for old
+        # rows without a parseable header.
+        inc = None
+        for m in moves:
+            inc = _increment_ms(m.get("time_control"))
+            if inc is not None:
+                break
+        if inc is None:
+            inc = 0
+            for a, b in zip(moves, moves[1:]):
+                if a["clock_ms"] is not None and b["clock_ms"] is not None:
+                    inc = max(inc, b["clock_ms"] - a["clock_ms"])
         prev = None
         for m in moves:
             if m["clock_ms"] is not None:
@@ -156,7 +180,7 @@ def _slot_stats(moves: list[dict]) -> dict | None:
                     if s >= 0:
                         m["spent_ms"] = s
                         spent.append(s)
-                prev = m["clock_ms"] + inc
+                prev = m["clock_ms"]
     contested = (lambda m: m["wc_before"] is not None
                  and DECISIVE_DIFF <= m["wc_before"] <= 1 - DECISIVE_DIFF)
     qual = [m for m in moves
@@ -265,7 +289,7 @@ def _slots(conn: sqlite3.Connection, policy: str) -> dict[tuple[int, str], list[
                       (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)
                           AS color,
                       pp.piece_count, m.clock_ms, ml.wc_loss, ml.is_only_move,
-                      ml.wc_before, ml.wc_after, g.time_class,
+                      ml.wc_before, ml.wc_after, g.time_class, g.time_control,
                       m.uci, m.played_position_id AS pid, ml.eval_run_id AS run
                FROM move m
                JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
@@ -687,7 +711,9 @@ def _suspicion_side(stats: dict, ref: dict, game_id: int, colors: list,
             cand = {"side": color, "level": _level(pts, profile), "score": pts,
                     "signals": signals, "reason": None,
                     "_ref": band, "_band": bdesc}
-        if best is None or (cand["score"] or 0) > (best["score"] or 0):
+        cand_rank = -1 if cand["score"] is None else cand["score"]
+        best_rank = -1 if best is None or best["score"] is None else best["score"]
+        if best is None or cand_rank > best_rank:
             best = cand
     return best
 

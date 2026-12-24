@@ -5,6 +5,24 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-24
+- **Fair-play bug fix pass (4 bugs)**:
+  - `flat_clock`/`fast_perfect_burst`/`timing_vs_difficulty` clock spend:
+    `fairplay._slot_stats` now reads the increment from `game.time_control`
+    (`600+5` → 5 000 ms; fallback to the old max-jump heuristic only for
+    rows without a parseable header) and applies the documented formula
+    once (`prev_own_clock + inc - cur_own_clock`). The old code added the
+    increment twice and inferred it from clock jumps; 460 non-daily games
+    with positive increment in the live DB were affected. Regression tests
+    cover zero-think increments, varied real spends with `300+5`, and the
+    headerless fallback.
+  - `reference.purge` deletes `maia_move` rows for dead positions before
+    deleting `position`, fixing `FOREIGN KEY constraint failed` (the live
+    DB has ~59.9k Maia predictions on reference-only positions).
+  - `subject._qualifying_moves` aligns the 1-based `opening.deviation_ply`
+    with 0-based `move.ply`: the first out-of-book move now counts as a
+    decision instead of dropping it plus the following move.
+  - `fairplay._suspicion_side` ranks `unknown` below `clear` so an
+    ownerless game's verdict no longer depends on color order.
 - **Coverage gates, SQL query budgets, i18n completeness** - local
   regression safety net, still no CI:
   - `make coverage` runs the backend suite with branch coverage and fails

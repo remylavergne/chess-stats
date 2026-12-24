@@ -139,6 +139,14 @@ def test_qualifying_moves_filter():
     got2 = subject._qualifying_moves([_move(3, 0.5), _move(9, 0.5)],
                                      deviation_ply=8)
     assert [m["ply"] for m in got2] == [9]
+    # deviation_ply is 1-based, move.ply is 0-based: with deviation 8 the
+    # first out-of-book move is ply 7, so 6 drops and 7/8 count.
+    boundary = subject._qualifying_moves(
+        [_move(6, 0.5), _move(7, 0.5), _move(8, 0.5)], deviation_ply=8)
+    assert [m["ply"] for m in boundary] == [7, 8]
+    first_move = subject._qualifying_moves([_move(0, 0.5), _move(1, 0.5)],
+                                           deviation_ply=1)
+    assert [m["ply"] for m in first_move] == [0, 1]
 
 
 def test_latest_rating_prefers_newest():

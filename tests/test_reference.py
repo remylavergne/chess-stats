@@ -702,6 +702,11 @@ def test_purge_keeps_shared_payload_and_drops_dead_embeddings(tmp_path):
         for p in db.execute("SELECT id FROM position"):
             db.execute("INSERT INTO position_embedding(position_id,model,"
                        "vector,dim) VALUES (?,'m',?,4)", (p["id"], b"\0" * 16))
+            # regression: maia_move also references position(id); purge must
+            # delete the dead positions' predictions before deleting them
+            db.execute("INSERT INTO maia_move(position_id,model,self_elo,"
+                       "oppo_elo,top1_uci,created_utc) VALUES "
+                       "(?,'maia3-5m',1500,1500,'e2e4',0)", (p["id"],))
         db.commit()
         res = reference.purge(db)
         assert res["games"] == 1
@@ -717,6 +722,11 @@ def test_purge_keeps_shared_payload_and_drops_dead_embeddings(tmp_path):
         assert db.execute("SELECT COUNT(*) c FROM position_embedding "
                           "WHERE position_id NOT IN "
                           "(SELECT id FROM position)").fetchone()["c"] == 0
+        assert db.execute("SELECT COUNT(*) c FROM maia_move "
+                          "WHERE position_id NOT IN "
+                          "(SELECT id FROM position)").fetchone()["c"] == 0
+        assert db.execute("SELECT COUNT(*) c FROM maia_move"
+                          ).fetchone()["c"] == 5
     finally:
         db.close()
 

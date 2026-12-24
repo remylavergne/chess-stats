@@ -83,7 +83,9 @@ Live distribution (1249 judgeable slots, 87 010 predictions): honest
 
 `flat_clock` details: real-time games (rapid/blitz/classical) store the
 **remaining** clock (`[%clk]`), so spend is derived per move
-(`prev_own_clock + inc - cur_own_clock`). Daily games have **no running
+(`prev_own_clock + inc - cur_own_clock`), with `inc` read from the
+canonical `time_control` (`600+5`) — the max-positive-jump estimate is
+only a headerless fallback. Daily games have **no running
 clock** — chess.com reports the elapsed time per move there, so `clock_ms` is
 the spend itself; daily games are excluded from the clock-pressure stats and
 the time-management axis.

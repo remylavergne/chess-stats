@@ -4,7 +4,8 @@ import pytest
 
 from chessstats.fairplay import (BAND_ELO, MIN_BAND_SLOTS, _attach_maia,
                                  _band_ref, _is_bot, _level, _offender_groups,
-                                 _PROFILES, _score, _slot_stats, _spearman)
+                                 _PROFILES, _score, _slot_stats, _spearman,
+                                 _suspicion_side)
 
 
 def _global_ref(cv, burst, share=0.0, rho=None, top3=None):
@@ -339,10 +340,11 @@ def test_offender_groups_game_ids_are_sorted():
     assert _offender_groups(rows, min_games=2)[0]["game_ids"] == [2, 5, 9]
 
 
-def _mk_moves(clock_ms_list, time_class):
+def _mk_moves(clock_ms_list, time_class, time_control=None):
     """Synthetic slot moves; acc/perfect fields inert (wc_before=None) so the
     clock-spend branch is what gets exercised."""
-    return [{"clock_ms": v, "time_class": time_class, "wc_before": None,
+    return [{"clock_ms": v, "time_class": time_class,
+             "time_control": time_control, "wc_before": None,
              "wc_after": None, "wc_loss": None, "piece_count": 20,
              "is_only_move": False} for v in clock_ms_list]
 
@@ -390,6 +392,40 @@ def test_slot_stats_rapid_countdown_formula_unchanged():
     assert moves[0].get("spent_ms") is None
     assert all(moves[i]["spent_ms"] == 10000 for i in range(1, 17))
     assert moves[1]["spent_ms"] != moves[1]["clock_ms"]   # derived, not raw
+
+
+def test_slot_stats_increment_zero_think_and_varied_spends():
+    """Regression: the increment was added twice (prev = clock + inc then
+    + inc again), and inferred from max positive jump instead of the time
+    control. With `600+10`, instant moves spend 0 (not 10s); with `300+5`,
+    each derived spend matches the real elapsed time."""
+    zero = list(range(600000, 600000 + 17 * 10000, 10000))
+    moves = _mk_moves(zero, "rapid", "600+10")
+    st = _slot_stats(moves)
+    assert st["clock_moves"] == 16
+    assert all(m.get("spent_ms") == 0 for m in moves[1:])
+
+    spends = [300, 700, 2500, 900, 1200, 4000, 800, 1500, 2000, 600,
+              3000, 1000, 500, 2500, 700, 900]
+    c = 300000
+    clocks = [c]
+    for s in spends:
+        c = c + 5000 - s
+        clocks.append(c)
+    moves2 = _mk_moves(clocks, "rapid", "300+5")
+    st2 = _slot_stats(moves2)
+    assert st2["clock_moves"] == 16
+    assert [m.get("spent_ms") for m in moves2[1:]] == spends
+
+
+def test_slot_stats_increment_fallback_single_add_without_header():
+    """Rows without a parseable time_control still use the max-jump estimate,
+    but only add it once (prev_clock + inc - cur_clock)."""
+    zero = list(range(600000, 600000 + 17 * 10000, 10000))
+    moves = _mk_moves(zero, "rapid", None)
+    st = _slot_stats(moves)
+    assert st["clock_moves"] == 16
+    assert all(m.get("spent_ms") == 0 for m in moves[1:])
 
 
 def _plaus_ref():
@@ -639,6 +675,19 @@ def _ref_for_suspicion():
     return {"acc": [50.0, 60.0, 70.0], "perfect": [0.1, 0.2, 0.3],
             "cv": [0.5, 0.8], "burst": [0, 1], "rho": [0.1, 0.2],
             "top3": [0.2, 0.4], "perfect_share": 0.0, "n_slots": 3}
+
+
+def test_suspicion_side_prefers_known_clear_over_unknown_both_orders():
+    """An ownerless game with one empty side must not depend on color order:
+    known clear (0 points) beats unknown (None)."""
+    ref = _ref_for_suspicion()
+    stats = {(1, "black"): {"midgame_acc": 50.0, "perfect_rate": 0.1,
+                            "clock_cv": 0.8, "burst": 0, "timing_rho": 0.2,
+                            "top3_share": 0.2, "rating": 1000}}
+    for colors in (["white", "black"], ["black", "white"]):
+        out = _suspicion_side(stats, ref, 1, colors, _PROFILES["strict"])
+        assert out["side"] == "black"
+        assert out["level"] == "clear" and out["score"] == 0
 
 
 def test_suspicion_side_and_decorate_branches(monkeypatch):

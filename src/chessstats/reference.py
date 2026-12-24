@@ -456,6 +456,9 @@ def purge(conn: sqlite3.Connection) -> dict:
     conn.execute(
         """DELETE FROM position_embedding
            WHERE position_id IN (SELECT id FROM temp._dead_positions)""")
+    conn.execute(
+        """DELETE FROM maia_move
+           WHERE position_id IN (SELECT id FROM temp._dead_positions)""")
     n_pos = conn.execute(
         """DELETE FROM position
            WHERE id IN (SELECT id FROM temp._dead_positions)"""
