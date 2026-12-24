@@ -58,14 +58,14 @@ const offender = (o: Partial<RepeatOffender> = {}): RepeatOffender => ({
 });
 
 function renderPage(onOpen = vi.fn(), user = "alice") {
-  render(
+  const view = render(
     <LangProvider>
       <SyncProvider onDoneClick={() => {}}>
         <GamesPage user={user} onOpen={onOpen} />
       </SyncProvider>
     </LangProvider>,
   );
-  return { onOpen };
+  return { ...view, onOpen };
 }
 
 beforeEach(() => {
@@ -294,5 +294,272 @@ describe("GamesPage", () => {
     await userEvent.click(screen.getByRole("button", { name: /refresh/i }));
     expect(h.refresh).toHaveBeenCalledWith("alice");
     expect(h.syncStatus).toHaveBeenCalled();
+  });
+
+  test("every filter chip sends its exact query param and switching back to all removes it", async () => {
+    renderPage();
+    await screen.findByText("no games yet — hit refresh to fetch.");
+
+    const cases: {
+      group: string;
+      option: string | RegExp;
+      key: string;
+      value: string;
+    }[] = [
+      { group: "site", option: /chess\.com/, key: "site", value: "chesscom" },
+      { group: "site", option: /lichess/, key: "site", value: "lichess" },
+      { group: "type", option: "rated", key: "rated", value: "rated" },
+      { group: "type", option: "unrated", key: "rated", value: "unrated" },
+      { group: "opp", option: "flagged", key: "flag", value: "flagged" },
+      { group: "opp", option: "clean", key: "flag", value: "clear" },
+      { group: "opp", option: "closed", key: "flag", value: "closed" },
+      { group: "opp", option: "gone", key: "flag", value: "gone" },
+      { group: "engine", option: "analyzed", key: "analysis", value: "analyzed" },
+      { group: "engine", option: "not analyzed", key: "analysis", value: "pending" },
+      { group: "coach", option: "debriefed", key: "debrief", value: "has" },
+      { group: "coach", option: "needs debrief", key: "debrief", value: "none" },
+      { group: "seen", option: "unseen", key: "seen", value: "new" },
+      { group: "seen", option: "opened", key: "seen", value: "seen" },
+      { group: "fav", option: "fav", key: "fav", value: "fav" },
+    ];
+
+    for (const c of cases) {
+      const group = screen.getByRole("group", { name: c.group });
+      await userEvent.click(within(group).getByRole("button", { name: c.option }));
+
+      await waitFor(() => {
+        expect(h.games).toHaveBeenLastCalledWith({
+          account: "alice", [c.key]: c.value, limit: 12, offset: 0,
+        });
+      });
+      expect(h.gamesCount).toHaveBeenLastCalledWith({
+        account: "alice", [c.key]: c.value,
+      });
+      expect(h.gamesStats).toHaveBeenLastCalledWith("alice", undefined);
+
+      await userEvent.click(within(group).getByRole("button", { name: "all" }));
+      await waitFor(() => {
+        expect(h.games).toHaveBeenLastCalledWith({
+          account: "alice", limit: 12, offset: 0,
+        });
+      });
+      expect(h.gamesCount).toHaveBeenLastCalledWith({ account: "alice" });
+      expect(h.gamesStats).toHaveBeenLastCalledWith("alice", undefined);
+    }
+  });
+
+  test("opp closed then gone chips send flag=closed then flag=gone", async () => {
+    renderPage();
+    await screen.findByText("no games yet — hit refresh to fetch.");
+
+    const opp = screen.getByRole("group", { name: "opp" });
+    await userEvent.click(within(opp).getByRole("button", { name: "closed" }));
+    await waitFor(() => {
+      expect(h.games).toHaveBeenLastCalledWith({
+        account: "alice", flag: "closed", limit: 12, offset: 0,
+      });
+    });
+    expect(h.gamesCount).toHaveBeenLastCalledWith({
+      account: "alice", flag: "closed",
+    });
+
+    await userEvent.click(within(opp).getByRole("button", { name: "gone" }));
+    await waitFor(() => {
+      expect(h.games).toHaveBeenLastCalledWith({
+        account: "alice", flag: "gone", limit: 12, offset: 0,
+      });
+    });
+    expect(h.gamesCount).toHaveBeenLastCalledWith({
+      account: "alice", flag: "gone",
+    });
+  });
+
+  test("clear all resets every chip and search and refetches unfiltered", async () => {
+    renderPage();
+    await screen.findByText("no games yet — hit refresh to fetch.");
+
+    const click = async (groupName: string, option: string | RegExp) => {
+      await userEvent.click(
+        within(screen.getByRole("group", { name: groupName }))
+          .getByRole("button", { name: option }),
+      );
+    };
+    await click("speed", "blitz");
+    await click("site", /lichess/);
+    await click("type", "unrated");
+    await click("result", "win");
+    await click("opp", "flagged");
+    await click("engine", "analyzed");
+    await click("coach", "debriefed");
+    await click("seen", "opened");
+    await click("fav", "fav");
+
+    const input = screen.getByPlaceholderText("opponent / opening…");
+    await userEvent.type(input, "petrov");
+    await waitFor(() => {
+      expect(h.games).toHaveBeenLastCalledWith(expect.objectContaining({ q: "petrov" }));
+    }, { timeout: 1500 });
+
+    await userEvent.click(screen.getByRole("button", { name: /clear all/i }));
+    await waitFor(() => {
+      expect(h.games).toHaveBeenLastCalledWith({
+        account: "alice", limit: 12, offset: 0,
+      });
+    }, { timeout: 1500 });
+    expect(h.gamesCount).toHaveBeenLastCalledWith({ account: "alice" });
+    expect(h.gamesStats).toHaveBeenLastCalledWith("alice", undefined);
+
+    expect(input).toHaveValue("");
+    for (const name of ["speed", "site", "type", "result", "opp", "engine", "coach", "seen", "fav"]) {
+      const group = screen.getByRole("group", { name });
+      expect(within(group).getByRole("button", { name: "all" })).toHaveAttribute("aria-pressed", "true");
+    }
+  });
+
+  test("clear-search button clears the input and refetches without q after debounce", async () => {
+    renderPage();
+    await screen.findByText("no games yet — hit refresh to fetch.");
+    const input = screen.getByPlaceholderText("opponent / opening…");
+    const user = userEvent.setup();
+
+    await user.type(input, "petrov");
+    await waitFor(() => {
+      expect(h.games).toHaveBeenLastCalledWith({
+        account: "alice", q: "petrov", limit: 12, offset: 0,
+      });
+    }, { timeout: 1500 });
+    expect(h.gamesCount).toHaveBeenLastCalledWith({
+      account: "alice", q: "petrov",
+    });
+
+    await user.click(screen.getByTitle("clear search"));
+    expect(input).toHaveValue("");
+    await waitFor(() => {
+      expect(h.games).toHaveBeenLastCalledWith({
+        account: "alice", limit: 12, offset: 0,
+      });
+    }, { timeout: 1500 });
+    expect(h.gamesCount).toHaveBeenLastCalledWith({ account: "alice" });
+  });
+
+  test("filter state persists across remount and is sent on mount", async () => {
+    const first = renderPage();
+    await screen.findByText("no games yet — hit refresh to fetch.");
+
+    const result = screen.getByRole("group", { name: "result" });
+    await userEvent.click(within(result).getByRole("button", { name: "win" }));
+    await waitFor(() => {
+      expect(h.games).toHaveBeenLastCalledWith({
+        account: "alice", result: "win", limit: 12, offset: 0,
+      });
+    });
+    const opp = screen.getByRole("group", { name: "opp" });
+    await userEvent.click(within(opp).getByRole("button", { name: "flagged" }));
+    await waitFor(() => {
+      expect(h.games).toHaveBeenLastCalledWith({
+        account: "alice", result: "win", flag: "flagged", limit: 12, offset: 0,
+      });
+    });
+
+    expect(JSON.parse(localStorage.getItem("chessstats.games.result") ?? "null")).toBe("win");
+    expect(JSON.parse(localStorage.getItem("chessstats.games.flag") ?? "null")).toBe("flagged");
+
+    first.unmount();
+    h.games.mockClear();
+    h.gamesCount.mockClear();
+    renderPage();
+
+    await waitFor(() => {
+      expect(h.games).toHaveBeenCalledWith({
+        account: "alice", result: "win", flag: "flagged", limit: 12, offset: 0,
+      });
+    });
+    expect(h.gamesCount).toHaveBeenCalledWith({
+      account: "alice", result: "win", flag: "flagged",
+    });
+  });
+
+  test("changing a filter after paging resets offset to 0", async () => {
+    h.games.mockResolvedValue([game()]);
+    h.gamesCount.mockResolvedValue({ count: 30, filtered: 30, unseen: 0, faved: 0 });
+    renderPage();
+    await screen.findByText("Bob");
+
+    await userEvent.click(screen.getByRole("button", { name: /next/i }));
+    await waitFor(() => {
+      expect(h.games).toHaveBeenLastCalledWith({ account: "alice", limit: 12, offset: 12 });
+    });
+
+    const type = screen.getByRole("group", { name: "type" });
+    await userEvent.click(within(type).getByRole("button", { name: "rated" }));
+    await waitFor(() => {
+      expect(h.games).toHaveBeenLastCalledWith({
+        account: "alice", rated: "rated", limit: 12, offset: 0,
+      });
+    });
+    expect(h.gamesCount).toHaveBeenLastCalledWith({
+      account: "alice", rated: "rated",
+    });
+    expect(screen.getByRole("button", { name: /prev/i })).toBeDisabled();
+  });
+
+  test("row flag renders ISO fr and special XW with FR title", async () => {
+    localStorage.setItem("chessstats.lang", "fr");
+    h.games.mockResolvedValue([
+      game({ id: 1, black: "Pierre", opp_country: "fr" }),
+      game({ id: 2, black: "Rhys", opp_country: "XW" }),
+    ]);
+    renderPage();
+    await screen.findByText("Pierre");
+    expect(screen.getByText("Rhys")).toBeInTheDocument();
+
+    const fr = document.querySelector(".fi-fr");
+    expect(fr).not.toBeNull();
+    expect(fr).toHaveAttribute("title", "France");
+
+    const wales = document.querySelector(".fi-gb-wls");
+    expect(wales).not.toBeNull();
+    expect(wales).toHaveAttribute("title", "Pays de Galles");
+  });
+
+  test("unrated row renders the UNRATED badge", async () => {
+    h.games.mockResolvedValue([
+      game({ id: 1, black: "Bob", rated: 0 }),
+      game({ id: 2, black: "Carol", rated: 1 }),
+    ]);
+    renderPage();
+    await screen.findByText("Bob");
+
+    const bobCard = screen.getByText("Bob").closest("button")!;
+    expect(within(bobCard).getByTitle("unrated")).toHaveTextContent("unrated");
+    const carolCard = screen.getByText("Carol").closest("button")!;
+    expect(within(carolCard).queryByTitle("unrated")).not.toBeInTheDocument();
+  });
+
+  test("opponent watch closed/gone rows render the watch badge title", async () => {
+    h.games.mockResolvedValue([
+      game({ id: 1, black: "ClosedGuy", source: "chesscom", opponent_watch_status: "closed" }),
+      game({ id: 2, black: "GoneGuy", source: "lichess", opponent_watch_status: "gone" }),
+    ]);
+    renderPage();
+    await screen.findByText("ClosedGuy");
+    expect(screen.getByText("GoneGuy")).toBeInTheDocument();
+
+    expect(screen.getByTitle("opponent account watch: this handle is closed on chess.com"))
+      .toHaveTextContent("closed");
+    expect(screen.getByTitle("opponent account watch: this handle no longer exists on lichess (deleted)"))
+      .toHaveTextContent("gone");
+  });
+
+  test("filters show the x of y games header when active", async () => {
+    h.games.mockResolvedValue([game()]);
+    h.gamesCount.mockResolvedValue({ count: 20, filtered: 7, unseen: 0, faved: 0 });
+    renderPage();
+    await screen.findByText("Bob");
+
+    expect(screen.queryByText("7 of 20 games")).not.toBeInTheDocument();
+    const opp = screen.getByRole("group", { name: "opp" });
+    await userEvent.click(within(opp).getByRole("button", { name: "flagged" }));
+    expect(await screen.findByText("7 of 20 games")).toBeInTheDocument();
   });
 });

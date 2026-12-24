@@ -96,7 +96,7 @@
 
 ## Test infrastructure map (keep current)
 
-- **Backend** — 34 `tests/test_*.py`, 648 tests (639 passed / 9 conditional
+- **Backend** — 34 `tests/test_*.py`, 654 tests (645 passed / 9 conditional
   skips). Full: `CHESSSTATS_EMBED_URL="" .venv/bin/python -m pytest tests/ -q`
   (~3 min; ~3m45 under coverage). Coverage (`coverage>=7` in dev deps):
   `.venv/bin/python -m coverage run --data-file=/tmp/cov
@@ -112,7 +112,7 @@
 - **Frontend** — vitest 5 + jsdom + RTL 16 + user-event + jest-dom;
   `web/vite.config.ts` (`tests/**/*.test.{ts,tsx}`, env `node`, setup
   `tests/setup.ts` cleanup + localStorage clear, restoreMocks /
-  unstubGlobals). 34 files / 505 tests (~3.5 s): `cd web && npm test`
+  unstubGlobals). 34 files / 521 tests (~4.5 s): `cd web && npm test`
   (`vitest run`), `npm run test:watch`, `make test-web`; `npx tsc -b`
   typechecks tests. UI files start with `// @vitest-environment jsdom`;
   partial `@/lib/api` mocks use the typed `ApiModule` from
@@ -123,8 +123,14 @@
   scrollIntoView stubs; existing silent catches in Games / Openings /
   Dashboard / Coach / Habits pages are pinned as-is.
 - **Regression pins** — frontend: FR special country names (`flags.ts`),
-  ShareCard two-digit move count; backend: `_pgn_termination` optional
-  header, `explain.line_to_san` PV replay, `coach._move_facts` TEXT pv.
+  ShareCard two-digit move count; page-level flags (GamesPage, GamePage,
+  OpponentsPage, JourneyPage, ShareCardPreview country -> `flagImageSrc` ->
+  canvas); every GamesPage filter chip -> exact API params, `closed`/`gone`
+  chips, offset reset, localStorage persistence, clear-all/search, row
+  badges; backend: `_pgn_termination` optional header, `explain.line_to_san`
+  PV replay, `coach._move_facts` TEXT pv; exact POV `result` filter,
+  language-scoped `debrief`, `q` opponent/opening/ECO, `site` partition,
+  `/games` vs `/games/count` parity for every chip and combinations.
 - **No automation outside the agent** — no git hooks, no GitHub test CI
   (web CI only typecheck / build / size). The agent runs the tests per the
   rules above.

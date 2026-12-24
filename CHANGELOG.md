@@ -4,7 +4,24 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
-## 2026-12-23
+## 2026-12-24
+- **Flag and filter regression tests** - 16 new frontend tests (34 files /
+  521 total, ~4.5 s) and 6 new backend tests in `test_api.py` (76 passed
+  with `test_countries.py`), no `src` changes:
+  - flags: page-level assertions for `.fi-*` / special badges on GamesPage,
+    GamePage, OpponentsPage and JourneyPage; `ShareCardPreview` now proves
+    the country -> `flagImageSrc` -> canvas image wiring; FR `Galice` badge,
+    `flagImageSrc("XW")` -> `gb-wls`;
+  - frontend filters: every GamesPage chip (site, type/rated-unrated,
+    opp/flagged-clean-closed-gone, engine, coach, seen, fav) sends its exact
+    `api.games` + `gamesCount` params; clear-all and clear-search, offset
+    reset after paging, `localStorage` persistence, row flag/UNRATED/watch
+    badges, `x of y` header;
+  - backend filters: exact `result` semantics from the account's POV (white
+    and black), `debrief` language-scoped has/none, `q` on opponent/opening/
+    ECO case-insensitively, `site` partition, `/games` vs `/games/count`
+    parity for every chip and combinations, `closed`/`gone` + result/site
+    combinations.
 - **Backend regression suite** - 287 new pytest tests (639 passed /
   9 skipped, ~3m45 with coverage) raise statement coverage from 84 % to
   **99.0 % lines** (6 671 / 6 737; 66 lines left, mostly concurrency and

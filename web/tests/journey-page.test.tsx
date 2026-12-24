@@ -174,6 +174,10 @@ describe("JourneyPage", () => {
     expect(screen.getByText("countries met — 2 countries")).toBeInTheDocument();
     expect(screen.getByText("France")).toBeInTheDocument();
     expect(screen.getByText("United States")).toBeInTheDocument();
+    const frLi = screen.getByText("France").closest("li")!;
+    const usLi = screen.getByText("United States").closest("li")!;
+    expect(frLi.querySelector(".fi-fr")).toHaveAttribute("title", "France");
+    expect(usLi.querySelector(".fi-us")).toHaveAttribute("title", "United States");
     expect(screen.getByText(
       "3 games against opponents with no country on their profile",
     )).toBeInTheDocument();
@@ -217,5 +221,30 @@ describe("JourneyPage", () => {
     expect(container.textContent).toBe(finalText);
     unmount();
     expect(cancel).toHaveBeenCalled();
+  });
+
+  test("countries met render special flags and text badges", async () => {
+    localStorage.setItem("chessstats.lang", "fr");
+    try {
+      h.countries.mockResolvedValue(countries({
+        countries: [
+          { code: "XW", games: 6, opponents: 3, wins: 3, losses: 2, draws: 1 },
+          { code: "XG", games: 2, opponents: 1, wins: 1, losses: 1, draws: 0 },
+        ],
+        total_countries: 2,
+        known_games: 8,
+        unknown_games: 0,
+        unknown_opponents: 0,
+      }));
+      const { container } = renderPage();
+      const wales = (await screen.findByText("Pays de Galles")).closest("li")!;
+      expect(wales.querySelector(".fi-gb-wls")).toHaveAttribute("title", "Pays de Galles");
+      const galicia = screen.getByText("Galice").closest("li")!;
+      expect(galicia.querySelector(".fi")).toBeNull();
+      expect(galicia.textContent).toContain("XG");
+      expect(container.querySelector(".fi-gb-wls")).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem("chessstats.lang");
+    }
   });
 });

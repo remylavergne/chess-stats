@@ -44,3 +44,9 @@ test("regional locale tags resolve specials by their base language", () => {
   assert.equal(countryName("XG", "en-US"), "Galicia");
   assert.equal(countryName("XX", "fr-FR"), "International");
 });
+
+test("XG badge is named Galice in French (bare and regional locale)", () => {
+  assert.equal(flagBadge("XG"), "XG");
+  assert.equal(countryName("XG", "fr"), "Galice");
+  assert.equal(countryName("XG", "fr-FR"), "Galice");
+});

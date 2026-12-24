@@ -694,6 +694,28 @@ describe("GamePage player cards and subject check", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "panel-close" }));
     expect(screen.queryByTestId("subject-panel")).toBeNull();
   });
+
+  test("player headings render each player's flag and nothing when country is missing", async () => {
+    const first = await loaded();
+    const fr = first.container.querySelector(".fi-fr")!;
+    const us = first.container.querySelector(".fi-us")!;
+    expect(fr).toHaveAttribute("title", "France");
+    expect(us).toHaveAttribute("title", "United States");
+    expect(fr.closest("div")).toHaveTextContent("Alice");
+    expect(us.closest("div")).toHaveTextContent("Bob");
+    first.unmount();
+
+    h.analysis.mockResolvedValue(analysis({
+      players: {
+        white: { name: "Alice", rating: 1800, is_self: true },
+        black: { name: "Bob", rating: 1900, source: "chesscom", handle: "bob" },
+      },
+    }));
+    const second = await loaded();
+    expect(second.container.querySelector(".fi")).toBeNull();
+    expect(screen.getAllByText("Alice").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Bob").length).toBeGreaterThan(0);
+  });
 });
 
 describe("GamePage coach debrief", () => {

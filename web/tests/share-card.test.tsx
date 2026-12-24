@@ -289,4 +289,57 @@ describe("ShareCardPreview", () => {
     expect(jpgLink).toHaveAttribute("href", "data:image/jpeg;base64,JPG");
     expect(jpgLink).toHaveAttribute("download", "chess-stats-game-12.jpg");
   });
+
+  test("loads and draws the two player flag SVGs on the share card", async () => {
+    // regression 21f12f3: player flags were missing from the share card PNG
+    const images: { src: string }[] = [];
+    class TrackingImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      private _src = "";
+      constructor() { images.push(this); }
+      get src() { return this._src; }
+      set src(value: string) {
+        this._src = value;
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal("Image", TrackingImage);
+    const realGetComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      const cls = (el as HTMLElement).className ?? "";
+      if (cls.includes("fi-fr")) {
+        return { backgroundImage: 'url("/assets/flags/fr.svg")' } as CSSStyleDeclaration;
+      }
+      if (cls.includes("fi-us")) {
+        return { backgroundImage: 'url("/assets/flags/us.svg")' } as CSSStyleDeclaration;
+      }
+      return realGetComputedStyle(el, pseudo);
+    });
+    const { ctx } = fakeCtx();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL")
+      .mockReturnValue("data:image/png;base64,PNG");
+
+    render(
+      <LangProvider>
+        <ShareCardPreview a={ANALYSIS} />
+      </LangProvider>,
+    );
+
+    const preview = screen.getByAltText("Share card");
+    await waitFor(() => expect(preview).toHaveAttribute("src", "data:image/png;base64,PNG"));
+
+    const loaded = images.map((i) => i.src);
+    expect(loaded).toContain("/assets/flags/fr.svg");
+    expect(loaded).toContain("/assets/flags/us.svg");
+    const drawn = ctx.drawImage.mock.calls
+      .map((c) => c[0])
+      .filter((v): v is { src: string } => typeof v === "object" && v !== null
+        && "src" in v && typeof v.src === "string")
+      .map((v) => v.src);
+    expect(drawn).toContain("/assets/flags/fr.svg");
+    expect(drawn).toContain("/assets/flags/us.svg");
+  });
 });

@@ -184,6 +184,11 @@ describe("OpponentsPage", () => {
     )).toBeInTheDocument();
     expect(screen.getByText("BadGuy")).toBeInTheDocument();
     expect(screen.getByText("Vanished")).toBeInTheDocument();
+    // the closed account carries FR -> one flag; the gone account has no country
+    const badFlag = screen.getByText("BadGuy").parentElement!.querySelector(".fi-fr");
+    expect(badFlag).toHaveAttribute("title", "France");
+    expect(screen.getByText("Vanished").parentElement!.querySelector(".fi")).toBeNull();
+    expect(container.querySelectorAll(".fi")).toHaveLength(1);
     expect(screen.getByTitle(
       "opponent account watch: this handle is closed on chess.com",
     )).toBeInTheDocument();

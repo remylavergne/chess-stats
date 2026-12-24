@@ -65,6 +65,14 @@ describe("Flag / flagImageSrc", () => {
     expect(container.firstElementChild).toHaveAttribute("title", "International");
   });
 
+  test("FR locale names the XG text badge Galice", () => {
+    localStorage.setItem("chessstats.lang", "fr");
+    const { container } = wrap(<Flag code="XG" />);
+    expect(container.textContent).toBe("XG");
+    expect(container.firstElementChild).toHaveAttribute("title", "Galice");
+    expect(container.firstElementChild).toHaveAttribute("aria-label", "Galice");
+  });
+
   test("FR locale localizes the country name", () => {
     localStorage.setItem("chessstats.lang", "fr");
     const { container } = wrap(<Flag code="XW" />);
@@ -95,6 +103,17 @@ describe("Flag / flagImageSrc", () => {
     expect(flagImageSrc("fr")).toBe("/assets/fr.svg");
     style.mockReturnValue({ backgroundImage: "none" } as CSSStyleDeclaration);
     expect(flagImageSrc("us")).toBeNull();
+    expect(document.querySelector(".fi")).toBeNull();   // probe removed
+  });
+
+  test("flagImageSrc probes the gb-wls class for Wales (XW)", () => {
+    let probedClass = "";
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el) => {
+      probedClass = (el as HTMLElement).className;
+      return { backgroundImage: 'url("/assets/gb-wls.svg")' } as CSSStyleDeclaration;
+    });
+    expect(flagImageSrc("XW")).toBe("/assets/gb-wls.svg");
+    expect(probedClass).toContain("fi-gb-wls");
     expect(document.querySelector(".fi")).toBeNull();   // probe removed
   });
 });

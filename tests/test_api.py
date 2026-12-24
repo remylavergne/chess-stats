@@ -2848,3 +2848,359 @@ def test_misc_edge_and_error_paths(tmp_path):
     assert c.post("/nav/seen", json={
         "account": "nobody", "badge": "drills"}).status_code == 404
     assert c.get("/sync/status").json() is None
+
+
+# ------------------------------------------------- filter semantics guards
+
+def _test_opponent(conn, source: str, username: str) -> int:
+    cur = conn.execute(
+        "INSERT INTO player(name, kind, source, source_username)"
+        " VALUES (?,?,?,?)",
+        (username, "opponent", source, username))
+    return cur.lastrowid
+
+
+def _test_game(conn, gid: int, source: str, pid: int, self_color: str,
+               result: str, *, time_class: str = "rapid", rated=1,
+               opponent_id: int | None = None) -> None:
+    now = 1_800_000_000_000 + (gid % 100_000) * 1000
+    conn.execute(
+        "INSERT INTO game (id, source, source_game_id, rules, time_class,"
+        " time_control, start_utc, end_utc, result, rated)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (gid, source, f"filter-test-{gid}", "chess", time_class, "600",
+         now, now + 60_000, result, rated))
+    conn.execute("INSERT INTO game_player (game_id, player_id, color)"
+                 " VALUES (?,?,?)", (gid, pid, self_color))
+    if opponent_id is not None:
+        other = "black" if self_color == "white" else "white"
+        conn.execute("INSERT INTO game_player (game_id, player_id, color)"
+                     " VALUES (?,?,?)", (gid, opponent_id, other))
+
+
+def _cleanup_test_games(conn, gids, players=()) -> None:
+    marks = ",".join("?" * len(gids))
+    conn.execute(f"DELETE FROM game_player WHERE game_id IN ({marks})", list(gids))
+    conn.execute(f"DELETE FROM game WHERE id IN ({marks})", list(gids))
+    for p in players:
+        conn.execute("DELETE FROM player WHERE id=?", (p,))
+    conn.commit()
+    conn.close()
+
+
+def test_games_result_filter_my_pov(client):
+    """result=win/loss/draw is from MY POV for both colors: a white win is my
+    win as white, a black win is my loss as white and my win as black; draws
+    always land in draw. Sets and counts match the DB truth exactly."""
+    c, db = client
+    conn = open_db(db)
+    pid = conn.execute("SELECT self_player_id FROM account WHERE username=?",
+                       (USERNAME,)).fetchone()[0]
+    opp = _test_opponent(conn, "chesscom", "resultopp-99400")
+    gids = [99401, 99402, 99403, 99404, 99405, 99406]
+    for gid, color, result in (
+            (99401, "white", "white"),   # I am white, white won -> win
+            (99402, "black", "white"),   # I am black, white won -> loss
+            (99403, "white", "black"),   # I am white, black won -> loss
+            (99404, "black", "black"),   # I am black, black won -> win
+            (99405, "white", "draw"),
+            (99406, "black", "draw")):
+        _test_game(conn, gid, "chesscom", pid, color, result,
+                   opponent_id=opp)
+    conn.commit()
+    try:
+        expected = {"win": set(), "loss": set(), "draw": set()}
+        for r in conn.execute(
+                "SELECT g.id, g.result, gp.color FROM game g"
+                " JOIN game_player gp ON gp.game_id=g.id AND gp.player_id=?",
+                (pid,)).fetchall():
+            if r["result"] == "draw":
+                expected["draw"].add(r["id"])
+            elif r["result"] == r["color"]:
+                expected["win"].add(r["id"])
+            elif r["result"] in ("white", "black"):
+                expected["loss"].add(r["id"])
+        assert expected["win"] >= {99401, 99404}
+        assert expected["loss"] >= {99402, 99403}
+        assert expected["draw"] >= {99405, 99406}
+        for res in ("win", "loss", "draw"):
+            rows = c.get("/games", params={"account": USERNAME, "result": res,
+                                           "limit": 500}).json()
+            assert {r["id"] for r in rows} == expected[res], res
+            cnt = c.get("/games/count", params={"account": USERNAME,
+                                                "result": res}).json()
+            assert cnt["filtered"] == len(expected[res]), res
+            if res == "win":
+                for r in rows:
+                    if r["id"] in gids:
+                        assert r["my_color"] == r["result"], r
+            elif res == "loss":
+                for r in rows:
+                    if r["id"] in gids:
+                        assert r["my_color"] != r["result"], r
+                        assert r["result"] in ("white", "black"), r
+    finally:
+        _cleanup_test_games(conn, gids, (opp,))
+
+
+def test_games_debrief_filter_language_scoped(client):
+    """debrief=has/none are language-scoped: a coach row in another language
+    does not count as 'has' for the current language, and 'none' only covers
+    analyzed games (an unanalyzed game is excluded even without a coach row)."""
+    c, db = client
+    conn = open_db(db)
+    pid = conn.execute("SELECT self_player_id FROM account WHERE username=?",
+                       (USERNAME,)).fetchone()[0]
+    run_id = conn.execute("SELECT id FROM eval_run LIMIT 1").fetchone()[0]
+    cur_lang = c.get("/settings", params={"account": USERNAME}).json()[
+        "settings"]["language"]
+    assert cur_lang in ("en", "fr")
+    other = "fr" if cur_lang == "en" else "en"
+    opp = _test_opponent(conn, "chesscom", "debriefopp-99410")
+    gids = [99411, 99412, 99413, 99414]
+    for gid, color in ((99411, "white"), (99412, "white"),
+                       (99413, "black"), (99414, "white")):
+        _test_game(conn, gid, "chesscom", pid, color, "draw",
+                   opponent_id=opp)
+    now = int(time.time() * 1000)
+    for gid in (99411, 99412, 99413):   # analyzed; 99414 stays unanalyzed
+        conn.execute("INSERT INTO analysis_state(game_id, eval_run_id, status,"
+                     " updated_utc) VALUES (?,?,?,?)",
+                     (gid, run_id, "complete", now))
+    for gid, lang in ((99411, cur_lang), (99412, other)):
+        conn.execute(
+            "INSERT INTO game_coach(game_id, model, title, body_md,"
+            " stats_payload, lang, updated_utc) VALUES (?,?,?,?,?,?,?)",
+            (gid, "test-model", "t", "b", "{}", lang, now))
+    conn.commit()
+    try:
+        has = c.get("/games", params={"account": USERNAME, "debrief": "has",
+                                      "limit": 500}).json()
+        has_ids = {r["id"] for r in has}
+        assert 99411 in has_ids
+        assert 99412 not in has_ids   # coached only in the other language
+        assert 99413 not in has_ids
+        assert 99414 not in has_ids
+        assert all(r["debriefed"] for r in has)
+
+        none = c.get("/games", params={"account": USERNAME, "debrief": "none",
+                                       "limit": 500}).json()
+        none_ids = {r["id"] for r in none}
+        assert 99412 in none_ids      # analyzed, not debriefed in current lang
+        assert 99413 in none_ids      # analyzed, never debriefed
+        assert 99411 not in none_ids
+        assert 99414 not in none_ids  # unanalyzed -> excluded from none
+        assert all(r["analyzed"] for r in none)
+
+        for filt, rows in (("has", has), ("none", none)):
+            cnt = c.get("/games/count", params={"account": USERNAME,
+                                                "debrief": filt}).json()
+            assert cnt["filtered"] == len(rows), filt
+    finally:
+        conn.execute("DELETE FROM game_coach WHERE game_id IN (99411,99412)")
+        conn.execute("DELETE FROM analysis_state WHERE game_id IN (99411,99412,99413)")
+        _cleanup_test_games(conn, gids, (opp,))
+
+
+def test_games_q_matches_opponent_opening_and_eco(client):
+    """q is a case-insensitive contains search over both display names, the
+    opening name and the ECO code; a nonsense term matches nothing; count
+    agrees on every query."""
+    c, db = client
+    conn = open_db(db)
+    pid = conn.execute("SELECT self_player_id FROM account WHERE username=?",
+                       (USERNAME,)).fetchone()[0]
+    opp1 = _test_opponent(conn, "chesscom", "XylophoneMate")
+    opp2 = _test_opponent(conn, "chesscom", "qsearch-other-99421")
+    gids = [99420, 99421]
+    _test_game(conn, 99420, "chesscom", pid, "white", "white",
+               opponent_id=opp1)
+    _test_game(conn, 99421, "chesscom", pid, "black", "black",
+               opponent_id=opp2)
+    conn.execute(
+        "INSERT INTO opening(game_id, eco, name, eco_start_ply,"
+        " deviation_ply) VALUES (?,?,?,?,?)",
+        (99420, "C50", "Italian Game Test Line", 2, None))
+    conn.execute(
+        "INSERT INTO opening(game_id, eco, name, eco_start_ply,"
+        " deviation_ply) VALUES (?,?,?,?,?)",
+        (99421, "Z99", "Zebra Gambit Test", 2, None))
+    conn.commit()
+    try:
+        def check(q):
+            rows = c.get("/games", params={"account": USERNAME, "q": q,
+                                           "limit": 500}).json()
+            cnt = c.get("/games/count", params={"account": USERNAME,
+                                                "q": q}).json()
+            assert cnt["filtered"] == len(rows), (q, cnt["filtered"], len(rows))
+            return {r["id"] for r in rows}
+
+        by_opp = check("xylophonemate")
+        assert 99420 in by_opp and 99421 not in by_opp
+        assert check("XYLOPHONE") == by_opp   # case-insensitive
+        by_opening = check("zebra gambit")
+        assert 99421 in by_opening and 99420 not in by_opening
+        by_eco = check("z99")
+        assert 99421 in by_eco and 99420 not in by_eco
+        assert check("zz-no-such-term-qq") == set()
+    finally:
+        conn.execute("DELETE FROM opening WHERE game_id IN (99420,99421)")
+        _cleanup_test_games(conn, gids, (opp1, opp2))
+
+
+def test_games_site_filter_and_counts_sum_to_total(client):
+    """site=chesscom/lichess partition the list (a lichess game is included
+    only in lichess), and the two filtered counts sum to the unfiltered total."""
+    c, db = client
+    conn = open_db(db)
+    pid = conn.execute("SELECT self_player_id FROM account WHERE username=?",
+                       (USERNAME,)).fetchone()[0]
+    opp = _test_opponent(conn, "lichess", "lichessopp-99430")
+    _test_game(conn, 99430, "lichess", pid, "white", "white",
+               opponent_id=opp)
+    conn.commit()
+    try:
+        def rows(site=None):
+            params = {"account": USERNAME, "limit": 500}
+            if site:
+                params["site"] = site
+            return c.get("/games", params=params).json()
+
+        every = rows()
+        cc = rows("chesscom")
+        li = rows("lichess")
+        assert cc and li
+        assert all(r["source"] == "chesscom" for r in cc)
+        assert all(r["source"] == "lichess" for r in li)
+        cc_ids = {r["id"] for r in cc}
+        li_ids = {r["id"] for r in li}
+        assert 99430 in li_ids and 99430 not in cc_ids
+        assert not (cc_ids & li_ids)
+        assert cc_ids | li_ids == {r["id"] for r in every}
+        assert len(cc) + len(li) == len(every)
+
+        n_cc = c.get("/games/count", params={"account": USERNAME,
+                                             "site": "chesscom"}).json()
+        n_li = c.get("/games/count", params={"account": USERNAME,
+                                             "site": "lichess"}).json()
+        n_all = c.get("/games/count", params={"account": USERNAME}).json()
+        assert n_cc["filtered"] == len(cc)
+        assert n_li["filtered"] == len(li)
+        assert n_cc["filtered"] + n_li["filtered"] == n_all["filtered"] == len(every)
+    finally:
+        _cleanup_test_games(conn, [99430], (opp,))
+
+
+def test_games_count_parity_for_every_chip(client):
+    """Pagination relies on /games/count.filtered == len(/games?limit=500)
+    for every chip (and a site+rated+seen combination). A lichess unrated
+    pending game is inserted so the lichess/unrated/pending buckets are
+    non-empty, and it is visited + favorited for seen/fav."""
+    c, db = client
+    conn = open_db(db)
+    pid = conn.execute("SELECT self_player_id FROM account WHERE username=?",
+                       (USERNAME,)).fetchone()[0]
+    opp = _test_opponent(conn, "lichess", "parityopp-99450")
+    _test_game(conn, 99450, "lichess", pid, "white", "white",
+               time_class="rapid", rated=0, opponent_id=opp)
+    conn.commit()
+    try:
+        assert c.post("/games/99450/favorite",
+                      params={"account": USERNAME}).json() == {"ok": True}
+        assert c.post("/games/99450/visit",
+                      params={"account": USERNAME}).json() == {"ok": True}
+
+        def check(extra):
+            rows = c.get("/games", params={"account": USERNAME, "limit": 500,
+                                           **extra}).json()
+            cnt = c.get("/games/count", params={"account": USERNAME,
+                                                **extra}).json()
+            assert cnt["filtered"] == len(rows), (
+                extra, cnt["filtered"], len(rows))
+            return rows
+
+        chips = [{}]
+        for tc in ("bullet", "blitz", "rapid", "daily", "classical"):
+            chips.append({"time_class": tc})
+        chips += [{"site": "chesscom"}, {"site": "lichess"}]
+        chips += [{"result": r} for r in ("win", "loss", "draw")]
+        chips += [{"analysis": a} for a in ("analyzed", "pending")]
+        chips += [{"debrief": d} for d in ("has", "none")]
+        chips += [{"seen": s} for s in ("seen", "new")]
+        chips += [{"fav": "fav"}]
+        chips += [{"rated": r} for r in ("rated", "unrated")]
+        chips += [{"q": q} for q in ("opponent", "Kings-Pawn",
+                                      "zz-no-such-term-qq")]
+        chips += [{"site": "chesscom", "rated": "rated", "seen": "seen"},
+                  {"site": "lichess", "rated": "unrated", "seen": "seen"}]
+        every = check({})
+        assert 99450 in {r["id"] for r in every}
+        for extra in chips:
+            check(extra)
+        # non-vacuous spot checks for the inserted game's buckets
+        for extra in ({"site": "lichess"}, {"fav": "fav"}, {"seen": "seen"},
+                      {"analysis": "pending"}, {"rated": "unrated"},
+                      {"result": "win"}):
+            assert 99450 in {r["id"] for r in check(extra)}, extra
+        assert 99450 in {r["id"] for r in check(
+            {"site": "lichess", "rated": "unrated", "seen": "seen"})}
+    finally:
+        conn.execute("DELETE FROM game_visit WHERE game_id=99450")
+        conn.execute("DELETE FROM game_favorite WHERE game_id=99450")
+        _cleanup_test_games(conn, [99450], (opp,))
+
+
+def test_games_closed_flag_combines_with_result(client):
+    """flag=closed is an opponent-watch predicate on top of the other chips:
+    closed+result=win keeps only wins against closed opponents, closed+loss
+    keeps only losses, gone+result=win is empty, and count agrees each time."""
+    c, db = client
+    conn = open_db(db)
+    pid = conn.execute("SELECT self_player_id FROM account WHERE username=?",
+                       (USERNAME,)).fetchone()[0]
+    opp = _test_opponent(conn, "chesscom", "closedopp-99460")
+    conn.execute(
+        "INSERT INTO opponent_watch(source, username, status,"
+        " first_seen_utc, last_checked_utc, last_status_utc)"
+        " VALUES (?,?,?,?,?,?)",
+        ("chesscom", "closedopp-99460", "closed", 0, 0, 0))
+    gids = [99460, 99461]
+    _test_game(conn, 99460, "chesscom", pid, "white", "white",
+               opponent_id=opp)   # win vs closed opponent
+    _test_game(conn, 99461, "chesscom", pid, "white", "black",
+               opponent_id=opp)   # loss vs closed opponent
+    conn.commit()
+    try:
+        def check(**extra):
+            rows = c.get("/games", params={"account": USERNAME, "limit": 500,
+                                           **extra}).json()
+            cnt = c.get("/games/count", params={"account": USERNAME,
+                                                **extra}).json()
+            assert cnt["filtered"] == len(rows), (
+                extra, cnt["filtered"], len(rows))
+            return rows
+
+        closed = check(flag="closed")
+        closed_ids = {r["id"] for r in closed}
+        assert {99460, 99461} <= closed_ids
+        assert all(r["opponent_watch_status"] == "closed" for r in closed)
+
+        closed_win = check(flag="closed", result="win")
+        closed_win_ids = {r["id"] for r in closed_win}
+        assert 99460 in closed_win_ids and 99461 not in closed_win_ids
+        assert all(r["opponent_watch_status"] == "closed"
+                   for r in closed_win)
+        assert all(r["result"] == r["my_color"] for r in closed_win)
+
+        closed_loss = check(flag="closed", result="loss")
+        closed_loss_ids = {r["id"] for r in closed_loss}
+        assert 99461 in closed_loss_ids and 99460 not in closed_loss_ids
+        assert all(r["opponent_watch_status"] == "closed"
+                   for r in closed_loss)
+
+        assert check(flag="gone", result="win") == []
+        assert check(flag="closed", site="lichess", result="win") == []
+    finally:
+        conn.execute("DELETE FROM opponent_watch WHERE source=? AND username=?",
+                     ("chesscom", "closedopp-99460"))
+        _cleanup_test_games(conn, gids, (opp,))
