@@ -15,6 +15,20 @@ export default defineConfig({
     setupFiles: ["./tests/setup.ts"],
     restoreMocks: true,
     unstubGlobals: true,
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/**/*.d.ts"],
+      reporter: ["text-summary"],
+      // ratchet: fail when coverage drops below the floor (current run is
+      // 98.2 lines / 96.2 statements / 87.9 branches / 94.8 functions)
+      thresholds: {
+        lines: 98,
+        statements: 96,
+        branches: 87,
+        functions: 94,
+      },
+    },
   },
   server: {
     host: "127.0.0.1",

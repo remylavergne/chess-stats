@@ -76,12 +76,14 @@
   `web/**`: `cd web && npm test` (vitest run; `npm run test:watch` while
   iterating) and `npx tsc -b`. A failing check is never reported done: fix
   first, then state the exact command and result.
-- Full suite: `CHESSSTATS_EMBED_URL="" .venv/bin/python -m pytest tests/ -q`
-  (~3-4 min; ~3m45 under coverage). Targeted: the touched test file.
-  Coverage: `.venv/bin/python -m coverage run --data-file=/tmp/cov
-  --source=src/chessstats -m pytest tests/ -q` then
-  `.venv/bin/python -m coverage report --data-file=/tmp/cov -m`
-  (standard ~99 % lines baseline; keep it there).
+- Full suite: `make test` (or `CHESSSTATS_EMBED_URL="" .venv/bin/python -m
+  pytest tests/ -q`, ~4 min; 657 tests: 648 passed / 9 conditional skips).
+  Coverage gate: `make coverage` (branch coverage, configured in
+  `pyproject.toml`, `fail_under = 98`; last run 98.22 % combined: 63 missed
+  lines / 89 partial branches). Frontend gate: `cd web && npm run
+  test:coverage` (v8 thresholds 98 lines / 96 statements / 87 branches /
+  94 functions; last run 98.18 / 96.15 / 87.95 / 94.79). Full local gate:
+  `make check` = backend coverage + frontend coverage + build + size budget.
 - Frontend: `cd web && npx tsc --noEmit` must be clean; UI changes get checked
   in a real browser at http://localhost:5173 (login = `localStorage
   chessstats.user = "remylavergne"`).
@@ -96,33 +98,41 @@
 
 ## Test infrastructure map (keep current)
 
-- **Backend** — 34 `tests/test_*.py`, 654 tests (645 passed / 9 conditional
-  skips). Full: `CHESSSTATS_EMBED_URL="" .venv/bin/python -m pytest tests/ -q`
-  (~3 min; ~3m45 under coverage). Coverage (`coverage>=7` in dev deps):
-  `.venv/bin/python -m coverage run --data-file=/tmp/cov
-  --source=src/chessstats -m pytest tests/ -q` then `coverage report
-  --data-file=/tmp/cov -m`; floor ~99 % lines (6 671 / 6 737). Offline by
-  contract: `tests/conftest.py` stubs opponent profiles,
-  `CHESSSTATS_EMBED_URL=""` disables embeddings, HTTP via
-  `httpx.MockTransport`, subprocess mocked, SQLite only under `tmp_path` /
-  memory — never `var/chessstats.db`. Dedicated files:
+- **Backend** — 35 `tests/test_*.py`, 657 tests (648 passed / 9 conditional
+  skips). Full: `make test` (~4 min; ~4m25 under coverage). Coverage gate:
+  `make coverage` runs `coverage run` with branch coverage + `coverage report`
+  and fails under 98 % (`[tool.coverage.report] fail_under = 98` in
+  `pyproject.toml`; measured 98.22 % combined, 6 731 stmts / 63 missed,
+  2 122 branches / 89 partial). Offline by contract: `tests/conftest.py`
+  stubs opponent profiles, `CHESSSTATS_EMBED_URL=""` disables embeddings,
+  HTTP via `httpx.MockTransport`, subprocess mocked, SQLite only under
+  `tmp_path` / memory — never `var/chessstats.db`. Dedicated files:
   `test_maia.py`, `test_explain.py`, `test_llm_config.py`, `test_db.py`,
-  `test_wipe.py`; transversal set above. Remaining uncovered: concurrency /
-  defensive lines in `api.py` (96 %) and a few defensive lines elsewhere.
+  `test_wipe.py`, `test_query_budgets.py` (trace-callback SQL budgets on 33
+  read-endpoint cases / 31 paths + flat query count for `/games` at limit 5
+  vs 100 and after +60 rows — N+1 guard); transversal set above. Remaining
+  uncovered:
+  concurrency / defensive lines in `api.py` (95 %) and a few branches in
+  `reference.py` / `habit.py` / `stockfish.py` / `opening_library.py`.
 - **Frontend** — vitest 5 + jsdom + RTL 16 + user-event + jest-dom;
   `web/vite.config.ts` (`tests/**/*.test.{ts,tsx}`, env `node`, setup
   `tests/setup.ts` cleanup + localStorage clear, restoreMocks /
-  unstubGlobals). 34 files / 552 tests (~4.3 s): `cd web && npm test`
-  (`vitest run`), `npm run test:watch`, `make test-web`; `npx tsc -b`
-  typechecks tests. UI files start with `// @vitest-environment jsdom`;
-  partial `@/lib/api` mocks use the typed `ApiModule` from
-  `tests/helpers/api.ts`; `api.test.ts` is the 81-method contract table.
-  Coverage v8 (ad hoc, not a script): 98.1 % lines / 95.9 % stmts /
-  87.1 % branches. jsdom limits: React 19 never delivers `animationend`
-  (`BrandLogo` spin end untestable), Radix needs pointer-capture /
-  scrollIntoView stubs; existing silent catches in Games / Openings /
-  Dashboard / Coach / Habits pages are pinned as-is.
-- **Regression pins** — frontend: FR special country names (`flags.ts`),
+  unstubGlobals). 35 files / 556 tests (~5-7 s): `cd web && npm test`
+  (`vitest run`), `npm run test:coverage` (v8 + thresholds), `npm run
+  test:watch`, `make test-web`; `npx tsc -b` typechecks tests. UI files start
+  with `// @vitest-environment jsdom`; partial `@/lib/api` mocks use the
+  typed `ApiModule` from `tests/helpers/api.ts`; `api.test.ts` is the
+  81-method contract table. Coverage gate: v8 thresholds 98 lines /
+  96 statements / 87 branches / 94 functions (measured 98.18 / 96.15 /
+  87.95 / 94.79). `tests/i18n-completeness.test.ts` statically scans `src/`
+  for every literal `t("…")` key against the base FR dict + every
+  `registerFr({…})` block (1 070 entries / 1 049 calls), checks non-empty FR
+  values and call-site `{placeholder}` coverage. jsdom limits: React 19 never
+  delivers `animationend` (`BrandLogo` spin end untestable), Radix needs
+  pointer-capture / scrollIntoView stubs; existing silent catches in Games /
+  Openings / Dashboard / Coach / Habits pages are pinned as-is.
+- **Regression pins** — frontend: i18n completeness (missing FR key /
+  placeholder), FR special country names (`flags.ts`),
   ShareCard two-digit move count; page-level flags (GamesPage, GamePage,
   OpponentsPage, JourneyPage, ShareCardPreview country -> `flagImageSrc` ->
   canvas); every GamesPage filter chip -> exact API params, `closed`/`gone`
@@ -134,7 +144,8 @@
   header, `explain.line_to_san`
   PV replay, `coach._move_facts` TEXT pv; exact POV `result` filter,
   language-scoped `debrief`, `q` opponent/opening/ECO, `site` partition,
-  `/games` vs `/games/count` parity for every chip and combinations.
+  `/games` vs `/games/count` parity for every chip and combinations; SQL
+  query budgets / flat `/games` query count (N+1).
 - **No automation outside the agent** — no git hooks, no GitHub test CI
   (web CI only typecheck / build / size). The agent runs the tests per the
   rules above.

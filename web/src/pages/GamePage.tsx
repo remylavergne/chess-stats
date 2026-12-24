@@ -98,8 +98,8 @@ registerFr({
   "your winning probability before and after the move, straight from the engine evaluation. The board shows your move in its label colour and the engine's best move as a green arrow.":
     "votre probabilité de victoire avant et après le coup, directement issue de l’évaluation du moteur. L’échiquier affiche votre coup dans la couleur de son libellé et le meilleur coup du moteur par une flèche verte.",
   explanations: "explications",
-  "written by the local coach model on request (Explain all moments); they are stored per game, redo regenerates them. The list holds your moments and opponent brilliants — the opponent's errors stay only as dots on the chart (ask the coach about one in the chat).":
-    "rédigées par le modèle coach local à la demande (Expliquer tous les moments) ; elles sont stockées par partie, refaire les régénère. La liste contient vos moments et les coups brillants de l'adversaire — les erreurs de l'adversaire restent de simples points sur le graphique (interrogez le coach dans le chat).",
+  "written by the local coach model on request (Explain all moments); they are stored per game, redo regenerates them. Opponent errors keep only the engine facts — explanations cover your moments and opponent brilliants.":
+    "rédigées par le modèle coach local à la demande (Expliquer tous les moments) ; elles sont stockées par partie, refaire les régénère. Les erreurs de l’adversaire ne gardent que les faits du moteur — les explications couvrent vos moments et les coups brillants de l’adversaire.",
 });
 
 /** Public player page for the scraped source (pgn imports have none). */

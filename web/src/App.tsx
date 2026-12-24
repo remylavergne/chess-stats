@@ -54,6 +54,7 @@ registerFr({
   "No username linked yet — add a chess.com or lichess handle to import your games.":
     "Aucun identifiant lié pour l'instant — ajoutez un identifiant chess.com ou lichess pour importer vos parties.",
   "open settings": "ouvrir les réglages",
+  sections: "sections",
   "each profile keeps its own games, favorites, drills and reports — picking one never changes another's data. Linked handles open the same library.":
     "chaque profil garde ses propres parties, favoris, entraînements et rapports — en choisir un ne modifie jamais les données d'un autre. Les identifiants liés ouvrent la même bibliothèque.",
   "signed in — data is per account": "connecté — les données sont par compte",

@@ -5,7 +5,7 @@ PORT ?= 8000
 CHESS_USER ?= remylavergne
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev api web test test-web refresh habits report clean docker docker-up
+.PHONY: help setup dev api web test test-web coverage check test-web-cov refresh habits report clean docker docker-up
 
 help: ## show targets
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:\([^ ]*\)\?## /\t/'
@@ -25,10 +25,21 @@ web: ## serve frontend dev server on :5173
 	cd web && npm run dev
 
 test: ## run the pytest suite
-	PYTHONPATH=src $(PY) -m pytest tests/ -q
+	PYTHONPATH=src CHESSSTATS_EMBED_URL="" $(PY) -m pytest tests/ -q
 
 test-web: ## run the frontend vitest suite
 	cd web && npm test
+
+coverage: ## backend suite with branch coverage gate (pyproject fail_under)
+	PYTHONPATH=src CHESSSTATS_EMBED_URL="" $(PY) -m coverage run -m pytest tests/ -q
+	$(PY) -m coverage report
+
+test-web-cov: ## frontend suite with v8 coverage thresholds
+	cd web && npm run test:coverage
+
+check: ## full local gate: backend coverage + frontend coverage + build/size budget
+	$(MAKE) coverage
+	cd web && npm run test:coverage && npm run build && npm run check:size
 
 refresh: ## fetch new chess.com games + analyze (needs api running)
 	curl -s -X POST localhost:$(PORT)/refresh \
@@ -44,7 +55,7 @@ report: ## generate coach report from latest stats (needs LLM endpoint up)
 	  -d '{"account":"$(CHESS_USER)","days":30}' | jq -r .report_md
 
 clean: ## remove build artifacts (never the database)
-	rm -rf web/dist **/__pycache__ .pytest_cache
+	rm -rf web/dist **/__pycache__ .pytest_cache .coverage
 
 docker: ## build the docker image
 	docker compose build

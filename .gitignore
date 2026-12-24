@@ -6,4 +6,5 @@ __pycache__/
 node_modules/
 .env
 var/
+.coverage
 .DS_Store

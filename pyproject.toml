@@ -17,3 +17,16 @@ api = ["fastapi>=0.115", "uvicorn>=0.30"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+[tool.coverage.run]
+source = ["chessstats"]
+branch = true
+
+[tool.coverage.report]
+precision = 2
+show_missing = true
+skip_covered = true
+fail_under = 98
+exclude_also = [
+    "if __name__ == .__main__.:",
+]

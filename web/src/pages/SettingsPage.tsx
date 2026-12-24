@@ -121,7 +121,9 @@ registerFr({
   "Test connection": "Tester la connexion",
   "testing…": "test en cours…",
   Chat: "Chat",
+  "Chat:": "Chat :",
   Embeddings: "Plongements",
+  "Embeddings:": "Plongements :",
   disabled: "désactivés",
   ok: "ok",
   "ok — {model} @ {url} in {ms} ms": "ok — {model} @ {url} en {ms} ms",
@@ -186,8 +188,8 @@ registerFr({
     "Explications de moment, bilan et chat du coach des parties anciennes. La page de partie les régénère à la demande.",
   "{count} game(s) due.": "{count} partie(s) à traiter.",
   "Delete position embeddings": "Supprimer les plongements de position",
-  "The Patterns page cache — by far the heaviest table. Only positions seen exclusively in older games go; the next refresh re-embeds anything inside the window (Patterns then describes recent history). Vectors of superseded embedding models are always swept too. {due}":
-    "Le cache de la page Habitudes — de loin la table la plus lourde. Seules les positions vues exclusivement dans les parties anciennes partent ; le prochain rafraîchissement recalcule tout ce qui est dans la fenêtre (Habitudes décrit alors l’historique récent). Les vecteurs des modèles de plongement remplacés sont aussi toujours balayés. {due}",
+  "The Patterns page cache — by far the heaviest table. Only positions seen exclusively in older games go; the next refresh re-embeds anything inside the window (Patterns then describes recent history). Vectors of superseded embedding models are always swept too.":
+    "Le cache de la page Habitudes — de loin la table la plus lourde. Seules les positions vues exclusivement dans les parties anciennes partent ; le prochain rafraîchissement recalcule tout ce qui est dans la fenêtre (Habitudes décrit alors l’historique récent). Les vecteurs des modèles de plongement remplacés sont aussi toujours balayés.",
   "{count} row(s) due.": "{count} ligne(s) à traiter.",
   "sweeping…": "ménage en cours…",
   "Run sweep now": "Lancer le ménage maintenant",
@@ -202,7 +204,7 @@ registerFr({
     " (dont {count} lignes de modèles de plongement remplacés)",
   "coach notes on {count} game{plural}": "notes du coach sur {count} partie{plural}",
   "embeddings of {count} position{plural}": "plongements de {count} position{plural}",
-  "{count} superseded-model vector row{plural}": "{count} ligne(s) de vecteurs de modèles remplacés",
+  "{count} superseded-model vector row{plural}": "{count} ligne{plural} de vecteurs de modèles remplacés",
   "cleared {bits} — {mb} MB back on disk{deferred}":
     "nettoyé {bits} — {mb} Mo récupérés sur disque{deferred}",
   "cleared {bits}": "nettoyé {bits}",
