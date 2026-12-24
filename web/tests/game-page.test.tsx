@@ -622,6 +622,18 @@ describe("GamePage player cards and subject check", () => {
     expect(screen.getByRole("button", { name: "Check this player" })).toBeInTheDocument();
   });
 
+  test("shows fair-play dots on both the opponent and the owner card", async () => {
+    h.analysis.mockResolvedValue(analysis({
+      owner_color: "white",
+      fair_play: FAIR, fair_play_loose: FAIR_LOOSE,
+      fair_play_self: { ...FAIR, side: "white", level: "clear" },
+      fair_play_self_loose: { ...FAIR_LOOSE, side: "white", level: "clear" },
+    }));
+    await loaded();
+    expect(screen.getByLabelText("Fair play: worth a second look")).toBeInTheDocument();
+    expect(screen.getByLabelText("Fair play: no flags")).toBeInTheDocument();
+  });
+
   test("owner on black flips card order and board orientation, shows fair-play dots", async () => {
     h.analysis.mockResolvedValue(analysis({
       owner_color: "black",

@@ -5,6 +5,15 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-24
+- **Self fair-play stats (false-positive calibration)**: the same reference
+  pool, rating band and strict/loose thresholds now also score the account's
+  own side:
+  - `/games/{id}/analysis` ships `fair_play_self` / `fair_play_self_loose`
+    for the owner color (same signals/tooltip payload as the opponent dot);
+  - the GamePage shows the fair-play dot on the owner's player card too;
+  - `/fairplay/flagged` adds `self_counts` (distribution of own sides across
+    analyzed games), rendered as a "Votre côté — même échelle fair-play"
+    card with canonical StatTiles on the Fair-play page.
 - **Eval chart → Lichess**: clicking any move point on the curve (transparent
   hit target r=7) or its zero-line quality tick opens
   `lichess.org/analysis/standard/<before_fen>` in a new tab from the position

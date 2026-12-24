@@ -579,13 +579,12 @@ def _ref_stats(conn: sqlite3.Connection, policy: str):
     return hit
 
 
-def _worst(stats: dict, game_id: int, self_color: str | None, ref: dict,
-           profile: dict | None = None) -> tuple[str | None, str | None, int | None]:
-    """(level, side, points) for the scariest non-self color of one game,
-    each scored against its own rating band; a thin/unknown band skips the
-    band-quality signals (see _band_ref)."""
-    colors = (["white", "black"] if self_color is None
-              else [c for c in ("white", "black") if c != self_color])
+def _worst_colors(stats: dict, game_id: int, colors: list[str], ref: dict,
+                  profile: dict | None = None
+                  ) -> tuple[str | None, str | None, int | None]:
+    """(level, side, points) for the scariest side among `colors` of one
+    game, each scored against its own rating band; a thin/unknown band skips
+    the band-quality signals (see _band_ref)."""
     best_lvl, best_side, best_pts = None, None, None
     for color in colors:
         st = stats.get((game_id, color))
@@ -598,6 +597,16 @@ def _worst(stats: dict, game_id: int, self_color: str | None, ref: dict,
         if best_pts is None or pts > best_pts:
             best_lvl, best_side, best_pts = _level(pts, profile), color, pts
     return best_lvl, best_side, best_pts
+
+
+def _worst(stats: dict, game_id: int, self_color: str | None, ref: dict,
+           profile: dict | None = None) -> tuple[str | None, str | None, int | None]:
+    """(level, side, points) for the scariest non-self color of one game,
+    each scored against its own rating band; a thin/unknown band skips the
+    band-quality signals (see _band_ref)."""
+    colors = (["white", "black"] if self_color is None
+              else [c for c in ("white", "black") if c != self_color])
+    return _worst_colors(stats, game_id, colors, ref, profile)
 
 
 def levels(conn: sqlite3.Connection, game_ids: list[int],
@@ -781,6 +790,26 @@ def suspicion_dual(conn: sqlite3.Connection, game_id: int,
                                ref, game_id, policy)}
 
 
+def self_suspicion_dual(conn: sqlite3.Connection, game_id: int,
+                        self_color: str | None,
+                        policy: str = "chesscom_like_v2") -> dict:
+    """{"strict": payload, "loose": payload} for the account's OWN side of
+    one game — same reference pool, rating band and thresholds as opponents,
+    for false-positive calibration (what would make an honest player look
+    suspicious)."""
+    game = conn.execute("SELECT id FROM game WHERE id=?", (game_id,)).fetchone()
+    if not game:
+        raise LookupError(f"game {game_id} not found")
+    stats, ref = _ref_stats(conn, policy)
+    colors = [self_color] if self_color in ("white", "black") else []
+    return {"strict": _decorate(_suspicion_side(stats, ref, game_id, colors,
+                                                _PROFILES["strict"]),
+                                ref, game_id, policy),
+            "loose": _decorate(_suspicion_side(stats, ref, game_id, colors,
+                                               _PROFILES["loose"]),
+                               ref, game_id, policy)}
+
+
 # suspicion severity for the cross-game aggregation; "clear"/"unknown" are
 # deliberately absent — they never mark an opponent as a suspect.
 _SEVERITY = {"watch": 1, "suspicious": 2, "highly_suspicious": 3}
@@ -880,9 +909,11 @@ def flagged_games(conn: sqlite3.Connection, self_player_id: int,
     obs = _opponent_observations(conn, self_player_id)
     counts = {"clear": 0, "watch": 0, "suspicious": 0,
               "highly_suspicious": 0, "unknown": 0}
+    self_counts = {"clear": 0, "watch": 0, "suspicious": 0,
+                   "highly_suspicious": 0, "unknown": 0}
     if not obs:
-        return {"counts": counts, "flagged": [], "reference_slots": 0,
-                "reference": pool}
+        return {"counts": counts, "self_counts": self_counts, "flagged": [],
+                "reference_slots": 0, "reference": pool}
     stats, ref = _ref_stats(conn, policy)
     nums = gameno.numbering(conn, self_player_id)
     flagged = []
@@ -891,6 +922,9 @@ def flagged_games(conn: sqlite3.Connection, self_player_id: int,
         lvl, _, _ = _worst(stats, gid, sc, ref, _PROFILES["strict"])
         lvl = lvl or "unknown"
         counts[lvl] = counts.get(lvl, 0) + 1
+        slvl, _, _ = _worst_colors(stats, gid, [sc], ref, _PROFILES["strict"])
+        slvl = slvl or "unknown"
+        self_counts[slvl] = self_counts.get(slvl, 0) + 1
         if summary or lvl not in _SEVERITY:
             continue
         colors = [c for c in ("white", "black") if c != sc]
@@ -907,7 +941,7 @@ def flagged_games(conn: sqlite3.Connection, self_player_id: int,
                         "level_loose": loose["level"],
                         "dual": {"strict": strict, "loose": loose}})
     flagged.sort(key=lambda f: (-_SEVERITY[f["level"]], -(f["date"] or 0)))
-    return {"counts": counts, "flagged": flagged,
+    return {"counts": counts, "self_counts": self_counts, "flagged": flagged,
             "reference_slots": ref["n_slots"], "reference": pool}
 
 

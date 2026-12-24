@@ -49,6 +49,8 @@ export interface Analysis {
   moment_status: "queued" | "running" | "done" | "failed" | null;
   fair_play: FairPlay | null;
   fair_play_loose?: FairPlay | null;
+  fair_play_self?: FairPlay | null;
+  fair_play_self_loose?: FairPlay | null;
   fair_play_evidence?: FairPlayEvidence | null;
 }
 
@@ -114,6 +116,7 @@ export interface ReferencePool {
 }
 export interface FairPlayFlagged {
   counts: FairPlayFlaggedCounts;
+  self_counts?: FairPlayFlaggedCounts;
   flagged: FairPlayFlaggedGame[];
   reference_slots: number;
   reference: ReferencePool;

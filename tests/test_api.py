@@ -117,6 +117,9 @@ def test_refresh_then_games_and_analysis(client):
     ev = a["fair_play_evidence"]
     assert ev is not None and ev["side"] in ("white", "black")
     assert isinstance(ev["moves"], list) and isinstance(ev["burst_spans"], list)
+    assert a["fair_play_self"] is not None
+    assert a["fair_play_self"]["side"] == a["owner_color"]
+    assert a["fair_play_self_loose"] is not None
     labels = {mv["label"] for mv in a["moves"]}
     assert labels <= {"blunder", "mistake", "inaccuracy", "dubious", "good",
                       "excellent", "best", "brilliant"}
@@ -1139,10 +1142,14 @@ def test_fairplay_flagged_contract(client):
     (exactly the watch-or-worse games, worst first, dual payload each)."""
     c, _ = client
     body = c.get("/fairplay/flagged", params={"account": USERNAME}).json()
-    assert set(body) == {"counts", "flagged", "reference_slots", "reference"}
+    assert set(body) == {"counts", "self_counts", "flagged",
+                         "reference_slots", "reference"}
     assert set(body["counts"]) == {"clear", "watch", "suspicious",
                                    "highly_suspicious", "unknown"}
+    assert set(body["self_counts"]) == set(body["counts"])
     assert all(isinstance(v, int) for v in body["counts"].values())
+    assert all(isinstance(v, int) for v in body["self_counts"].values())
+    assert sum(body["self_counts"].values()) == sum(body["counts"].values())
     assert isinstance(body["reference_slots"], int)
     ref = body["reference"]
     assert set(ref) == {"games", "reference_games", "slots",
@@ -1178,6 +1185,7 @@ def test_fairplay_flagged_summary(client):
     assert body["flagged"] == []
     assert set(body["counts"]) == {"clear", "watch", "suspicious",
                                    "highly_suspicious", "unknown"}
+    assert set(body["self_counts"]) == set(body["counts"])
 
 
 def test_fairplay_flagged_unknown_account(client):

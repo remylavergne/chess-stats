@@ -88,6 +88,7 @@ const offender: RepeatOffender = {
 function flagged(over: Partial<FairPlayFlagged> = {}): FairPlayFlagged {
   return {
     counts: { clear: 10, watch: 2, suspicious: 1, highly_suspicious: 0, unknown: 1 },
+    self_counts: { clear: 8, watch: 1, suspicious: 1, highly_suspicious: 0, unknown: 0 },
     flagged: [flaggedGame],
     reference_slots: 400,
     reference: {
@@ -225,6 +226,15 @@ describe("FairPlayPage", () => {
     expect(tile("suspicious")).toContain("1");
     expect(tile("highly suspicious")).toContain("0");
     expect(tile("not enough data")).toContain("1");
+
+    // own side uses the same scale (false-positive calibration)
+    expect(screen.getByText("Your own side — same fair-play scale")).toBeInTheDocument();
+    expect(tile("your side — analyzed")).toContain("10");
+    expect(tile("your side — no flags")).toContain("8");
+    expect(tile("your side — worth a look")).toContain("1");
+    expect(tile("your side — suspicious")).toContain("1");
+    expect(tile("your side — highly suspicious")).toContain("0");
+    expect(tile("your side — insufficient data")).toContain("0");
 
     // reference pool band with slots > 0 is rendered
     expect(container.textContent).toContain(

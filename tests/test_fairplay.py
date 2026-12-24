@@ -828,6 +828,51 @@ def test_flagged_games_counts_summary_and_no_observations(tmp_path, monkeypatch)
         summary = fairplay.flagged_games(conn, 1, summary=True)
         assert summary["flagged"] == []
         assert summary["counts"]["suspicious"] == 1
+        assert summary["self_counts"]["unknown"] == 1
+    finally:
+        conn.close()
+
+
+def test_self_suspicion_dual_scores_own_side(tmp_path, monkeypatch):
+    from chessstats import fairplay
+    conn = _fp_db(tmp_path)
+    try:
+        ref = _ref_for_suspicion()
+        stats = {(1, "white"): {"midgame_acc": 90.0, "perfect_rate": 0.8,
+                                "clock_cv": 0.5, "burst": 2, "timing_rho": 0.1,
+                                "top3_share": 0.5, "rating": 1000}}
+        monkeypatch.setattr(fairplay, "_ref_stats",
+                            lambda c, p: (stats, ref))
+        out = fairplay.self_suspicion_dual(conn, 1, "white")
+        assert out["strict"]["side"] == "white"
+        assert out["strict"]["level"] in ("clear", "watch", "suspicious",
+                                          "highly_suspicious")
+        out_other = fairplay.self_suspicion_dual(conn, 1, "black")
+        assert out_other["strict"]["side"] == "black"
+        assert out_other["strict"]["level"] == "unknown"
+        none = fairplay.self_suspicion_dual(conn, 1, None)
+        assert none["strict"]["side"] is None
+        with pytest.raises(LookupError):
+            fairplay.self_suspicion_dual(conn, 999, "white")
+    finally:
+        conn.close()
+
+
+def test_flagged_games_self_counts(tmp_path, monkeypatch):
+    from chessstats import fairplay, reference
+    conn = _fp_db(tmp_path)
+    try:
+        monkeypatch.setattr(reference, "pool_bands",
+                            lambda conn, policy: {"bands": []})
+        ref = _ref_for_suspicion()
+        monkeypatch.setattr(fairplay, "_ref_stats", lambda c, p: ({}, ref))
+        monkeypatch.setattr(fairplay, "_worst",
+                            lambda *a, **k: ("clear", "black", 0))
+        monkeypatch.setattr(fairplay, "_worst_colors",
+                            lambda *a, **k: ("watch", "white", 1))
+        out = fairplay.flagged_games(conn, 1)
+        assert out["counts"]["clear"] == 1
+        assert out["self_counts"]["watch"] == 1
     finally:
         conn.close()
 

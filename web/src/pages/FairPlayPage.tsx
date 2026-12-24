@@ -41,6 +41,16 @@ registerFr({
     "aucune partie signalée — le fair-play est propre pour l’instant",
   "{count} suspicious or worse opponent(s)":
     "{count} adversaire(s) suspect(s) ou pire",
+  "Your own side — same fair-play scale":
+    "Votre côté — même échelle fair-play",
+  "The same signals and thresholds applied to your side of each analyzed game — a false-positive check: honest play should mostly land in clear.":
+    "Les mêmes signaux et seuils appliqués à votre côté de chaque partie analysée — un contrôle des faux positifs : un jeu honnête doit surtout finir sans alerte.",
+  "your side — analyzed": "votre côté — analysées",
+  "your side — no flags": "votre côté — sans alerte",
+  "your side — worth a look": "votre côté — à regarder",
+  "your side — suspicious": "votre côté — suspect",
+  "your side — highly suspicious": "votre côté — très suspect",
+  "your side — insufficient data": "votre côté — données insuffisantes",
   // glossary — plain-language descriptions (English keys → FR)
   "How precisely you play in complex middlegame positions, compared with players of a similar rating. Sitting far above your rating band can mean help.":
     "La précision de jeu en milieu de partie sur des positions complexes, comparée aux joueurs d’un rating similaire. Être très au-dessus de sa bande de rating peut signifier une aide.",
@@ -142,6 +152,9 @@ export function FairPlayPage({ user, onOpen }:
   const counts = flagged?.counts;
   const total = counts
     ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
+  const selfCounts = flagged?.self_counts;
+  const selfTotal = selfCounts
+    ? Object.values(selfCounts).reduce((a, b) => a + b, 0) : 0;
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col gap-4">
@@ -171,6 +184,41 @@ export function FairPlayPage({ user, onOpen }:
           <StatTile label={t("not enough data")} value={counts.unknown.toLocaleString(locale)}
                      Icon={HelpCircle} color="var(--muted-foreground)" />
         </div>
+      )}
+
+      {selfCounts && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">
+              {t("Your own side — same fair-play scale")}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            <p className="text-xs text-muted-foreground">
+              {t("The same signals and thresholds applied to your side of each analyzed game — a false-positive check: honest play should mostly land in clear.")}
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              <StatTile size="sm" label={t("your side — analyzed")}
+                        value={selfTotal.toLocaleString(locale)}
+                        Icon={Shield} color="var(--primary)" />
+              <StatTile size="sm" label={t("your side — no flags")}
+                        value={selfCounts.clear.toLocaleString(locale)}
+                        Icon={ShieldCheck} color="var(--success)" />
+              <StatTile size="sm" label={t("your side — worth a look")}
+                        value={selfCounts.watch.toLocaleString(locale)}
+                        Icon={Eye} color="var(--warning)" />
+              <StatTile size="sm" label={t("your side — suspicious")}
+                        value={selfCounts.suspicious.toLocaleString(locale)}
+                        Icon={AlertTriangle} color="var(--error)" />
+              <StatTile size="sm" label={t("your side — highly suspicious")}
+                        value={selfCounts.highly_suspicious.toLocaleString(locale)}
+                        Icon={ShieldAlert} color="var(--error)" />
+              <StatTile size="sm" label={t("your side — insufficient data")}
+                        value={selfCounts.unknown.toLocaleString(locale)}
+                        Icon={HelpCircle} color="var(--muted-foreground)" />
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       <details className="rounded-lg border border-foreground/10 bg-muted/40 px-3 py-2">

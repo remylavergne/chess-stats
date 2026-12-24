@@ -128,6 +128,11 @@ function PlayerCard({ a, color, linked, onCheck }: {
   // check whose report was not opened yet → a green dot on the shield
   const checking = !!p?.source && isCheckRunning(activeCheck, p.source, p.handle);
   const ready = !!p?.source && isCheckReady(activeCheck, p.source, p.handle);
+  const fair = a.fair_play?.side === color
+    ? { fp: a.fair_play, loose: a.fair_play_loose }
+    : a.fair_play_self?.side === color
+      ? { fp: a.fair_play_self, loose: a.fair_play_self_loose }
+      : null;
   const clock = (() => {
     for (let i = a.moves.length - 1; i >= 0; i--) {
       if (a.moves[i].ply % 2 === (color === "white" ? 0 : 1) && a.moves[i].clock_ms != null)
@@ -156,8 +161,8 @@ function PlayerCard({ a, color, linked, onCheck }: {
               </span>
             )}
           </span>
-          {a.fair_play?.side === color && (
-            <span className="shrink-0"><FairPlayDot fp={a.fair_play} fpLoose={a.fair_play_loose} /></span>
+          {fair && (
+            <span className="shrink-0"><FairPlayDot fp={fair.fp} fpLoose={fair.loose} /></span>
           )}
           {canCheck && (
             <button className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"

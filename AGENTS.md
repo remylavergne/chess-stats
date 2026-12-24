@@ -77,12 +77,12 @@
   iterating) and `npx tsc -b`. A failing check is never reported done: fix
   first, then state the exact command and result.
 - Full suite: `make test` (or `CHESSSTATS_EMBED_URL="" .venv/bin/python -m
-  pytest tests/ -q`, ~4 min; 661 tests: 652 passed / 9 conditional skips).
+  pytest tests/ -q`, ~4 min; 663 tests: 654 passed / 9 conditional skips).
   Coverage gate: `make coverage` (branch coverage, configured in
   `pyproject.toml`, `fail_under = 98`; last run 98.20 % combined: 64 missed
   lines / 92 partial branches). Frontend gate: `cd web && npm run
   test:coverage` (v8 thresholds 98 lines / 96 statements / 87 branches /
-  94 functions; last run 98.06 / 96.06 / 87.43 / 94.62). Full local gate:
+  94 functions; last run 98.07 / 96.06 / 87.46 / 94.63). Full local gate:
   `make check` = backend coverage + frontend coverage + build + size budget.
 - Frontend: `cd web && npx tsc --noEmit` must be clean; UI changes get checked
   in a real browser at http://localhost:5173 (login = `localStorage
@@ -98,12 +98,12 @@
 
 ## Test infrastructure map (keep current)
 
-- **Backend** — 35 `tests/test_*.py`, 661 tests (652 passed / 9 conditional
+- **Backend** — 35 `tests/test_*.py`, 663 tests (654 passed / 9 conditional
   skips). Full: `make test` (~4 min; ~3m50 under coverage). Coverage gate:
   `make coverage` runs `coverage run` with branch coverage + `coverage report`
   and fails under 98 % (`[tool.coverage.report] fail_under = 98` in
-  `pyproject.toml`; measured 98.20 % combined, 6 819 stmts / 64 missed,
-  2 158 branches / 92 partial). Offline by contract: `tests/conftest.py`
+  `pyproject.toml`; measured 98.20 % combined, 6 834 stmts / 64 missed,
+  2 160 branches / 92 partial). Offline by contract: `tests/conftest.py`
   stubs opponent profiles, `CHESSSTATS_EMBED_URL=""` disables embeddings,
   HTTP via `httpx.MockTransport`, subprocess mocked, SQLite only under
   `tmp_path` / memory — never `var/chessstats.db`. Dedicated files:
@@ -117,14 +117,14 @@
 - **Frontend** — vitest 5 + jsdom + RTL 16 + user-event + jest-dom;
   `web/vite.config.ts` (`tests/**/*.test.{ts,tsx}`, env `node`, setup
   `tests/setup.ts` cleanup + localStorage clear, restoreMocks /
-  unstubGlobals). 35 files / 560 tests (~5-7 s): `cd web && npm test`
+  unstubGlobals). 35 files / 561 tests (~5-7 s): `cd web && npm test`
   (`vitest run`), `npm run test:coverage` (v8 + thresholds), `npm run
   test:watch`, `make test-web`; `npx tsc -b` typechecks tests. UI files start
   with `// @vitest-environment jsdom`; partial `@/lib/api` mocks use the
   typed `ApiModule` from `tests/helpers/api.ts`; `api.test.ts` is the
   81-method contract table. Coverage gate: v8 thresholds 98 lines /
-  96 statements / 87 branches / 94 functions (measured 98.06 / 96.06 /
-  87.43 / 94.62). `tests/i18n-completeness.test.ts` statically scans `src/`
+  96 statements / 87 branches / 94 functions (measured 98.07 / 96.06 /
+  87.46 / 94.63). `tests/i18n-completeness.test.ts` statically scans `src/`
   for every literal `t("…")` key against the base FR dict + every
   `registerFr({…})` block (1 069 entries / 1 049 calls), checks non-empty FR
   values, rejects conflicting FR values registered for the same English key

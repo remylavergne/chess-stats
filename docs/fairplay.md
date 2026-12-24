@@ -139,14 +139,17 @@ database: your own games + the Lichess sample). A signal contributes `+1`
 ## Surfaces in the app
 
 - **Game page** — fair-play dot per player card and the full signal list with
-  percentiles. The dot's tooltip shows both passes. The eval chart has a
+  percentiles. The dot's tooltip shows both passes; the owner's card also
+  shows the same strict/loose score for the account's own side (calibration
+  against false positives). The eval chart has a
   fair-play evidence overlay (default on for watch-or-worse opponents):
   markers on the curve for engine-perfect, fast-perfect, Maia top-1 and
   imperfect top-3 moves, shaded fast-perfect bursts, click-to-seek and a
   tooltip with spent time / engine margin / Maia top-1.
 - **Fair-play page** (`/fairplay/flagged`) — one batch endpoint computed in a
   single reference pass (memoized per policy, invalidated when labels change
-  or an account is wiped): level distribution, flagged games with signal
+  or an account is wiped): level distribution (opponent `counts` + own-side
+  `self_counts`), flagged games with signal
   chips, repeat suspects (opponents flagged in ≥2 games), reference-pool
   summary per band, glossary.
 - **Subject check** — a shield next to any username (game-page player card,

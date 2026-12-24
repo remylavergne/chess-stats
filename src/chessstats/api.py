@@ -976,7 +976,8 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                     "phases": {"white": {}, "black": {}},
                     "debrief": None,
                     "moments": [], "moment_coach": {},
-                    "moment_status": None, "fair_play": None}
+                    "moment_status": None, "fair_play": None,
+                    "fair_play_self": None, "fair_play_self_loose": None}
         if not pol:
             raise HTTPException(404, f"policy {policy} not found")
         run = conn.execute(
@@ -1100,9 +1101,13 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             (game_id,)).fetchone()
         sig = coach.significant_moments(conn, game_id, pol["id"], run_id)
         req = coach.get_request_status(conn, game_id)
+        owner_color = owner["color"] if owner else None
         fp = fairplay.suspicion_dual(conn, game_id,
-                                     self_color=owner["color"] if owner else None,
+                                     self_color=owner_color,
                                      policy=policy)
+        self_fp = (fairplay.self_suspicion_dual(conn, game_id, owner_color,
+                                                policy)
+                   if owner_color else None)
         evidence_side = fp["strict"].get("side") or fp["loose"].get("side")
         evidence = (fairplay.move_evidence(conn, game_id, evidence_side, policy)
                     if evidence_side else None)
@@ -1121,6 +1126,8 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 "moment_coach": coach.cached_moments(conn, game_id),
                 "moment_status": req["status"] if req else None,
                 "fair_play": fp["strict"], "fair_play_loose": fp["loose"],
+                "fair_play_self": self_fp["strict"] if self_fp else None,
+                "fair_play_self_loose": self_fp["loose"] if self_fp else None,
                 "fair_play_evidence": evidence}
 
     # ---------------------------------------------------------------- coach
