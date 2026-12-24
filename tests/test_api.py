@@ -1674,7 +1674,7 @@ def test_reference_status_dismiss_and_build_endpoint(tmp_path, monkeypatch):
     app = create_app(db, adapter_factory=StubAdapter,
                      standard_params=FAST_STANDARD,
                      brilliant_params=FAST_BRILLIANT,
-                     auto_coach=False)
+                     auto_coach=False, start_auto_sync=False)
     c = TestClient(app)
     st = c.get("/fairplay/reference/status").json()
     assert st["target_per_band"] == 500
