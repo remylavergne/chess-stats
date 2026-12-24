@@ -3,7 +3,7 @@
 // the phase band runs.
 import { expect, test } from "vitest";
 import { evalSeries, KIND_COLOR, KIND_NAME, phaseBands } from "../src/components/viewer/chart.ts";
-import type { Label, Move } from "../src/lib/api.ts";
+import { LABELS, type Label, type Move } from "../src/lib/api.ts";
 
 function mv(over: {
   ply?: number; cp?: number | null; mate?: number | null; stm?: "w" | "b";
@@ -85,4 +85,24 @@ test("moment kinds have both a color and a display name", () => {
     expect(KIND_COLOR[k]).toMatch(/^#[0-9a-f]{6}$/i);
     expect(KIND_NAME[k].length).toBeGreaterThan(0);
   }
+});
+
+test("moment kinds pin exact colors and names; shared labels match the badge palette", () => {
+  expect(KIND_COLOR).toEqual({
+    blunder: "#c0392b",
+    mistake: "#e8722c",
+    missed_win: "#d8b91c",
+    brilliant: "#149fbf",
+  });
+  expect(KIND_NAME).toEqual({
+    blunder: "Blunder",
+    mistake: "Mistake",
+    missed_win: "Missed win",
+    brilliant: "Brilliant",
+  });
+  // Chart moments and label badges describe the same events, so the shared
+  // kinds must use the exact same hex as LABELS.<label>.bg.
+  expect(KIND_COLOR.blunder).toBe(LABELS.blunder.bg);
+  expect(KIND_COLOR.mistake).toBe(LABELS.mistake.bg);
+  expect(KIND_COLOR.brilliant).toBe(LABELS.brilliant.bg);
 });

@@ -78,7 +78,7 @@ export function Board({ fen, orientation, marks, onMove, dests, interactive = tr
           // chess.com label language (D-19 palette)
           blunder:    { key: "blunder",    color: "#c0392b", opacity: 0.85, lineWidth: 3.5 },
           mistake:    { key: "mistake",    color: "#e8722c", opacity: 0.85, lineWidth: 3.5 },
-          inaccuracy: { key: "inaccuracy", color: "#d8b91c", opacity: 0.85, lineWidth: 3.5 },
+          inaccuracy: { key: "inaccuracy", color: "#e3c11c", opacity: 0.85, lineWidth: 3.5 },
           dubious:    { key: "dubious",    color: "#8f6f1f", opacity: 0.85, lineWidth: 3.5 },
           good:       { key: "good",       color: "#3f9d5a", opacity: 0.85, lineWidth: 3.5 },
           excellent:  { key: "excellent",  color: "#2f8f4e", opacity: 0.85, lineWidth: 3.5 },

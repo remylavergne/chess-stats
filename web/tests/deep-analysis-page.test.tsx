@@ -117,12 +117,12 @@ const emptyAnalysis = (): DeepAnalysis => analysis({
 });
 
 function renderPage(onOpen = vi.fn(), user = "alice") {
-  render(
+  const view = render(
     <LangProvider>
       <DeepAnalysisPage user={user} onOpen={onOpen} />
     </LangProvider>,
   );
-  return { onOpen };
+  return { ...view, onOpen };
 }
 
 beforeEach(() => {
@@ -227,6 +227,94 @@ describe("DeepAnalysisPage", () => {
     await waitFor(() => {
       expect(h.deepAnalysis).toHaveBeenLastCalledWith("alice", 6, "blitz");
     });
+  });
+
+  test("label count bars, legend swatches and worst move labels use the label palette", async () => {
+    const base = analysis();
+    h.deepAnalysis.mockResolvedValue(analysis({
+      material: {
+        ...base.material,
+        worst_drops: [{ ...base.material.worst_drops[0], label: "brilliant" }],
+      },
+      alternatives: {
+        ...base.alternatives,
+        moves: 40,
+        label_counts: { brilliant: 4, best: 20, inaccuracy: 3, blunder: 2 },
+        worst_errors: [{ ...base.alternatives.worst_errors[0], label: "inaccuracy" }],
+      },
+    }));
+    const { container } = renderPage();
+    await screen.findByText("2 games · 40 plies");
+
+    // distribution bar segments: width = count / moves, background = LABELS bg
+    const bar = (title: string) => container.querySelector(`[title="${title}"]`) as HTMLElement;
+    expect(bar("Brilliant: 4").style.background).toBe("rgb(20, 159, 191)"); // #149fbf
+    expect(bar("Brilliant: 4").style.width).toBe("10%");
+    expect(bar("Best: 20").style.background).toBe("rgb(31, 122, 61)"); // #1f7a3d
+    expect(bar("Best: 20").style.width).toBe("50%");
+    expect(bar("Inaccuracy: 3").style.background).toBe("rgb(227, 193, 28)"); // #e3c11c
+    expect(bar("Blunder: 2").style.background).toBe("rgb(192, 57, 43)"); // #c0392b
+
+    // legend swatches in LABEL_ORDER
+    const swatches = Array.from(container.querySelectorAll("span.rounded-sm")) as HTMLElement[];
+    expect(swatches.map((s) => s.style.background)).toEqual([
+      "rgb(20, 159, 191)",
+      "rgb(31, 122, 61)",
+      "rgb(227, 193, 28)",
+      "rgb(192, 57, 43)",
+    ]);
+
+    // worst material drop label and worst error label use LABELS bg as text colour
+    const dropBtn = screen.getByText("move 5 Nxe4").closest("button")!;
+    expect(within(dropBtn).getByText("Brilliant")).toHaveStyle({ color: "rgb(20, 159, 191)" });
+    const errorBtn = screen.getByText("Nf3").closest("button")!;
+    expect(within(errorBtn).getByText("Inaccuracy")).toHaveStyle({ color: "rgb(227, 193, 28)" });
+  });
+
+  test("material and form trend tiles use success/error/muted tones", async () => {
+    const first = renderPage();
+    await screen.findByText("2 games · 40 plies");
+    // fixture: +1.5 material ahead and improving form
+    expect(screen.getByText("+1.50").style.color).toBe("var(--success)");
+    expect(screen.getByText("pawns ahead on average")).toBeInTheDocument();
+    expect(screen.getByText("↗ improving").style.color).toBe("var(--success)");
+    first.unmount();
+
+    const base = analysis();
+    h.deepAnalysis.mockResolvedValue(analysis({
+      material: { ...base.material, avg_closing_balance: -1.5 },
+      form: {
+        ...base.form,
+        trend: { games: 10, slope_per_30d: -0.5, direction: "declining" },
+      },
+    }));
+    const second = renderPage();
+    await screen.findByText("2 games · 40 plies");
+    expect(screen.getByText("-1.50").style.color).toBe("var(--error)");
+    expect(screen.getByText("pawns behind on average")).toBeInTheDocument();
+    expect(screen.getByText("↘ declining").style.color).toBe("var(--error)");
+    second.unmount();
+
+    h.deepAnalysis.mockResolvedValue(analysis({
+      material: { ...base.material, avg_closing_balance: 0 },
+      form: {
+        ...base.form,
+        trend: { games: 10, slope_per_30d: 0, direction: "flat" },
+      },
+    }));
+    renderPage();
+    await screen.findByText("2 games · 40 plies");
+    // zero closing balance counts as ahead (>= 0)
+    expect(screen.getByText("0.00").style.color).toBe("var(--success)");
+    expect(screen.getByText("pawns ahead on average")).toBeInTheDocument();
+    // flat form has no value tone; the icon is muted
+    const flatValue = screen.getByText("→ flat");
+    expect(flatValue.style.color).toBe("");
+    const formLabel = screen.getAllByText("recent form")
+      .find((el) => el.closest("div.rounded-xl"))!;
+    const formTile = formLabel.closest("div.rounded-xl")!;
+    const icon = formTile.querySelector("span.rounded-full") as HTMLElement;
+    expect(icon.style.color).toBe("var(--muted-foreground)");
   });
 
   test("clicking worst drops, worst errors and decisive moments opens the game", async () => {

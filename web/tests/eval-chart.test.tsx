@@ -173,4 +173,69 @@ describe("EvalChart", () => {
     await waitFor(() => expect(container.querySelector("svg.recharts-surface")).toBeTruthy());
     expect(dots(container)).toHaveLength(0);
   });
+
+  test("per-move quality ticks use each move's LABELS bg", async () => {
+    const { container } = renderChart();
+    await waitFor(() => expect(byRadius(container, "1.6")).toHaveLength(6));
+
+    const ticks = byRadius(container, "1.6")
+      .sort((a, b) => Number(a.getAttribute("cx")) - Number(b.getAttribute("cx")));
+    expect(ticks.map((c) => c.getAttribute("fill"))).toEqual([
+      "#1f7a3d", // best
+      "#3f9d5a", // good
+      "#c0392b", // blunder
+      "#e8722c", // mistake
+      "#149fbf", // brilliant
+      "#e3c11c", // inaccuracy
+    ]);
+  });
+
+  test("moment markers and hit areas use KIND_COLOR and the active marker keeps its kind colour", async () => {
+    const active = renderChart();
+    await waitFor(() => expect(byRadius(active.container, "8")).toHaveLength(1));
+    expect(byRadius(active.container, "8")[0]).toHaveAttribute("fill", "#149fbf"); // brilliant
+    expect(byRadius(active.container, "5.5")[0]).toHaveAttribute("fill", "#c0392b"); // blunder
+    const hits = byRadius(active.container, "13")
+      .sort((a, b) => Number(a.getAttribute("cx")) - Number(b.getAttribute("cx")));
+    expect(hits.map((c) => c.getAttribute("fill"))).toEqual(["#c0392b", "#149fbf"]);
+    active.unmount();
+
+    const resting = renderChart({ activePly: null });
+    await waitFor(() => expect(byRadius(resting.container, "5.5")).toHaveLength(2));
+    const visible = byRadius(resting.container, "5.5")
+      .sort((a, b) => Number(a.getAttribute("cx")) - Number(b.getAttribute("cx")));
+    expect(visible.map((c) => c.getAttribute("fill"))).toEqual(["#c0392b", "#149fbf"]);
+  });
+
+  test("legend dots use the four KIND_COLOR backgrounds", async () => {
+    const { container } = renderChart();
+    await waitFor(() => expect(container.querySelector("svg.recharts-surface")).toBeTruthy());
+
+    const legendDots = Array.from(container.querySelectorAll("i.size-2")) as HTMLElement[];
+    expect(legendDots.map((el) => el.style.background)).toEqual([
+      "rgb(192, 57, 43)", // blunder #c0392b
+      "rgb(216, 185, 28)", // missed win #d8b91c
+      "rgb(232, 114, 44)", // mistake #e8722c
+      "rgb(20, 159, 191)", // brilliant #149fbf
+    ]);
+  });
+
+  test("areas, phase bands and the seek dot use the chart colour tokens", async () => {
+    const { container } = renderChart({ activePly: 3 });
+    await waitFor(() => expect(dots(container).length).toBeGreaterThanOrEqual(6));
+
+    const areas = Array.from(container.querySelectorAll("path.recharts-area-area"))
+      .map((p) => p.getAttribute("fill"));
+    expect(areas).toEqual(["var(--chart-white)", "var(--chart-black)"]);
+
+    const bands = Array.from(container.querySelectorAll("path.recharts-reference-area-rect"));
+    expect(bands).toHaveLength(3);
+    expect(bands.map((r) => r.getAttribute("fill"))).toEqual(
+      ["var(--foreground)", "var(--foreground)", "var(--foreground)"]);
+    // opening 0.04, middlegame 0.015, endgame 0.07
+    expect(bands.map((r) => r.getAttribute("fill-opacity"))).toEqual(["0.04", "0.015", "0.07"]);
+
+    // seek dot on a non-moment ply is in the move's label colour
+    expect(byRadius(container, "5")[0]).toHaveAttribute("fill", "#e8722c");
+  });
 });

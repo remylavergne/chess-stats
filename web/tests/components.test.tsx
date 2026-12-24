@@ -398,8 +398,43 @@ describe("viewer bits", () => {
   test("LabelIcon and LabelDot use the label color", () => {
     const { container: a } = render(<LabelIcon label="brilliant" size={18} />);
     expect(a.querySelector("svg")).toHaveAttribute("width", "18");
+    expect(a.querySelector("svg")).toHaveStyle({ color: "rgb(20, 159, 191)" });
     const { container: b } = render(<LabelDot label="mistake" />);
     expect((b.firstElementChild as HTMLElement).style.background).toMatch(/rgb/);
+    expect(b.firstElementChild as HTMLElement).toHaveStyle({ background: "rgb(232, 114, 44)" });
+  });
+
+  test("LabelChip/LabelDot pin the exact label colors and glyphs", () => {
+    const cases = [
+      ["brilliant", "rgb(20, 159, 191)", "!!"],
+      ["mistake", "rgb(232, 114, 44)", "?!"],
+      ["best", "rgb(31, 122, 61)", "★"],
+    ] as const;
+    for (const [label, bg, glyph] of cases) {
+      const chip = wrap(<LabelChip label={label} />);
+      const chipEl = chip.container.firstElementChild as HTMLElement;
+      expect(chipEl).toHaveStyle({ background: bg, color: "rgb(255, 255, 255)" });
+      expect(chipEl.textContent).toContain(glyph);
+      chip.unmount();
+      const dot = render(<LabelDot label={label} />);
+      expect(dot.container.firstElementChild as HTMLElement).toHaveStyle({ background: bg });
+      dot.unmount();
+      const icon = render(<LabelIcon label={label} />);
+      expect(icon.container.querySelector("svg")).toHaveStyle({ color: bg });
+      icon.unmount();
+    }
+  });
+
+  test("LabelChip brilliant translates to Magnifique and hides its glyph when asked", () => {
+    localStorage.setItem("chessstats.lang", "fr");
+    const withGlyph = wrap(<LabelChip label="brilliant" />);
+    expect(withGlyph.container.textContent).toBe("!!Magnifique");
+    expect(withGlyph.container.firstElementChild as HTMLElement)
+      .toHaveStyle({ background: "rgb(20, 159, 191)" });
+    withGlyph.unmount();
+    const noGlyph = wrap(<LabelChip label="brilliant" glyph={false} />);
+    expect(noGlyph.container.textContent).toBe("Magnifique");
+    expect(noGlyph.container.textContent).not.toContain("!!");
   });
 
   test("resultGlyph: trophy for win, cross for loss, half for draw, null otherwise", () => {
@@ -480,6 +515,14 @@ describe("FairPlayDot", () => {
     caveats: ["small sample"], game_id: 5, policy: "v1", ...over,
   });
 
+  beforeEach(() => {
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+  });
+
   test("no level renders nothing", () => {
     const { container } = render(<FairPlayDot level={null} />);
     expect(container.firstChild).toBeNull();
@@ -489,8 +532,87 @@ describe("FairPlayDot", () => {
 
   test("renders a dot labelled with the verdict title, and a second dot when loose differs", () => {
     render(<FairPlayDot fp={fp()} fpLoose={fp({ level: "clear" })} />);
-    expect(screen.getByLabelText("Fair play: suspicious pattern")).toBeInTheDocument();
-    expect(screen.getByLabelText("Fair play: no flags — loose pass")).toBeInTheDocument();
+    const strict = screen.getByLabelText("Fair play: suspicious pattern");
+    expect(strict).toHaveClass("bg-[var(--error)]");
+    expect(strict.className).not.toContain("opacity-60");
+    const loose = screen.getByLabelText("Fair play: no flags — loose pass");
+    expect(loose).toHaveClass("bg-[var(--success)]", "opacity-60");
+  });
+
+  test.each([
+    ["clear", "Fair play: no flags", ["bg-[var(--success)]"]],
+    ["watch", "Fair play: worth a second look", ["bg-[var(--warning)]"]],
+    ["suspicious", "Fair play: suspicious pattern", ["bg-[var(--error)]"]],
+    ["highly_suspicious", "Fair play: highly suspicious pattern",
+      ["bg-[var(--error)]", "ring-2", "ring-[var(--error)]/40"]],
+    ["unknown", "Fair play: not enough data to judge", ["bg-muted-foreground/40"]],
+  ] as const)("dot carries the %s level classes", (level, label, classes) => {
+    render(<FairPlayDot level={level} />);
+    const dot = screen.getByLabelText(label);
+    expect(dot).toHaveClass(...classes);
+    expect(dot).toHaveClass("rounded-full");
+  });
+
+  test("loose dot uses the loose level classes with opacity-60", () => {
+    render(<FairPlayDot level="clear" levelLoose="highly_suspicious" />);
+    const loose = screen.getByLabelText("Fair play: highly suspicious pattern — loose pass");
+    expect(loose).toHaveClass(
+      "bg-[var(--error)]", "ring-2", "ring-[var(--error)]/40", "opacity-60");
+    expect(screen.getByLabelText("Fair play: no flags")).not.toHaveClass("opacity-60");
+  });
+
+  test("tooltip formats signal values, percentiles, ceilings, verdicts and unknown keys", async () => {
+    const data = fp({
+      signals: [
+        { key: "perfect_rate", verdict: "normal", value: 0.82, percentile: 99 },
+        { key: "flat_clock", verdict: "normal", value: 0.9 },
+        { key: "maia_agreement", verdict: "normal" },
+        { key: "midgame_accuracy", verdict: "normal", value: 0.75, ceiling_acc: 80 },
+        { key: "mystery_metric", verdict: "normal", value: 1 },
+        { key: "timing_vs_difficulty", verdict: "strong", value: 0.5 },
+      ],
+    });
+    wrap(<FairPlayDot fp={data} />);
+    fireEvent.focus(screen.getByLabelText("Fair play: suspicious pattern").parentElement!);
+
+    expect(screen.getByText(/Engine-perfect moves/).closest("li")!.textContent)
+      .toBe("Engine-perfect moves: 0.82 · p99");
+    expect(screen.getByText(/Clock flatness/).closest("li")!.textContent)
+      .toBe("Clock flatness: 0.9");
+    expect(screen.getByText(/Maia-3 agreement at rating/).closest("li")!.textContent)
+      .toBe("Maia-3 agreement at rating: —");
+    expect(screen.getByText(/Midgame accuracy vs pool/).closest("li")!.textContent)
+      .toBe("Midgame accuracy vs pool: 0.75 · ≤ 80");
+    expect(screen.getByText(/mystery_metric/).closest("li")!.textContent)
+      .toBe("mystery_metric: 1");
+    expect(screen.getByText(/Thinking time vs position difficulty/).closest("li")!.textContent)
+      .toBe("Thinking time vs position difficulty: 0.5 · strong");
+  });
+
+  test("tooltip uses FR signal names and the fort verdict label", async () => {
+    localStorage.setItem("chessstats.lang", "fr");
+    const data = fp({
+      signals: [
+        { key: "perfect_rate", verdict: "normal", value: 0.82, percentile: 99 },
+        { key: "maia_agreement", verdict: "strong", value: 0.6 },
+      ],
+    });
+    wrap(<FairPlayDot fp={data} />);
+    fireEvent.focus(screen.getByLabelText("Fair-play : motif suspect").parentElement!);
+
+    expect(screen.getByText(/Coups parfaits selon le moteur/).closest("li")!.textContent)
+      .toBe("Coups parfaits selon le moteur: 0,82 · p99");
+    expect(screen.getByText(/Accord avec Maia-3 au rating/).closest("li")!.textContent)
+      .toBe("Accord avec Maia-3 au rating: 0,6 · fort");
+  });
+
+  test("tooltip reason takes precedence over the signal list", async () => {
+    wrap(<FairPlayDot fp={fp({ reason: "manual explanation" })} />);
+    fireEvent.focus(screen.getByLabelText("Fair play: suspicious pattern").parentElement!);
+
+    expect(screen.getByText("manual explanation")).toBeInTheDocument();
+    expect(screen.queryByText(/Engine-perfect moves/)).toBeNull();
+    expect(screen.getByText(/small sample · reference pool 1,234 games/)).toBeInTheDocument();
   });
 
   test("level-only usage works (list cards), no loose dot when same level", () => {

@@ -261,6 +261,11 @@ describe("SubjectCheckPanel", () => {
       "outstanding: midgame accuracy 92% ≥ 90% (top 5% of the ±100 Elo band)" +
       " · perfect rate 30% ≥ 25% (top 5% of the ±100 Elo band)");
     expect(screen.getByLabelText("Fair play: worth a second look")).toBeInTheDocument();
+    // standout stars carry the warning tone (legend chip + per-game row)
+    expect(screen.getByLabelText("standout").querySelector("svg"))
+      .toHaveClass("text-[var(--warning)]");
+    expect(screen.getByTitle("open game").querySelector("svg"))
+      .toHaveClass("text-[var(--warning)]");
 
     fireEvent.click(screen.getByRole("button", { name: "#5" }));
     expect(onOpenGame).toHaveBeenCalledWith(5);
@@ -287,6 +292,8 @@ describe("SubjectCheckPanel", () => {
     const { container } = renderPanel();
 
     await screen.findByText("insufficient data");
+    expect(screen.getByText("insufficient data", { selector: "span" }))
+      .toHaveClass("bg-muted", "text-muted-foreground");
     const text = container.textContent!;
     expect(text).toContain("2 flagged games · 0 expected by chance");
     expect(text).toContain(
@@ -299,13 +306,18 @@ describe("SubjectCheckPanel", () => {
   });
 
   test.each([
-    ["clear", "clear"], ["elevated", "elevated"], ["strong", "strong"],
-  ] as const)("renders the %s verdict label", async (verdict, label) => {
+    ["clear", "clear", "bg-[var(--success)]/15", "text-[var(--success)]"],
+    ["watch", "watch", "bg-[var(--warning)]/15", "text-[var(--warning)]"],
+    ["elevated", "elevated", "bg-[var(--warning)]/25", "text-[var(--warning)]"],
+    ["strong", "strong", "bg-[var(--error)]/15", "text-[var(--error)]"],
+  ] as const)("renders the %s verdict label with tone classes", async (verdict, label, bg, text) => {
     h.subjectReport.mockResolvedValue({ ...REPORT, verdict });
     setStore(running({ status: "complete", ready: true, cursor: null }));
     const { container } = renderPanel();
     await screen.findByText("Recent games checked");
     expect(container.textContent).toContain(label);
+    const chip = screen.getByText(label, { selector: "span" });
+    expect(chip).toHaveClass(bg, text);
   });
 
   test("a report fetch failure acknowledges the job and shows the error", async () => {

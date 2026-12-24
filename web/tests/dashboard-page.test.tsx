@@ -163,12 +163,12 @@ const book = {
 } as unknown as OpeningBook;
 
 function renderPage(onOpen = vi.fn(), onOpenOpening = vi.fn(), user = "alice") {
-  render(
+  const view = render(
     <LangProvider>
       <DashboardPage user={user} onOpen={onOpen} onOpenOpening={onOpenOpening} />
     </LangProvider>,
   );
-  return { onOpen, onOpenOpening };
+  return { ...view, onOpen, onOpenOpening };
 }
 
 function speedGroups() {
@@ -376,6 +376,129 @@ describe("DashboardPage", () => {
     expect(screen.getByText("-2.0%")).toBeInTheDocument();
     expect(screen.queryByText("one-ply misses/game")).not.toBeInTheDocument();
     expect(screen.getByTitle(/accuracy: — now vs —/)).toBeInTheDocument();
+  });
+
+  test("opening score cells follow the 55/45 colour thresholds", async () => {
+    h.openings.mockResolvedValue([
+      { ...repRow, eco: "C01", name: "High line", score_pct: 65 },
+      { ...repRow, eco: "C02", name: "At fifty-five", score_pct: 55 },
+      { ...repRow, eco: "C03", name: "Mid line", score_pct: 50 },
+      { ...repRow, eco: "C04", name: "At forty-five", score_pct: 45 },
+      { ...repRow, eco: "C05", name: "Low line", score_pct: 44 },
+    ]);
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+
+    const scoreCell = (name: string) => {
+      const row = screen.getByText(name).closest("tr")!;
+      return within(row).getByText(/%$/).closest("td")!;
+    };
+    expect(scoreCell("High line").style.color).toBe("var(--success)");
+    expect(scoreCell("At fifty-five").style.color).toBe("var(--success)");
+    expect(scoreCell("Mid line").style.color).toBe("");
+    expect(scoreCell("At forty-five").style.color).toBe("");
+    expect(scoreCell("Low line").style.color).toBe("var(--error)");
+  });
+
+  test("progress delta colours follow sign and higher-is-better direction", async () => {
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+
+    // fixture delta: accuracy +1.5 (higher better), lichess -0.2 (error),
+    // errors/game -0.3 (lower better → success), one-ply +0.1 (error),
+    // score +2.0% (success)
+    expect(screen.getByText("+1.5").style.color).toBe("var(--success)");
+    expect(screen.getByText("-0.2").style.color).toBe("var(--error)");
+    expect(screen.getByText("-0.3").style.color).toBe("var(--success)");
+    expect(screen.getByText("+0.1").style.color).toBe("var(--error)");
+    expect(screen.getByText("+2.0%").style.color).toBe("var(--success)");
+  });
+
+  test("zero progress deltas are muted and leakage deltas use the ±3 colour thresholds", async () => {
+    h.progress.mockResolvedValue({
+      ...progress,
+      delta: { accuracy: 0, errors_per_game: 0, score_pct: -5 },
+    });
+    h.ratingLeakage.mockResolvedValue({
+      bands: [
+        { band: "d-minus-4", games: 5, score_pct: 50, expected_pct: 54, delta: -4 },
+        { band: "d-minus-3", games: 5, score_pct: 50, expected_pct: 53, delta: -3 },
+        { band: "d-zero", games: 5, score_pct: 50, expected_pct: 50, delta: 0 },
+        { band: "d-plus-3", games: 5, score_pct: 50, expected_pct: 47, delta: 3 },
+        { band: "d-plus-4", games: 5, score_pct: 50, expected_pct: 46, delta: 4 },
+      ],
+      rated_games: 25,
+    });
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+
+    for (const zero of screen.getAllByText("0.0")) {
+      expect(zero.style.color).toBe("var(--muted-foreground)");
+    }
+    expect(screen.getByText("-5.0%").style.color).toBe("var(--error)");
+
+    const deltaCell = (band: string, text: string) => {
+      const row = screen.getByText(band).closest("tr")!;
+      return within(row).getByText(text).closest("td")!;
+    };
+    expect(deltaCell("d-minus-4", "-4").style.color).toBe("var(--error)");
+    expect(deltaCell("d-minus-3", "-3").style.color).toBe("");
+    expect(deltaCell("d-zero", "0").style.color).toBe("");
+    expect(deltaCell("d-plus-3", "+3").style.color).toBe("");
+    expect(deltaCell("d-plus-4", "+4").style.color).toBe("var(--success)");
+  });
+
+  test("best move % counts best + brilliant over all label counts", async () => {
+    h.overview.mockResolvedValue(overview({
+      label_counts: { best: 4, brilliant: 1, good: 3, blunder: 2 },
+    }));
+    const first = renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    // (4 best + 1 brilliant) / 10 total = 50.0%
+    expect(screen.getByText("50.0%")).toBeInTheDocument();
+    first.unmount();
+
+    h.overview.mockResolvedValue(overview({
+      label_counts: { best: 4, good: 4, blunder: 2 },
+    }));
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+    // without brilliant: 4 / 10 = 40.0%
+    expect(screen.getByText("40.0%")).toBeInTheDocument();
+  });
+
+  test("other inline threshold colours: wrong%, cascade rate and turning-point kind", async () => {
+    h.openingCoach.mockResolvedValue({
+      policy: "p", min_games: 5,
+      lines: [
+        { ...openingCoach.lines[0], name: "Bad line", wrong_pct: 50 },
+        { ...openingCoach.lines[0], name: "OK line", wrong_pct: 49, repeat: null },
+      ],
+    });
+    h.turningPoints.mockResolvedValue([
+      turningPoint,
+      { ...turningPoint, game_id: 100, ply: 15, kind: "brilliant", label: "brilliant" },
+    ]);
+    renderPage();
+    await screen.findByText("20W 10D 12L · 59.5%");
+
+    const wrongCell = (name: string, pct: string) => {
+      const row = screen.getByText(name).closest("tr")!;
+      return within(row).getByText(pct).closest("td")!;
+    };
+    expect(wrongCell("Bad line", "50%").style.color).toBe("var(--error)");
+    expect(wrongCell("OK line", "49%").style.color).toBe("");
+    // cascade after-error-rate is always an error callout
+    expect(screen.getByText("22%").style.color).toBe("var(--error)");
+    // turning-point cards colour their kind chip and dot with KIND_COLOR
+    const blunderChips = screen.getAllByText("blunder")
+      .filter((el) => (el as HTMLElement).style.color.length > 0);
+    expect(blunderChips.length).toBeGreaterThan(0);
+    for (const chip of blunderChips) expect(chip.style.color).toBe("rgb(192, 57, 43)");
+    const brilliantChips = screen.getAllByText("brilliant")
+      .filter((el) => (el as HTMLElement).style.color.length > 0);
+    expect(brilliantChips.length).toBeGreaterThan(0);
+    for (const chip of brilliantChips) expect(chip.style.color).toBe("rgb(20, 159, 191)");
   });
 
   test("platform and posted-accuracy series handle lichess-only and mixed months", async () => {

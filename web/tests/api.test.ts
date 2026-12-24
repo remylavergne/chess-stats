@@ -264,4 +264,20 @@ describe("pure display helpers", () => {
     expect([...LABEL_ORDER].sort()).toEqual(all.filter((l) => l !== "dubious").sort());
     expect(new Set(LABEL_ORDER).size).toBe(LABEL_ORDER.length);
   });
+
+  test("LABELS table-of-truth: exact names, colors, shapes, glyphs and icons", () => {
+    expect(LABELS).toEqual({
+      blunder:    { name: "Blunder",    bg: "#c0392b", fg: "#fff",    shape: "square",  glyph: "??", icon: "blunder" },
+      mistake:    { name: "Mistake",    bg: "#e8722c", fg: "#fff",    shape: "square",  glyph: "?!", icon: "mistake" },
+      inaccuracy: { name: "Inaccuracy", bg: "#e3c11c", fg: "#3b2f00", shape: "square",  glyph: "?",  icon: "inaccuracy" },
+      dubious:    { name: "Dubious",    bg: "#8f6f1f", fg: "#fff",    shape: "circle",  glyph: "?",  icon: "dubious" },
+      good:       { name: "Good",       bg: "#3f9d5a", fg: "#fff",    shape: "circle",  glyph: "!",  icon: "good" },
+      excellent:  { name: "Excellent",  bg: "#2f8f4e", fg: "#fff",    shape: "circle",  glyph: "!",  icon: "excellent" },
+      best:       { name: "Best",       bg: "#1f7a3d", fg: "#fff",    shape: "circle",  glyph: "★",  icon: "best" },
+      brilliant:  { name: "Brilliant",  bg: "#149fbf", fg: "#fff",    shape: "diamond", glyph: "!!", icon: "brilliant" },
+    });
+    expect(LABEL_ORDER).toEqual([
+      "brilliant", "best", "excellent", "good", "inaccuracy", "mistake", "blunder",
+    ]);
+  });
 });

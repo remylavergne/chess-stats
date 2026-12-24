@@ -6,6 +6,7 @@ import { render } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { Key } from "chessground/types";
 import { Board, type MarkedMove } from "@/components/Board";
+import { LABELS, type Label } from "@/lib/api";
 
 const h = vi.hoisted(() => ({
   cg: vi.fn(),
@@ -82,6 +83,37 @@ describe("Board wrapper", () => {
     expect(brushes.suggestion.color).toBe("#2f8f4e");
     expect(brushes.suggestion.opacity).toBe(0.35);
     expect(brushes.blunder.color).toBe("#c0392b");
+  });
+
+  test("brushes pin exact colors, opacities and line widths; label brushes come from LABELS", () => {
+    render(<Board fen={FEN_W} orientation="white" marks={null} />);
+    const brushes = initCfg().drawable!.brushes;
+    expect(brushes).toEqual({
+      // chessground's four required defaults mapped to the palette
+      green:      { key: "green",      color: "#2f8f4e", opacity: 0.85, lineWidth: 3.5 },
+      red:        { key: "red",        color: "#c0392b", opacity: 0.85, lineWidth: 3.5 },
+      blue:       { key: "blue",       color: "#149fbf", opacity: 0.9,  lineWidth: 4 },
+      yellow:     { key: "yellow",     color: "#d8b91c", opacity: 0.85, lineWidth: 3.5 },
+      // chess.com label language (D-19 palette)
+      blunder:    { key: "blunder",    color: "#c0392b", opacity: 0.85, lineWidth: 3.5 },
+      mistake:    { key: "mistake",    color: "#e8722c", opacity: 0.85, lineWidth: 3.5 },
+      inaccuracy: { key: "inaccuracy", color: "#e3c11c", opacity: 0.85, lineWidth: 3.5 },
+      dubious:    { key: "dubious",    color: "#8f6f1f", opacity: 0.85, lineWidth: 3.5 },
+      good:       { key: "good",       color: "#3f9d5a", opacity: 0.85, lineWidth: 3.5 },
+      excellent:  { key: "excellent",  color: "#2f8f4e", opacity: 0.85, lineWidth: 3.5 },
+      best:       { key: "best",       color: "#1f7a3d", opacity: 0.85, lineWidth: 3.5 },
+      brilliant:  { key: "brilliant",  color: "#149fbf", opacity: 0.9,  lineWidth: 4 },
+      suggestion: { key: "suggestion", color: "#2f8f4e", opacity: 0.35, lineWidth: 2.5 },
+    });
+    // Boards arrows and badges must not drift apart: every label brush uses
+    // the exact background hex of its LABELS entry.
+    const labels: Label[] = [
+      "best", "blunder", "brilliant", "dubious",
+      "excellent", "good", "inaccuracy", "mistake",
+    ];
+    for (const label of labels) {
+      expect(brushes[label].color).toBe(LABELS[label].bg);
+    }
   });
 
   test("hideCoords turns both coordinate flags off", () => {

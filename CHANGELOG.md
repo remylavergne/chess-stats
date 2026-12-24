@@ -5,6 +5,22 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-24
+- **Chart, evaluation-colour, fair-play and brilliant-move regression
+  tests** - 31 new frontend tests (34 files / 552 total, ~4.3 s), no `src`
+  change except one fix: the Board's inaccuracy arrow used the drifted
+  yellow `#d8b91c` instead of the label palette `#e3c11c`; board brushes are
+  now pinned to `LABELS` for all 8 labels. Pins added: exact `LABELS` table
+  (`bg`/`fg`/`shape`/`glyph`/`icon`) + `LABEL_ORDER`; exact `KIND_COLOR` /
+  `KIND_NAME` and consistency with `LABELS`; every Board brush colour /
+  opacity / lineWidth; exact `LabelDot` / `LabelIcon` colours; `FairPlayDot`
+  per-verdict CSS classes, loose dot and tooltip signal formatting
+  (`value · pNN`, `—`, ceiling, verdict suffix, unknown key, FR names,
+  reason precedence); SubjectCheck verdict chip tones + standout star;
+  `EvalChart` tick colours per label, moment dots, area fills, phase-band
+  opacities, legend dots; `ShareCard` canvas colours and brilliant legend;
+  `MomentCard` brilliant (badge, colour, you vs opponent, FR); Dashboard
+  score/delta colour thresholds and best-move % including brilliant;
+  DeepAnalysis label bar/legend colours and trend tones.
 - **Flag and filter regression tests** - 16 new frontend tests (34 files /
   521 total, ~4.5 s) and 6 new backend tests in `test_api.py` (76 passed
   with `test_countries.py`), no `src` changes:

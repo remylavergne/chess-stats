@@ -65,6 +65,8 @@ const ANALYSIS: Analysis = {
   fair_play: null,
 };
 
+type Op = { op: string; fillStyle?: string; strokeStyle?: string; text?: string };
+
 type Ctx = {
   fillText: ReturnType<typeof vi.fn>;
   strokeText: ReturnType<typeof vi.fn>;
@@ -76,20 +78,27 @@ type Ctx = {
 
 function fakeCtx() {
   const drawn: string[] = [];
+  const ops: Op[] = [];
   const ctx: Ctx = {
     font: "", fillStyle: "", strokeStyle: "", lineWidth: 1,
     textAlign: "left", textBaseline: "alphabetic",
-    fillText: vi.fn((text: string) => { drawn.push(String(text)); }),
+    fillText: vi.fn((text: string) => {
+      drawn.push(String(text));
+      ops.push({ op: "fillText", text: String(text), fillStyle: ctx.fillStyle as string });
+    }),
     measureText: vi.fn((text: string) => ({ width: String(text).length * 7 })),
     createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
-    fillRect: vi.fn(), strokeRect: vi.fn(), beginPath: vi.fn(),
-    moveTo: vi.fn(), lineTo: vi.fn(), arc: vi.fn(), fill: vi.fn(),
-    stroke: vi.fn(), closePath: vi.fn(), roundRect: vi.fn(),
+    fillRect: vi.fn(() => { ops.push({ op: "fillRect", fillStyle: ctx.fillStyle as string }); }),
+    strokeRect: vi.fn(), beginPath: vi.fn(),
+    moveTo: vi.fn(), lineTo: vi.fn(), arc: vi.fn(),
+    fill: vi.fn(() => { ops.push({ op: "fill", fillStyle: ctx.fillStyle as string }); }),
+    stroke: vi.fn(() => { ops.push({ op: "stroke", strokeStyle: ctx.strokeStyle as string }); }),
+    closePath: vi.fn(), roundRect: vi.fn(),
     bezierCurveTo: vi.fn(), save: vi.fn(), restore: vi.fn(),
     setLineDash: vi.fn(), drawImage: vi.fn(), scale: vi.fn(),
     strokeText: vi.fn(),
   };
-  return { ctx, drawn };
+  return { ctx, drawn, ops };
 }
 
 // EN identity translator with interpolation, matching the shape drawCard expects
@@ -196,6 +205,92 @@ describe("drawCard", () => {
     expect(drawn).toContain("0");
     expect(ctx.drawImage).not.toHaveBeenCalled();
     expect(ctx.bezierCurveTo).not.toHaveBeenCalled();
+  });
+
+  test("eval graph draws white/black areas and KIND_COLOR moment dots; legend draws every kind in its colour", () => {
+    const { ctx, ops } = fakeCtx();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    const analysis: Analysis = {
+      ...ANALYSIS,
+      moments: [
+        { ply: 2, kind: "blunder" },
+        { ply: 3, kind: "missed_win" },
+        { ply: 0, kind: "brilliant" },
+      ],
+    };
+
+    drawCard(document.createElement("canvas"), analysis, t, "en-US", { site: null, icon: null });
+
+    const fillOps = ops.filter((o) => o.op === "fill").map((o) => o.fillStyle);
+    // lichess-style areas in the canvas equivalents of --chart-white / --chart-black
+    expect(fillOps).toContain("#fafafa");
+    expect(fillOps).toContain("#1f1f1f");
+    // moment dots in KIND_COLOR
+    expect(fillOps).toContain("#c0392b"); // blunder
+    expect(fillOps).toContain("#d8b91c"); // missed win
+    expect(fillOps).toContain("#149fbf"); // brilliant
+    // eval line + zero line strokes
+    const strokeOps = ops.filter((o) => o.op === "stroke").map((o) => o.strokeStyle);
+    expect(strokeOps).toContain("#262626");
+    expect(strokeOps).toContain("rgba(20,24,32,0.45)");
+
+    // each legend item's dot is filled immediately before its name
+    for (const [name, color] of [
+      ["blunder", "#c0392b"], ["mistake", "#e8722c"],
+      ["missed win", "#d8b91c"], ["brilliant", "#149fbf"],
+    ] as const) {
+      const at = ops.findIndex((o) => o.op === "fillText" && o.text === name);
+      expect(at).toBeGreaterThan(0);
+      const prevFill = [...ops.slice(0, at)].reverse().find((o) => o.op === "fill");
+      expect(prevFill?.fillStyle).toBe(color);
+    }
+  });
+
+  test("label counts and quality ticks use the label colours (brilliant #149fbf)", () => {
+    const { ctx, ops } = fakeCtx();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    const labels: Move["label"][] = [
+      "brilliant", "best", "excellent", "good", "inaccuracy", "mistake", "blunder", "dubious",
+    ];
+    const counts: Partial<Record<Move["label"], number>> = {
+      best: 101, excellent: 102, good: 103, inaccuracy: 104, mistake: 105, blunder: 106,
+    };
+    const analysis: Analysis = {
+      ...ANALYSIS,
+      moves: labels.map((l, i) => move(i, l, i % 2 ? -50 : 50)),
+      label_counts: { white: counts, black: {} },
+      phases: {
+        white: { opening: { plies: 4, avg_wc_loss: 0.01, grade: "brilliant" } },
+        black: {},
+      },
+      moments: [],
+    };
+
+    drawCard(document.createElement("canvas"), analysis, t, "en-US", { site: null, icon: null });
+
+    const textOp = (text: string) => ops.find((o) => o.op === "fillText" && o.text === text);
+    // band 2 label count colours
+    for (const [n, color] of [
+      [101, "#1f7a3d"], // best
+      [102, "#2f8f4e"], // excellent
+      [103, "#3f9d5a"], // good
+      [104, "#96760a"], // inaccuracy darkened for the white card
+      [105, "#c85a17"], // mistake darkened for the white card
+      [106, "#c0392b"], // blunder
+    ] as const) {
+      expect(textOp(`${n} · 0`)?.fillStyle).toBe(color);
+    }
+    // phase grade in the brilliant colour
+    expect(textOp("white: brilliant")?.fillStyle).toBe("#149fbf");
+    // quality ticks cover all labels, including dubious and brilliant
+    const fillOps = ops.filter((o) => o.op === "fill").map((o) => o.fillStyle);
+    for (const color of [
+      "#149fbf", "#1f7a3d", "#2f8f4e", "#3f9d5a", "#96760a", "#c85a17", "#c0392b", "#8f6f1f",
+    ]) {
+      expect(fillOps).toContain(color);
+    }
   });
 
   test("two-digit moves_ply is drawn as one value, not split as a pair", () => {

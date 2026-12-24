@@ -206,15 +206,79 @@ describe("MomentCard", () => {
     expect(onAsk).toHaveBeenCalledWith(3, "why was ply 3 (2…Qh5) a Blunder?");
   });
 
+  test("brilliant moment renders its badge, colour, label swatch and brilliant board brush", () => {
+    const mark: MomentMark = { ply: 3, kind: "brilliant" };
+    const { container, getByTestId } = renderCard({
+      mark,
+      move: move({ label: "brilliant" }),
+    });
+
+    // badge text + KIND_COLOR.brilliant background and white foreground
+    const badge = screen.getByText("Brilliant");
+    expect(badge.style.background).toBe("rgb(20, 159, 191)"); // #149fbf
+    expect(badge.style.color).toBe("rgb(255, 255, 255)");
+
+    // board is told to draw the played move with the brilliant brush
+    expect(JSON.parse(getByTestId("board").dataset.marks!)).toEqual({
+      from: "d8", to: "h5", color: "brilliant", bestFrom: "e7", bestTo: "e5",
+    });
+
+    // legend swatch under the board uses LABELS.brilliant.bg
+    const swatch = container.querySelector("i.h-1") as HTMLElement;
+    expect(swatch.style.background).toBe("rgb(20, 159, 191)");
+    expect(container.textContent).toContain("label: Brilliant");
+
+    // opponent made this move (ply 3 = black, owner is white)
+    expect(container.textContent).toContain("Bob (black)");
+    expect(container.textContent).not.toContain("you");
+  });
+
+  test("brilliant moment owned by the account says 'you' and flips the board", () => {
+    const mark: MomentMark = { ply: 3, kind: "brilliant" };
+    const { container, getByTestId } = renderCard({
+      mark,
+      move: move({ label: "brilliant" }),
+      ownerColor: "black",
+    });
+    expect(getByTestId("board")).toHaveAttribute("data-orientation", "black");
+    expect(container.textContent).toContain("you");
+    expect(container.textContent).not.toContain("Bob (black)");
+    expect(screen.getByText("Brilliant").style.background).toBe("rgb(20, 159, 191)");
+    expect(container.textContent).toContain("label: Brilliant");
+  });
+
+  test("FR locale renders a brilliant moment as Magnifique", () => {
+    localStorage.setItem("chessstats.lang", "fr");
+    try {
+      const mark: MomentMark = { ply: 3, kind: "brilliant" };
+      const { container } = renderCard({
+        mark,
+        move: move({ label: "brilliant" }),
+        ownerColor: "black",
+      });
+      const badge = screen.getByText("Magnifique");
+      expect(badge.style.background).toBe("rgb(20, 159, 191)");
+      const text = container.textContent!;
+      expect(text).toContain("étiquette : Magnifique");
+      expect(text).toContain("vous");
+    } finally {
+      localStorage.removeItem("chessstats.lang");
+    }
+  });
+
   test("FR locale translates panel labels and phrases", () => {
     localStorage.setItem("chessstats.lang", "fr");
-    const { container } = renderCard({ ownerColor: "black" });
-    const text = container.textContent!;
-    expect(text).toContain("Gaffe");
-    expect(text).toContain("vous");
-    expect(text).toContain("ouverture");
-    expect(text).toContain("gain 62 → 31 %");
-    expect(text).toContain("étiquette : Gaffe");
-    expect(text).toContain("Entraînement sur Lichess");
+    try {
+      const { container } = renderCard({ ownerColor: "black" });
+      const text = container.textContent!;
+      expect(text).toContain("Gaffe");
+      expect(text).toContain("vous");
+      expect(text).toContain("ouverture");
+      expect(text).toContain("gain 62 → 31 %");
+      expect(text).toContain("étiquette : Gaffe");
+      expect(text).toContain("Entraînement sur Lichess");
+    } finally {
+      localStorage.removeItem("chessstats.lang");
+    }
   });
 });
