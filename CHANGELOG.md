@@ -9,9 +9,11 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   comparison now explains both players' verdicts in plain language:
   - side-by-side value + percentile + verdict (`normal` / `mild` / `strong`)
     for every fair-play signal, with flagged rows tinted;
-  - generated verdict explanation (`clear`: no signal above threshold;
-    `watch`/`suspicious`: the exact signals that fired, e.g. fast-perfect
-    bursts 3 at p95 mild, with other signals normal);
+  - generated plain-language explanation of each verdict: `clear` says no
+    signal is above threshold; `watch`/`suspicious` explains each firing
+    signal literally in words (e.g. "Fast-perfect burst: 3 engine-perfect
+    moves in a row, each in under 2.5 s — only the top 5% of similar-rated
+    players do that") plus whether the other indicators stay normal;
   - strict + loose verdict and the ±300 Elo reference band with side count;
   - `How` glossary reused from the shared fair-play vocabulary. EN+FR tests
     in `game-page.test.tsx` + `i18n-completeness.test.ts`.

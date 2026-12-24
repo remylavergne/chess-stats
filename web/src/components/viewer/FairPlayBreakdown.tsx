@@ -25,14 +25,32 @@ registerFr({
   suspicious: "suspect",
   "highly suspicious": "très suspect",
   "not enough data": "données insuffisantes",
-  "No signal is above its threshold — everything sits in the normal range.":
-    "Aucun signal ne dépasse son seuil — tout est dans la norme.",
-  "Not enough moves or data to judge this side.":
-    "Pas assez de coups ou de données pour juger ce côté.",
-  "Verdict “{level}”: {signals}. Other signals are in the normal range.":
-    "Verdict « {level} » : {signals}. Les autres signaux restent dans la norme.",
-  "Verdict “{level}”: {signals}.": "Verdict « {level} » : {signals}.",
-  "Verdict “{level}”.": "Verdict « {level} ».",
+  "Nothing stands out: no signal is above the thresholds for this rating band. The play looks normal for this level.":
+    "Rien ne ressort : aucun signal ne dépasse les seuils de cette bande de rating. Le jeu est dans la norme pour ce niveau.",
+  "Not enough contested moves to judge this side — one game is a small sample.":
+    "Pas assez de coups contestés pour juger ce côté — une seule partie reste un petit échantillon.",
+  "No signal above the threshold is recorded for this side.":
+    "Aucun signal au-dessus du seuil n’est enregistré pour ce côté.",
+  "The other indicators are within the normal range.":
+    "Les autres indicateurs restent dans la norme.",
+  "Fast-perfect burst: {value} engine-perfect moves in a row, each in under 2.5 s — only the top {tail}% of similar-rated players do that.":
+    "Rafale de coups parfaits rapides : {value} coups parfaits du moteur à la suite, chacun en moins de 2,5 s — seuls les {tail} % les plus rapides des joueurs de niveau similaire font cela.",
+  "Midgame accuracy: {value}, above {pct}% of players in the same rating band.":
+    "Précision en milieu de partie : {value}, au-dessus de {pct} % des joueurs de la même bande de rating.",
+  "Engine-perfect moves: {value} of contested moves matched the engine's best move, putting the player in the top {tail}% of the band.":
+    "Coups parfaits moteur : {value} des coups contestés correspondent au meilleur coup du moteur, ce qui place le joueur dans le haut de la bande (top {tail} %).",
+  "Maia-3 agreement: {value} of contested moves were the move Maia-3 expects at this rating, in the top {tail}% of the band.":
+    "Accord Maia-3 : {value} des coups contestés sont le coup attendu par Maia-3 à ce rating, dans le haut de la bande (top {tail} %).",
+  "Clock flatness: time spent per move is unusually regular (CV {value}) — in the flattest {tail}% of the band.":
+    "Platitude de l’horloge : le temps passé par coup est anormalement régulier (CV {value}) — dans les {tail} % les plus réguliers de la bande.",
+  "Thinking time vs difficulty: the time spent barely follows how hard the position is (ρ {value}), in the top {tail}% of the reference pool.":
+    "Temps de réflexion vs difficulté : le temps passé suit peu la difficulté de la position (ρ {value}), dans le haut du bassin de référence (top {tail} %).",
+  "Engine-line deviations: {value} of imperfect moves still stayed inside the engine's top-3 lines, in the top {tail}% of the band.":
+    "Imprécisions encore dans les lignes moteur : {value} des coups imparfaits restent dans les trois meilleures lignes du moteur, dans le haut de la bande (top {tail} %).",
+  "Rating plausibility: {value} — above the absolute ceiling for ratings under 600.":
+    "Plausibilité du rating : {value} — au-dessus du plafond absolu des ratings sous 600.",
+  "Unrecognised signal {name}: {value} ({verdict}).":
+    "Signal inconnu {name} : {value} ({verdict}).",
   "Loose pass: {level}": "Vérification souple : {level}",
   "Reference: ±{width} Elo around {center} · {slots} sides":
     "Référence : ±{width} Elo autour de {center} · {slots} côtés",
@@ -108,27 +126,72 @@ function explainSide(
   locale: string,
 ): string {
   if (fp.reason) return fp.reason;
-  if (fp.level === "unknown") return t("Not enough moves or data to judge this side.");
-  const level = t(LEVEL_SHORT[fp.level]);
+  if (fp.level === "unknown") {
+    return t("Not enough contested moves to judge this side — one game is a small sample.");
+  }
   const firing = fp.signals.filter((s) => s.verdict !== "normal");
   if (firing.length === 0) {
     if (fp.level === "clear") {
-      return t("No signal is above its threshold — everything sits in the normal range.");
+      return t("Nothing stands out: no signal is above the thresholds for this rating band. The play looks normal for this level.");
     }
-    return t("Verdict “{level}”.", { level });
+    return t("No signal above the threshold is recorded for this side.");
   }
-  const details = firing.map((s) => {
+  const tail = (s: FairPlaySignal) =>
+    s.percentile != null ? String(Math.max(1, 100 - s.percentile)) : "—";
+  const reasons = firing.map((s) => {
     const value = formatSignalValue(s.key, s, locale);
-    const pct = s.percentile != null ? ` p${s.percentile}` : "";
-    return `${signalLabel(t, s.key)} ${value}${pct} (${t(s.verdict)})`;
-  }).join("; ");
+    const pct = s.percentile != null ? String(s.percentile) : "—";
+    switch (s.key) {
+      case "fast_perfect_burst":
+        return t(
+          "Fast-perfect burst: {value} engine-perfect moves in a row, each in under 2.5 s — only the top {tail}% of similar-rated players do that.",
+          { value, tail: tail(s) },
+        );
+      case "midgame_accuracy":
+        return t(
+          "Midgame accuracy: {value}, above {pct}% of players in the same rating band.",
+          { value, pct },
+        );
+      case "perfect_rate":
+        return t(
+          "Engine-perfect moves: {value} of contested moves matched the engine's best move, putting the player in the top {tail}% of the band.",
+          { value, tail: tail(s) },
+        );
+      case "maia_agreement":
+        return t(
+          "Maia-3 agreement: {value} of contested moves were the move Maia-3 expects at this rating, in the top {tail}% of the band.",
+          { value, tail: tail(s) },
+        );
+      case "flat_clock":
+        return t(
+          "Clock flatness: time spent per move is unusually regular (CV {value}) — in the flattest {tail}% of the band.",
+          { value, tail: tail(s) },
+        );
+      case "timing_vs_difficulty":
+        return t(
+          "Thinking time vs difficulty: the time spent barely follows how hard the position is (ρ {value}), in the top {tail}% of the reference pool.",
+          { value, tail: tail(s) },
+        );
+      case "engine_line_deviation":
+        return t(
+          "Engine-line deviations: {value} of imperfect moves still stayed inside the engine's top-3 lines, in the top {tail}% of the band.",
+          { value, tail: tail(s) },
+        );
+      case "rating_plausibility":
+        return t(
+          "Rating plausibility: {value} — above the absolute ceiling for ratings under 600.",
+          { value },
+        );
+      default:
+        return t("Unrecognised signal {name}: {value} ({verdict}).", {
+          name: signalLabel(t, s.key), value, verdict: t(s.verdict),
+        });
+    }
+  }).join(" ");
   if (firing.length < fp.signals.length) {
-    return t(
-      "Verdict “{level}”: {signals}. Other signals are in the normal range.",
-      { level, signals: details },
-    );
+    return `${reasons} ${t("The other indicators are within the normal range.")}`;
   }
-  return t("Verdict “{level}”: {signals}.", { level, signals: details });
+  return reasons;
 }
 
 function signalVerdictClass(verdict: FairPlaySignal["verdict"]): string {

@@ -678,10 +678,10 @@ describe("GamePage player cards and subject check", () => {
     expect(within(bd).getByText("Fair play: worth a second look")).toBeInTheDocument();
     expect(within(bd).getByText("Fair play: no flags")).toBeInTheDocument();
     expect(within(bd).getByText(
-      "Verdict “worth a second look”: Fast perfect-move bursts 3 p95 (mild). Other signals are in the normal range.",
+      "Fast-perfect burst: 3 engine-perfect moves in a row, each in under 2.5 s — only the top 5% of similar-rated players do that. The other indicators are within the normal range.",
     )).toBeInTheDocument();
     expect(within(bd).getByText(
-      "No signal is above its threshold — everything sits in the normal range.",
+      "Nothing stands out: no signal is above the thresholds for this rating band. The play looks normal for this level.",
     )).toBeInTheDocument();
     expect(within(bd).getByText(
       "Reference: ±300 Elo around 455 · 1,756 sides",
@@ -720,8 +720,9 @@ describe("GamePage player cards and subject check", () => {
     }));
     await loaded();
     const bd = screen.getByTestId("fair-play-breakdown");
-    expect(within(bd).getByText("Not enough moves or data to judge this side."))
-      .toBeInTheDocument();
+    expect(within(bd).getByText(
+      "Not enough contested moves to judge this side — one game is a small sample.",
+    )).toBeInTheDocument();
     expect(within(bd).getByText("Loose pass: worth a second look"))
       .toBeInTheDocument();
     expect(within(bd).queryByTestId(/^fp-signal-/)).toBeNull();
@@ -792,6 +793,61 @@ describe("GamePage player cards and subject check", () => {
     const mystery = screen.getByTestId("fp-signal-mystery_signal");
     expect(within(mystery).getAllByText("mystery_signal").length).toBeGreaterThan(0);
     expect(within(mystery).getByText("1.23")).toBeInTheDocument();
+  });
+
+  test("fair-play breakdown explains every signal with a plain sentence, including all-firing sides", async () => {
+    h.analysis.mockResolvedValue(analysis({
+      owner_color: "white",
+      fair_play: {
+        ...FAIR,
+        side: "black", level: "watch", score: 2,
+        signals: [
+          { key: "midgame_accuracy", verdict: "mild", value: 88, percentile: 96 },
+          { key: "perfect_rate", verdict: "mild", value: 0.9, percentile: 96 },
+          { key: "maia_agreement", verdict: "mild", value: 0.7, percentile: 96 },
+          { key: "flat_clock", verdict: "mild", value: 0.5, percentile: 96 },
+          { key: "fast_perfect_burst", verdict: "mild", value: 3, percentile: 95 },
+          { key: "timing_vs_difficulty", verdict: "mild", value: 0.1, percentile: 96 },
+          { key: "engine_line_deviation", verdict: "mild", value: 0.6, percentile: 96 },
+          { key: "rating_plausibility", verdict: "mild", value: 0.5, percentile: 99 },
+          { key: "mystery_signal", verdict: "mild", value: 1.2345, percentile: 88 },
+        ],
+      },
+    }));
+    await loaded();
+    const bd = screen.getByTestId("fair-play-breakdown");
+    const text = bd.textContent ?? "";
+    expect(text).toContain(
+      "Midgame accuracy: 88 %, above 96% of players in the same rating band.",
+    );
+    expect(text).toContain(
+      "Engine-perfect moves: 90 % of contested moves matched the engine's best move, putting the player in the top 4% of the band.",
+    );
+    expect(text).toContain(
+      "Maia-3 agreement: 70 % of contested moves were the move Maia-3 expects at this rating, in the top 4% of the band.",
+    );
+    expect(text).toContain(
+      "Clock flatness: time spent per move is unusually regular (CV 0.50) — in the flattest 4% of the band.",
+    );
+    expect(text).toContain(
+      "Fast-perfect burst: 3 engine-perfect moves in a row, each in under 2.5 s — only the top 5% of similar-rated players do that.",
+    );
+    expect(text).toContain(
+      "Thinking time vs difficulty: the time spent barely follows how hard the position is (ρ +0.10), in the top 4% of the reference pool.",
+    );
+    expect(text).toContain(
+      "Engine-line deviations: 60 % of imperfect moves still stayed inside the engine's top-3 lines, in the top 4% of the band.",
+    );
+    expect(text).toContain(
+      "Rating plausibility: 0.5 — above the absolute ceiling for ratings under 600.",
+    );
+    expect(text).toContain("Unrecognised signal mystery_signal: 1.23 (mild).");
+    expect(within(bd).queryByText(/The other indicators are within the normal range/))
+      .toBeNull();
+    expect(within(screen.getByTestId("fp-signal-rating_plausibility")).getByText("0.5"))
+      .toBeInTheDocument();
+    expect(within(screen.getByTestId("fp-signal-mystery_signal")).getByText("1.23"))
+      .toBeInTheDocument();
   });
 
   test("owner on black flips card order and board orientation, shows fair-play dots", async () => {

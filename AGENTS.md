@@ -117,14 +117,14 @@
 - **Frontend** — vitest 5 + jsdom + RTL 16 + user-event + jest-dom;
   `web/vite.config.ts` (`tests/**/*.test.{ts,tsx}`, env `node`, setup
   `tests/setup.ts` cleanup + localStorage clear, restoreMocks /
-  unstubGlobals). 35 files / 567 tests (~5-7 s): `cd web && npm test`
+  unstubGlobals). 35 files / 568 tests (~5-7 s): `cd web && npm test`
   (`vitest run`), `npm run test:coverage` (v8 + thresholds), `npm run
   test:watch`, `make test-web`; `npx tsc -b` typechecks tests. UI files start
   with `// @vitest-environment jsdom`; partial `@/lib/api` mocks use the
   typed `ApiModule` from `tests/helpers/api.ts`; `api.test.ts` is the
   81-method contract table. Coverage gate: v8 thresholds 98 lines /
-  96 statements / 87 branches / 94 functions (measured 98.02 / 96.07 /
-  87.61 / 94.68). `tests/i18n-completeness.test.ts` statically scans `src/`
+  96 statements / 87 branches / 94 functions (measured 98.10 / 96.14 /
+  87.68 / 94.68). `tests/i18n-completeness.test.ts` statically scans `src/`
   for every literal `t("…")` key against the base FR dict + every
   `registerFr({…})` block (1 069 entries / 1 049 calls), checks non-empty FR
   values, rejects conflicting FR values registered for the same English key
@@ -145,8 +145,9 @@
   chips, offset reset, localStorage persistence, clear-all/search, row
   badges; exact `LABELS` palette + `KIND_COLOR` / Board-brush consistency;
   GamePage fair-play breakdown (two-sided values/percentiles/verdicts,
-  generated plain-language verdict explanations, loose pass, reference band,
-  missing-signal dashes, formatters);
+  generated plain-language per-signal verdict explanations including
+  all-firing sides, loose pass, reference band, missing-signal dashes,
+  formatters);
   FairPlayDot level classes + tooltip formatting; EvalChart tick/moment/area
   colours; ShareCard canvas colours; brilliant MomentCard; Dashboard and
   DeepAnalysis colour thresholds; backend: `_pgn_termination` optional

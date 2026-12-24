@@ -140,8 +140,9 @@ database: your own games + the Lichess sample). A signal contributes `+1`
 
 - **Game page** — fair-play dot per player card, the full signal list with
   percentiles, and a side-by-side **fair-play breakdown** under the eval
-  chart: both players' values, percentiles, verdicts, a generated
-  plain-language explanation of each verdict, loose-pass difference,
+  chart: both players' values, percentiles, verdicts, a generated literal
+  plain-language explanation of each verdict/firing signal, loose-pass
+  difference,
   reference band ±300 Elo and the shared signal glossary. The dot's tooltip
   shows both passes; the owner's card also
   shows the same strict/loose score for the account's own side (calibration
