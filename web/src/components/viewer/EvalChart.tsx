@@ -291,27 +291,13 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
             </ComposedChart>
           </ResponsiveContainer>
         </div>
-        {showEvidence && evidence && (
-          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-            {EVIDENCE_PRIORITY.map((k) => (
-              <span key={k} className="flex items-center gap-1">
-                <i className="size-2 rounded-full" style={{ background: EVIDENCE_COLOR[k] }} />
-                {t(EVIDENCE_LABEL[k])} ({evidenceCounts[k]})
-              </span>
-            ))}
-            {evidence.burst_spans.length > 0 && (
-              <span className="flex items-center gap-1">
-                <i className="h-2 w-3 rounded-sm" style={{ background: "var(--warning)", opacity: 0.25 }} />
-                {t("fast-perfect burst")} ({evidence.burst_spans.length})
-              </span>
-            )}
-          </div>
-        )}
-        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-          {hasEvidence && (
+        {hasEvidence && (
+          <div data-testid="fair-play-legend"
+               className="mt-1 flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
             <HoverTooltip>
               <TooltipTrigger asChild>
                 <Button size="icon-xs" variant={showEvidence ? "default" : "outline"}
+                        className="shrink-0"
                         aria-pressed={showEvidence}
                         aria-label={t("fair-play evidence")}
                         onClick={() => setShowEvidence((v) => !v)}>
@@ -347,24 +333,42 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
                 </div>
               </TooltipContent>
             </HoverTooltip>
-          )}
-          {showEvidence && hasEvidence && hasOppEvidence && hasSelfEvidence && (
-            <span className="inline-flex items-center gap-1" role="group"
-                  aria-label={t("fair-play side")}>
-              <Button size="xs" variant={activeSide === "self" ? "default" : "outline"}
-                      className="h-5 px-1.5 text-[10px]"
-                      aria-pressed={activeSide === "self"}
-                      onClick={() => setEvidenceSide("self")}>
-                {t("you")}
-              </Button>
-              <Button size="xs" variant={activeSide === "opponent" ? "default" : "outline"}
-                      className="h-5 px-1.5 text-[10px]"
-                      aria-pressed={activeSide === "opponent"}
-                      onClick={() => setEvidenceSide("opponent")}>
-                {t("opponent")}
-              </Button>
-            </span>
-          )}
+            {hasOppEvidence && hasSelfEvidence && (
+              <span className="inline-flex shrink-0 items-center gap-1" role="group"
+                    aria-label={t("fair-play side")}>
+                <Button size="xs" variant={activeSide === "self" ? "default" : "outline"}
+                        className="h-5 px-1.5 text-[10px]"
+                        aria-pressed={activeSide === "self"}
+                        onClick={() => setEvidenceSide("self")}>
+                  {t("you")}
+                </Button>
+                <Button size="xs" variant={activeSide === "opponent" ? "default" : "outline"}
+                        className="h-5 px-1.5 text-[10px]"
+                        aria-pressed={activeSide === "opponent"}
+                        onClick={() => setEvidenceSide("opponent")}>
+                  {t("opponent")}
+                </Button>
+              </span>
+            )}
+            {evidence && (
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {EVIDENCE_PRIORITY.map((k) => (
+                  <span key={k} className="flex items-center gap-1">
+                    <i className="size-2 rounded-full" style={{ background: EVIDENCE_COLOR[k] }} />
+                    {t(EVIDENCE_LABEL[k])} ({evidenceCounts[k]})
+                  </span>
+                ))}
+                {evidence.burst_spans.length > 0 && (
+                  <span className="flex items-center gap-1">
+                    <i className="h-2 w-3 rounded-sm" style={{ background: "var(--warning)", opacity: 0.25 }} />
+                    {t("fast-perfect burst")} ({evidence.burst_spans.length})
+                  </span>
+                )}
+              </span>
+            )}
+          </div>
+        )}
+        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
           <span>{t("white ↑ · black ↓ · shaded bands: opening / middlegame / endgame")}</span>
           <span>{t("click a point for Lichess")}</span>
           <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.blunder }} /> {t("blunder")}</span>

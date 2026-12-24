@@ -4,7 +4,7 @@
 // quality dots, clickable moment markers calling onMoment(ply), active-ply
 // emphasis, seek dot for a non-moment active ply and empty move data.
 import type { ComponentProps } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { LangProvider } from "@/lib/i18n";
 import { EvalChart } from "@/components/viewer/EvalChart";
@@ -283,21 +283,28 @@ describe("EvalChart", () => {
     await waitFor(() => expect(container.querySelector("svg.recharts-surface")).toBeTruthy());
 
     const toggle = screen.getByRole("button", { name: "fair-play evidence" });
+    const legendRow = screen.getByTestId("fair-play-legend");
+    expect(legendRow).toHaveClass("min-h-6");
+    expect(legendRow).toContainElement(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(byRadius(container, "4")).toHaveLength(0);
 
     fireEvent.focus(toggle);
+    const tooltip = screen.getByRole("tooltip");
     expect(screen.getByText("per-move evidence behind the fair-play score")).toBeInTheDocument();
     expect(screen.getByText(/within 0.02 win chance of the best move/)).toBeInTheDocument();
     expect(screen.getByText(/consecutive fast-perfect moves/)).toBeInTheDocument();
     expect(screen.getByText("click to show these markers")).toBeInTheDocument();
     for (const label of ["engine-perfect (4)", "fast perfect (2)", "Maia top-1 (2)",
       "engine top-3 (1)", "fast-perfect burst (1)"]) {
-      expect(screen.getByText(label)).toBeInTheDocument();
+      expect(within(tooltip).getByText(label)).toBeInTheDocument();
+      expect(within(legendRow).getByText(label)).toBeInTheDocument();
     }
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(within(legendRow).getByText("engine-perfect (4)")).toBeInTheDocument();
+    expect(within(legendRow).getByText("fast-perfect burst (1)")).toBeInTheDocument();
     await waitFor(() => expect(byRadius(container, "4")).toHaveLength(5));
 
     const markers = byRadius(container, "4").sort(
@@ -334,8 +341,12 @@ describe("EvalChart", () => {
     const { container } = renderChart({ a, activePly: null });
     await waitFor(() => expect(byRadius(container, "4")).toHaveLength(1));
 
+    const legendRow = screen.getByTestId("fair-play-legend");
     const you = screen.getByRole("button", { name: "you" });
     const opp = screen.getByRole("button", { name: "opponent" });
+    expect(legendRow).toContainElement(you);
+    expect(legendRow).toContainElement(opp);
+    expect(within(legendRow).getByText("engine-perfect (1)")).toBeInTheDocument();
     expect(you).toHaveAttribute("aria-pressed", "true");
     expect(opp).toHaveAttribute("aria-pressed", "false");
     expect(container.textContent).toContain("engine-perfect (1)");
