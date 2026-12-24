@@ -5,6 +5,29 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-24
+- **Eval chart → Lichess**: clicking any move point on the curve (transparent
+  hit target r=7) or its zero-line quality tick opens
+  `lichess.org/analysis/standard/<before_fen>` in a new tab from the position
+  **before** the move, so the played move can be compared with engine lines;
+  legend hint, tooltip line and `How` definition added (EN+FR), with no change
+  to moment/evidence marker clicks. Tested in `eval-chart.test.tsx`.
+- **Fair-play evidence overlay on the eval chart**:
+  - `/games/{id}/analysis` now ships `fair_play_evidence` (side, per-move
+    flags in the quality window, fast-perfect burst spans) computed by
+    `fairplay.move_evidence` from the same labeled run, MultiPV 1–3 and
+    Maia predictions; only one suspect side is projected.
+  - `EvalChart` gains a shield-icon **fair-play evidence** toggle in the
+    chart legend row (default on for watch/suspicious/highly_suspicious, off
+    otherwise), with a hover/focus tooltip listing the full marker legend
+    with per-kind move counts (engine-perfect, fast-perfect, Maia top-1,
+    top-3, burst spans) and click action: markers on the eval
+    curve for engine-perfect, fast-perfect, Maia top-1 and imperfect
+    top-3 moves; priority colours; shaded fast-perfect burst spans; click
+    seeks to the ply; tooltip shows the evidence flags,
+    time spent, engine margin and Maia top-1; legend + how-to definition.
+  - Backend: `test_move_evidence_flags_bursts_and_rating_pair` + analysis
+    API shape assertion; frontend: EvalChart overlay/default-open tests;
+    SQL budget for `/analysis` updated 29 → 34 queries (ceiling 36).
 - **Fair-play bug fix pass (4 bugs)**:
   - `flat_clock`/`fast_perfect_burst`/`timing_vs_difficulty` clock spend:
     `fairplay._slot_stats` now reads the increment from `game.time_control`

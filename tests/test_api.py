@@ -114,6 +114,9 @@ def test_refresh_then_games_and_analysis(client):
         assert key in m, key
     assert m["eval"]["cp"] is not None
     assert isinstance(m["explanation"], list) and m["explanation"]
+    ev = a["fair_play_evidence"]
+    assert ev is not None and ev["side"] in ("white", "black")
+    assert isinstance(ev["moves"], list) and isinstance(ev["burst_spans"], list)
     labels = {mv["label"] for mv in a["moves"]}
     assert labels <= {"blunder", "mistake", "inaccuracy", "dubious", "good",
                       "excellent", "best", "brilliant"}

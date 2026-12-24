@@ -77,12 +77,12 @@
   iterating) and `npx tsc -b`. A failing check is never reported done: fix
   first, then state the exact command and result.
 - Full suite: `make test` (or `CHESSSTATS_EMBED_URL="" .venv/bin/python -m
-  pytest tests/ -q`, ~4 min; 660 tests: 651 passed / 9 conditional skips).
+  pytest tests/ -q`, ~4 min; 661 tests: 652 passed / 9 conditional skips).
   Coverage gate: `make coverage` (branch coverage, configured in
-  `pyproject.toml`, `fail_under = 98`; last run 98.19 % combined: 64 missed
-  lines / 91 partial branches). Frontend gate: `cd web && npm run
+  `pyproject.toml`, `fail_under = 98`; last run 98.20 % combined: 64 missed
+  lines / 92 partial branches). Frontend gate: `cd web && npm run
   test:coverage` (v8 thresholds 98 lines / 96 statements / 87 branches /
-  94 functions; last run 98.18 / 96.15 / 87.98 / 94.79). Full local gate:
+  94 functions; last run 98.06 / 96.06 / 87.43 / 94.62). Full local gate:
   `make check` = backend coverage + frontend coverage + build + size budget.
 - Frontend: `cd web && npx tsc --noEmit` must be clean; UI changes get checked
   in a real browser at http://localhost:5173 (login = `localStorage
@@ -98,12 +98,12 @@
 
 ## Test infrastructure map (keep current)
 
-- **Backend** — 35 `tests/test_*.py`, 660 tests (651 passed / 9 conditional
+- **Backend** — 35 `tests/test_*.py`, 661 tests (652 passed / 9 conditional
   skips). Full: `make test` (~4 min; ~3m50 under coverage). Coverage gate:
   `make coverage` runs `coverage run` with branch coverage + `coverage report`
   and fails under 98 % (`[tool.coverage.report] fail_under = 98` in
-  `pyproject.toml`; measured 98.19 % combined, 6 748 stmts / 64 missed,
-  2 132 branches / 91 partial). Offline by contract: `tests/conftest.py`
+  `pyproject.toml`; measured 98.20 % combined, 6 819 stmts / 64 missed,
+  2 158 branches / 92 partial). Offline by contract: `tests/conftest.py`
   stubs opponent profiles, `CHESSSTATS_EMBED_URL=""` disables embeddings,
   HTTP via `httpx.MockTransport`, subprocess mocked, SQLite only under
   `tmp_path` / memory — never `var/chessstats.db`. Dedicated files:
@@ -117,14 +117,14 @@
 - **Frontend** — vitest 5 + jsdom + RTL 16 + user-event + jest-dom;
   `web/vite.config.ts` (`tests/**/*.test.{ts,tsx}`, env `node`, setup
   `tests/setup.ts` cleanup + localStorage clear, restoreMocks /
-  unstubGlobals). 35 files / 557 tests (~5-7 s): `cd web && npm test`
+  unstubGlobals). 35 files / 560 tests (~5-7 s): `cd web && npm test`
   (`vitest run`), `npm run test:coverage` (v8 + thresholds), `npm run
   test:watch`, `make test-web`; `npx tsc -b` typechecks tests. UI files start
   with `// @vitest-environment jsdom`; partial `@/lib/api` mocks use the
   typed `ApiModule` from `tests/helpers/api.ts`; `api.test.ts` is the
   81-method contract table. Coverage gate: v8 thresholds 98 lines /
-  96 statements / 87 branches / 94 functions (measured 98.18 / 96.15 /
-  87.98 / 94.79). `tests/i18n-completeness.test.ts` statically scans `src/`
+  96 statements / 87 branches / 94 functions (measured 98.06 / 96.06 /
+  87.43 / 94.62). `tests/i18n-completeness.test.ts` statically scans `src/`
   for every literal `t("…")` key against the base FR dict + every
   `registerFr({…})` block (1 069 entries / 1 049 calls), checks non-empty FR
   values, rejects conflicting FR values registered for the same English key
@@ -133,7 +133,11 @@
   delivers `animationend` (`BrandLogo` spin end untestable), Radix needs
   pointer-capture / scrollIntoView stubs; existing silent catches in Games /
   Openings / Dashboard / Coach / Habits pages are pinned as-is.
-- **Regression pins** — frontend: i18n completeness (missing FR key /
+- **Regression pins** — frontend: EvalChart fair-play evidence overlay
+  (toggle default by verdict, marker priority/colours, burst spans, click
+  seeks to ply, FR/EN labels); EvalChart curve points / quality ticks open
+  Lichess at the move's `before_fen` (new tab noopener), legend + How hint;
+  i18n completeness (missing FR key /
   placeholder / conflicting duplicate key), FR special country names (`flags.ts`),
   ShareCard two-digit move count; page-level flags (GamesPage, GamePage,
   OpponentsPage, JourneyPage, ShareCardPreview country -> `flagImageSrc` ->

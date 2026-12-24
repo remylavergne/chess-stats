@@ -1103,6 +1103,9 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         fp = fairplay.suspicion_dual(conn, game_id,
                                      self_color=owner["color"] if owner else None,
                                      policy=policy)
+        evidence_side = fp["strict"].get("side") or fp["loose"].get("side")
+        evidence = (fairplay.move_evidence(conn, game_id, evidence_side, policy)
+                    if evidence_side else None)
         return {**base, "eval_run_id": run_id, "moves": moves,
                 "accuracy": {c: round(accuracy_from_losses(v), 1)
                              for c, v in losses.items()},
@@ -1117,7 +1120,8 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 "moments": sig,
                 "moment_coach": coach.cached_moments(conn, game_id),
                 "moment_status": req["status"] if req else None,
-                "fair_play": fp["strict"], "fair_play_loose": fp["loose"]}
+                "fair_play": fp["strict"], "fair_play_loose": fp["loose"],
+                "fair_play_evidence": evidence}
 
     # ---------------------------------------------------------------- coach
 

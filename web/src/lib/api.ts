@@ -49,6 +49,7 @@ export interface Analysis {
   moment_status: "queued" | "running" | "done" | "failed" | null;
   fair_play: FairPlay | null;
   fair_play_loose?: FairPlay | null;
+  fair_play_evidence?: FairPlayEvidence | null;
 }
 
 export type FairPlayLevel = "clear" | "watch" | "suspicious" | "highly_suspicious" | "unknown";
@@ -64,6 +65,22 @@ export interface FairPlay {
   reference: { slots: number; acc_p95: number | null; acc_p99: number | null; cv_p02: number | null;
                band: { center: number; width: number; slots: number } | null };
   caveats: string[]; game_id: number; policy: string;
+}
+export interface FairPlayEvidenceMove {
+  ply: number;
+  wc_loss: number;
+  spent_ms: number | null;
+  margin_cp: number | null;
+  perfect: boolean;
+  fast_perfect: boolean;
+  maia_match: boolean;
+  in_top3: boolean;
+  maia_top1: string | null;
+}
+export interface FairPlayEvidence {
+  side: "white" | "black" | null;
+  moves: FairPlayEvidenceMove[];
+  burst_spans: { from_ply: number; to_ply: number; length: number }[];
 }
 
 export interface RepeatOffender {

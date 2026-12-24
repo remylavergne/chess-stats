@@ -830,3 +830,90 @@ def test_flagged_games_counts_summary_and_no_observations(tmp_path, monkeypatch)
         assert summary["counts"]["suspicious"] == 1
     finally:
         conn.close()
+
+
+def test_move_evidence_flags_bursts_and_rating_pair(tmp_path):
+    """Per-move evidence for the eval-chart overlay: only quality-window
+    moves, flags for perfect/fast/maia/top3, spent from time_control, margins,
+    and consecutive fast-perfect burst spans."""
+    from chessstats.db import open_db
+    from chessstats import fairplay
+    conn = open_db(tmp_path / "evidence.db")
+    try:
+        conn.execute("INSERT INTO player(id,name,kind) VALUES "
+                     "(1,'white','opponent'),(2,'black','opponent')")
+        conn.execute("INSERT INTO game(id,source,source_game_id,rules,"
+                     "time_class,time_control,start_utc,result) VALUES "
+                     "(1,'chesscom','g1','chess','rapid','300+5',0,'white')")
+        conn.execute("INSERT INTO game_player(game_id,player_id,color,rating)"
+                     " VALUES (1,1,'white',1500),(1,2,'black',1600)")
+        conn.execute("INSERT INTO eval_run(id,provider,params,params_hash,"
+                     "started_utc,status) VALUES (1,'stockfish','{}','h',0,"
+                     "'complete')")
+        conn.execute("INSERT INTO label_policy(id,name,definition,"
+                     "definition_hash,created_utc) VALUES "
+                     "(1,'chesscom_like_v2','{}','ph',0)")
+        # (ply, uci, clock_ms, wc_loss, piece_count, maia_top1 or None,
+        #  pv moves for multipv 1/2/3, cp1/cp2)
+        specs = [
+            (0, "e2e4", 300000, 0.0, 20, "d2d4", ("e2e4", "d2d4", "g1f3"), 100, 40),
+            (2, "g1f3", 301000, 0.0, 20, "g1f3", ("g1f3", "d2d4", "c2c4"), 120, 50),
+            (4, "d2d4", 300500, 0.05, 20, "e2e4", ("g1f3", "d2d4", "c2c4"), 100, 80),
+            (6, "c2c4", 304000, 0.0, 20, "e2e4", ("c2c4", "d2d4", "g1f3"), 100, 40),
+            (8, "f2f4", 307500, 0.0, 20, "f2f4", ("f2f4", "d2d4", "g1f3"), 100, 40),
+            (10, "h2h4", 307000, 0.10, 20, "e2e4", ("a2a3", "b2b3", "c2c3"), 100, 40),
+            (12, "b2b3", 306000, 0.0, 30, None, ("b2b3", None, None), 100, 40),
+        ]
+        for idx, (ply, uci, clock, wcloss, pc, maia, pvs, cp1, cp2) in enumerate(specs):
+            pid = idx + 1
+            conn.execute("INSERT INTO position(id,fen,hash64,is_start,"
+                         "piece_count) VALUES (?,?,?,0,?)",
+                         (pid, f"fen-{pid}", pid, pc))
+            cur = conn.execute(
+                "INSERT INTO move(game_id,ply,san,uci,piece,from_sq,to_sq,"
+                "clock_ms,played_position_id,next_position_id) "
+                "VALUES (1,?,?,?,'p','e2','e4',?,?,?)",
+                (ply, uci, uci, clock, pid, pid))
+            conn.execute(
+                "INSERT INTO move_label(move_id,eval_run_id,policy_id,label,"
+                "cp_loss,wc_before,wc_after,wc_loss,is_only_move) "
+                "VALUES (?,1,1,'good',?,0.5,?,?,0)",
+                (cur.lastrowid, wcloss * 10, 0.5 - wcloss, wcloss))
+            for mp, (pv, cp) in enumerate(zip(pvs, (cp1, cp2, 0)), 1):
+                conn.execute(
+                    "INSERT INTO evaluation(position_id,eval_run_id,multipv,"
+                    "cp,depth,pv) VALUES (?,1,?,?,16,?)",
+                    (pid, mp, cp, pv))
+            if maia is not None:
+                conn.execute(
+                    "INSERT INTO maia_move(position_id,model,self_elo,"
+                    "oppo_elo,top1_uci,created_utc) "
+                    "VALUES (?,'maia3-5m',1500,1600,?,0)", (pid, maia))
+                # wrong pair must not be chosen (mover rating comes first)
+                conn.execute(
+                    "INSERT INTO maia_move(position_id,model,self_elo,"
+                    "oppo_elo,top1_uci,created_utc) "
+                    "VALUES (?,'maia3-5m',1600,1500,'zz99',0)", (pid,))
+        conn.commit()
+        ev = fairplay.move_evidence(conn, 1, "white")
+        assert ev["side"] == "white"
+        by = {m["ply"]: m for m in ev["moves"]}
+        assert set(by) == {0, 2, 4, 6, 8, 10}       # ply 12 is out of window
+        assert by[2]["spent_ms"] == 4000
+        assert by[2]["perfect"] and by[2]["maia_match"]
+        assert not by[2]["fast_perfect"]
+        assert by[2]["maia_top1"] == "g1f3" and by[2]["margin_cp"] == 70
+        assert by[4]["perfect"] is False and by[4]["in_top3"] is True
+        assert by[4]["spent_ms"] == 5500
+        assert by[6]["fast_perfect"] and by[6]["spent_ms"] == 1500
+        assert by[8]["fast_perfect"] and by[8]["maia_match"]
+        assert by[10]["in_top3"] is False
+        assert by[0]["spent_ms"] is None
+        assert ev["burst_spans"] == [
+            {"from_ply": 6, "to_ply": 8, "length": 2}]
+        assert fairplay.move_evidence(conn, 1, None) is None
+        assert fairplay.move_evidence(conn, 1, "white", "missing") is None
+        assert fairplay.move_evidence(conn, 999, "white") == {
+            "side": "white", "moves": [], "burst_spans": []}
+    finally:
+        conn.close()

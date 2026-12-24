@@ -13,7 +13,7 @@ the technical choices behind it.
 
 | Surface | What it does |
 |---|---|
-| **Game page** | Fair-play dot + tooltip on the opponent's player card; every signal listed with its percentile. |
+| **Game page** | Fair-play dot + tooltip on the opponent's player card; every signal listed with its percentile; eval-chart evidence overlay (per-move markers + burst spans, default on when flagged). |
 | **Fair-play page** | Level distribution, flagged games with the signals that fired, repeat suspects, the reference pool per Elo band, glossary of the signals. |
 | **Subject check** (shield next to any username) | Fetches the player's last 20 games from their public profile, analyses them with the same pipeline, scores the sample against their ±300 Elo band. |
 | **Opponent account watch** | Periodic account status sweep (open / closed / gone), rename-aware; closed & gone accounts reported with the games you played. |
@@ -139,7 +139,11 @@ database: your own games + the Lichess sample). A signal contributes `+1`
 ## Surfaces in the app
 
 - **Game page** — fair-play dot per player card and the full signal list with
-  percentiles. The dot's tooltip shows both passes.
+  percentiles. The dot's tooltip shows both passes. The eval chart has a
+  fair-play evidence overlay (default on for watch-or-worse opponents):
+  markers on the curve for engine-perfect, fast-perfect, Maia top-1 and
+  imperfect top-3 moves, shaded fast-perfect bursts, click-to-seek and a
+  tooltip with spent time / engine margin / Maia top-1.
 - **Fair-play page** (`/fairplay/flagged`) — one batch endpoint computed in a
   single reference pass (memoized per policy, invalidated when labels change
   or an account is wiped): level distribution, flagged games with signal

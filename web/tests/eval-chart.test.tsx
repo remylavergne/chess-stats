@@ -8,7 +8,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { LangProvider } from "@/lib/i18n";
 import { EvalChart } from "@/components/viewer/EvalChart";
-import type { Analysis, Label, MomentMark, Move } from "@/lib/api";
+import type { Analysis, FairPlay, Label, MomentMark, Move } from "@/lib/api";
 
 class FakeResizeObserver {
   cb: ResizeObserverCallback;
@@ -74,6 +74,29 @@ const MOMENTS: MomentMark[] = [
   { ply: 2, kind: "blunder" },
   { ply: 4, kind: "brilliant" },
 ];
+
+const EVIDENCE: NonNullable<Analysis["fair_play_evidence"]> = {
+  side: "white",
+  moves: [
+    { ply: 0, wc_loss: 0, spent_ms: null, margin_cp: 40, perfect: true,
+      fast_perfect: false, maia_match: false, in_top3: true, maia_top1: null },
+    { ply: 1, wc_loss: 0, spent_ms: 4000, margin_cp: 70, perfect: true,
+      fast_perfect: false, maia_match: true, in_top3: true, maia_top1: "e7e5" },
+    { ply: 2, wc_loss: 0.05, spent_ms: 5500, margin_cp: null, perfect: false,
+      fast_perfect: false, maia_match: false, in_top3: true, maia_top1: null },
+    { ply: 3, wc_loss: 0, spent_ms: 1000, margin_cp: 30, perfect: true,
+      fast_perfect: true, maia_match: false, in_top3: true, maia_top1: null },
+    { ply: 4, wc_loss: 0, spent_ms: 1200, margin_cp: 20, perfect: true,
+      fast_perfect: true, maia_match: true, in_top3: true, maia_top1: "f2f4" },
+  ],
+  burst_spans: [{ from_ply: 3, to_ply: 4, length: 2 }],
+};
+
+const WATCH: FairPlay = {
+  side: "white", level: "watch", score: 1, signals: [], reason: null,
+  reference: { slots: 0, acc_p95: null, acc_p99: null, cv_p02: null, band: null },
+  caveats: [], game_id: 1, policy: "p",
+};
 
 const ANALYSIS: Analysis = {
   game_id: 1, policy: "p", eval_run_id: 1, start_fen: "", moves: MOVES,
@@ -218,6 +241,85 @@ describe("EvalChart", () => {
       "rgb(232, 114, 44)", // mistake #e8722c
       "rgb(20, 159, 191)", // brilliant #149fbf
     ]);
+  });
+
+  test("clicking a curve point or quality tick opens Lichess at that move's before position", async () => {
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    const { container } = renderChart({ activePly: null });
+    await waitFor(() => expect(container.querySelector("svg.recharts-surface")).toBeTruthy());
+
+    const points = byRadius(container, "7").sort(
+      (a, b) => Number(a.getAttribute("cx")) - Number(b.getAttribute("cx")));
+    expect(points).toHaveLength(MOVES.length);
+    fireEvent.click(points[2]);
+    expect(openSpy).toHaveBeenCalledWith(
+      `https://lichess.org/analysis/standard/${MOVES[2].eval.before_fen.replace(/ /g, "_")}`,
+      "_blank", "noopener");
+
+    openSpy.mockClear();
+    const ticks = byRadius(container, "1.6").sort(
+      (a, b) => Number(a.getAttribute("cx")) - Number(b.getAttribute("cx")));
+    fireEvent.click(ticks[1]);
+    expect(openSpy).toHaveBeenCalledWith(
+      `https://lichess.org/analysis/standard/${MOVES[1].eval.before_fen.replace(/ /g, "_")}`,
+      "_blank", "noopener");
+    expect(container.textContent).toContain("click a point for Lichess");
+    expect(container.textContent).toContain("opens Lichess analysis at the position before the move");
+    openSpy.mockRestore();
+  });
+
+  test("fair-play evidence overlay toggles, colours markers and draws burst spans", async () => {
+    const a = { ...ANALYSIS, fair_play_evidence: EVIDENCE };
+    const { container, onMoment } = renderChart({ a, activePly: null });
+    await waitFor(() => expect(container.querySelector("svg.recharts-surface")).toBeTruthy());
+
+    const toggle = screen.getByRole("button", { name: "fair-play evidence" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(byRadius(container, "4")).toHaveLength(0);
+
+    fireEvent.focus(toggle);
+    expect(screen.getByText("per-move evidence behind the fair-play score")).toBeInTheDocument();
+    expect(screen.getByText(/within 0.02 win chance of the best move/)).toBeInTheDocument();
+    expect(screen.getByText(/consecutive fast-perfect moves/)).toBeInTheDocument();
+    expect(screen.getByText("click to show these markers")).toBeInTheDocument();
+    for (const label of ["engine-perfect (4)", "fast perfect (2)", "Maia top-1 (2)",
+      "engine top-3 (1)", "fast-perfect burst (1)"]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(byRadius(container, "4")).toHaveLength(5));
+
+    const markers = byRadius(container, "4").sort(
+      (a, b) => Number(a.getAttribute("cx")) - Number(b.getAttribute("cx")));
+    expect(markers.map((c) => c.getAttribute("fill"))).toEqual([
+      "var(--success)",   // ply 0 perfect
+      "var(--accent)",    // ply 1 maia top-1
+      "var(--foreground)", // ply 2 imperfect but engine top-3
+      "var(--warning)",   // ply 3 fast perfect
+      "var(--warning)",   // ply 4 fast perfect + maia (fast wins priority)
+    ]);
+    expect(byRadius(container, "10")).toHaveLength(5);
+    fireEvent.click(byRadius(container, "10")[2]);
+    expect(onMoment).toHaveBeenCalledWith(2);
+
+    const areas = Array.from(container.querySelectorAll("path.recharts-reference-area-rect"));
+    expect(areas).toHaveLength(4);   // 3 phase bands + 1 fast-perfect burst
+    expect(areas[3]).toHaveAttribute("fill", "var(--warning)");
+    expect(areas[3]).toHaveAttribute("fill-opacity", "0.1");
+    const text = container.textContent!;
+    expect(text).toContain("fast-perfect burst");
+    expect(text).toContain("engine-perfect");
+    expect(text).toContain("moves in contested middlegame positions");
+  });
+
+  test("fair-play evidence is open by default for a flagged opponent", async () => {
+    const a = { ...ANALYSIS, fair_play: WATCH, fair_play_evidence: EVIDENCE };
+    const { container } = renderChart({ a, activePly: null });
+    await waitFor(() => expect(byRadius(container, "4")).toHaveLength(5));
+    expect(screen.getByRole("button", { name: "fair-play evidence" }))
+      .toHaveAttribute("aria-pressed", "true");
   });
 
   test("areas, phase bands and the seek dot use the chart colour tokens", async () => {

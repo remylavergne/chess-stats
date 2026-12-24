@@ -1,11 +1,15 @@
+import { useState } from "react";
+import { ShieldAlert } from "lucide-react";
 import {
   Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceDot,
   ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { LABELS, type Analysis, type Label, type MomentMark } from "@/lib/api";
+import { LABELS, type Analysis, type FairPlayEvidenceMove, type Label, type MomentMark } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Tooltip as HoverTooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
-  KIND_COLOR, KIND_NAME, evalSeries, phaseBands,
+  KIND_COLOR, KIND_NAME, evalSeries, phaseBands, type SeriesPoint,
 } from "@/components/viewer/chart";
 import { moveNo } from "@/components/viewer/bits";
 import { Def, How } from "@/components/How";
@@ -37,9 +41,69 @@ registerFr({
   "significant moments — click one to jump to its explanation below.":
     "moments marquants — cliquez sur l’un d’eux pour aller à son explication ci-dessous.",
   "phase bands": "les bandes de phases",
+  "fair-play evidence": "preuves fair-play",
+  "engine-perfect": "parfait moteur",
+  "fast perfect": "parfait rapide",
+  "Maia top-1": "Maia n°1",
+  "engine top-3": "top 3 moteur",
+  "fast-perfect burst": "rafale parfaite rapide",
+  "spent {s}s": "passé {s} s",
+  "engine margin: {cp} cp": "marge moteur : {cp} cp",
+  "Maia top-1: {uci}": "Maia n°1 : {uci}",
+  "per-move evidence behind the fair-play score": "preuves par coup derrière le score fair-play",
+  "engine top line — within 0.02 win chance of the best move":
+    "ligne n°1 du moteur — à 0,02 de chances de victoire du meilleur coup",
+  "perfect move played in under 2.5 s": "coup parfait joué en moins de 2,5 s",
+  "matches Maia-3's top-1 move at the mover's rating":
+    "correspond au n°1 de Maia-3 au rating du joueur",
+  "imperfect move still inside the engine's top-3 lines":
+    "coup imparfait restant dans le top 3 des lignes moteur",
+  "consecutive fast-perfect moves (shaded span)":
+    "coups parfaits rapides consécutifs (zone ombrée)",
+  "click to show these markers": "cliquer pour afficher ces marqueurs",
+  "click to hide these markers": "cliquer pour masquer ces marqueurs",
+  "click a point for Lichess": "cliquez sur un point → Lichess",
+  "opens Lichess analysis at the position before the move — the played move is not applied, so you can compare it with the engine lines.":
+    "ouvre l’analyse Lichess à la position avant le coup — le coup joué n’est pas appliqué, vous pouvez donc le comparer aux lignes du moteur.",
+  "moves in contested middlegame positions that feed the opponent's fair-play signals: engine-perfect (within 0.02 win chance of the top move), fast-perfect (< 2.5 s), Maia-3 top-1 at the mover's rating, and imperfect moves still inside the engine's top-3 lines. Shaded spans mark consecutive fast-perfect bursts. Evidence only — never a verdict.":
+    "coups en milieu de partie contestée qui alimentent les signaux fair-play de l’adversaire : parfaits moteur (à 0,02 de chances de victoire du meilleur coup), parfaits rapides (< 2,5 s), n°1 de Maia-3 au rating du joueur, et coups imparfaits restant dans les trois premières lignes du moteur. Les zones ombrées marquent les rafales de coups parfaits rapides. Ce sont des preuves, jamais un verdict.",
   "not move numbers: a position is opening while both sides still have most pieces (28+ on the board), endgame below 16 pieces.":
     "pas des numéros de coups : une position est en ouverture tant que les deux camps ont encore l’essentiel de leurs pièces (28+ sur l’échiquier), en finale en dessous de 16 pièces.",
 });
+
+type EvidenceKind = "perfect" | "fast" | "maia" | "top3";
+const EVIDENCE_COLOR: Record<EvidenceKind, string> = {
+  perfect: "var(--success)", fast: "var(--warning)",
+  maia: "var(--accent)", top3: "var(--foreground)",
+};
+const EVIDENCE_LABEL: Record<EvidenceKind, string> = {
+  perfect: "engine-perfect", fast: "fast perfect",
+  maia: "Maia top-1", top3: "engine top-3",
+};
+const EVIDENCE_HINT: Record<EvidenceKind, string> = {
+  perfect: "engine top line — within 0.02 win chance of the best move",
+  fast: "perfect move played in under 2.5 s",
+  maia: "matches Maia-3's top-1 move at the mover's rating",
+  top3: "imperfect move still inside the engine's top-3 lines",
+};
+const EVIDENCE_PRIORITY: EvidenceKind[] = ["fast", "maia", "top3", "perfect"];
+
+function evidenceKind(m: FairPlayEvidenceMove): EvidenceKind | null {
+  if (m.fast_perfect) return "fast";
+  if (m.maia_match) return "maia";
+  if (!m.perfect && m.in_top3) return "top3";
+  if (m.perfect) return "perfect";
+  return null;
+}
+
+function evidenceLabels(t: (k: string) => string, m: FairPlayEvidenceMove): string[] {
+  return [
+    m.perfect ? t("engine-perfect") : null,
+    m.fast_perfect ? t("fast perfect") : null,
+    m.maia_match ? t("Maia top-1") : null,
+    !m.perfect && m.in_top3 ? t("engine top-3") : null,
+  ].filter((x): x is string => x != null);
+}
 
 /** Full-game evaluation chart: phase bands, per-move quality ticks,
  * clickable significant-moment markers. */
@@ -52,6 +116,35 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
   const series = evalSeries(a.moves);
   const bands = phaseBands(series);
   const byPly = new Map(moments.map((m) => [m.ply, m]));
+  const moveByPly = new Map(a.moves.map((m) => [m.ply, m]));
+  const seriesByPly = new Map(series.map((p) => [p.ply, p]));
+  function openOnLichess(ply: number) {
+    const fen = moveByPly.get(ply)?.eval.before_fen;
+    if (!fen) return;
+    window.open(`https://lichess.org/analysis/standard/${fen.replace(/ /g, "_")}`,
+                "_blank", "noopener");
+  }
+  const evidence = a.fair_play_evidence ?? null;
+  const evidenceMoves = evidence?.moves ?? [];
+  const hasEvidence = evidenceMoves.some((m) => evidenceKind(m) != null);
+  const evidenceByPly = new Map(evidenceMoves.map((m) => [m.ply, m]));
+  const evidenceCounts: Record<EvidenceKind, number> = {
+    perfect: evidenceMoves.filter((m) => m.perfect).length,
+    fast: evidenceMoves.filter((m) => m.fast_perfect).length,
+    maia: evidenceMoves.filter((m) => m.maia_match).length,
+    top3: evidenceMoves.filter((m) => !m.perfect && m.in_top3).length,
+  };
+  const levelFlagged = (l?: string | null) =>
+    l === "watch" || l === "suspicious" || l === "highly_suspicious";
+  const defaultShow = hasEvidence && (levelFlagged(a.fair_play?.level)
+    || levelFlagged(a.fair_play_loose?.level));
+  const [showEvidence, setShowEvidence] = useState(defaultShow);
+  const shownEvidence: { m: FairPlayEvidenceMove; p: SeriesPoint; kind: EvidenceKind }[] =
+    (showEvidence ? evidenceMoves : []).flatMap((m) => {
+      const p = seriesByPly.get(m.ply);
+      const kind = evidenceKind(m);
+      return p && kind ? [{ m, p, kind }] : [];
+    });
 
   return (
     <Card id="eval-chart" className="scroll-mt-20">
@@ -67,6 +160,10 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
                 <ReferenceArea key={`b${i}`} x1={b.x1} x2={b.x2} fill="var(--foreground)"
                                fillOpacity={b.phase === "opening" ? 0.04 : b.phase === "endgame" ? 0.07 : 0.015} />
               ))}
+              {showEvidence && evidence?.burst_spans.map((b, i) => (
+                <ReferenceArea key={`burst${i}`} x1={b.from_ply} x2={b.to_ply}
+                               fill="var(--warning)" fillOpacity={0.1} />
+              ))}
               <XAxis dataKey="ply" type="number" domain={[series[0]?.ply ?? 0, series[series.length - 1]?.ply ?? 0]}
                      tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} tickLine={false}
                      interval="preserveStartEnd" minTickGap={40}
@@ -80,6 +177,8 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
                   if (!active || !payload?.length) return null;
                   const d = payload[0].payload as { ply: number; cp: number; san: string; label: Label };
                   const mark = byPly.get(d.ply);
+                  const ev = showEvidence ? evidenceByPly.get(d.ply) : undefined;
+                  const evKind = ev ? evidenceKind(ev) : null;
                   return (
                     <div className="rounded-md border bg-popover px-2 py-1 text-xs shadow">
                       <span className="font-semibold" style={{ color: LABELS[d.label].bg }}>{moveNo(d.ply)}{d.san}</span>
@@ -87,6 +186,27 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
                         {Math.abs(d.cp) >= 3000 ? t("mate") : `${(d.cp / 100).toFixed(1)}`} {t("(white POV)")}
                       </span>
                       {mark && <div className="mt-0.5 font-semibold" style={{ color: KIND_COLOR[mark.kind] }}>{t("{kind} — click for coach", { kind: t(KIND_NAME[mark.kind]) })}</div>}
+                      <div className="mt-0.5 text-[10px] text-muted-foreground">
+                        {t("click a point for Lichess")}
+                      </div>
+                      {ev && evKind && (
+                        <div className="mt-1 border-t border-foreground/10 pt-1">
+                          <div className="font-semibold" style={{ color: EVIDENCE_COLOR[evKind] }}>
+                            {evidenceLabels(t, ev).join(" · ")}
+                          </div>
+                          {ev.spent_ms != null && (
+                            <div className="text-[10px] text-muted-foreground">
+                              {t("spent {s}s", { s: (ev.spent_ms / 1000).toFixed(1) })}
+                              {ev.margin_cp != null && ` · ${t("engine margin: {cp} cp", { cp: ev.margin_cp })}`}
+                            </div>
+                          )}
+                          {ev.maia_top1 && (
+                            <div className="text-[10px] text-muted-foreground">
+                              {t("Maia top-1: {uci}", { uci: ev.maia_top1 })}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 }} />
@@ -99,10 +219,35 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
                     animationDuration={300} />
               <Line type="monotone" dataKey="cp" stroke="var(--chart-line)" strokeWidth={1.5}
                     dot={false} activeDot={{ r: 3 }} animationDuration={300} />
+              {/* click any move point on the curve (or its zero-line tick) to
+                  open Lichess analysis at the position before that move */}
+              {series.map((p) => (
+                <ReferenceDot key={`ph${p.ply}`} x={p.ply} y={p.cp} r={7}
+                              fill="var(--chart-line)" fillOpacity={0} stroke="none"
+                              onClick={() => openOnLichess(p.ply)}
+                              style={{ cursor: "pointer" }} />
+              ))}
               {/* per-move quality ticks along the zero line */}
               {series.map((p) => (
                 <ReferenceDot key={`t${p.ply}`} x={p.ply} y={0} r={1.6}
-                              fill={LABELS[p.label].bg} stroke="none" />
+                              fill={LABELS[p.label].bg} stroke="none"
+                              onClick={() => openOnLichess(p.ply)}
+                              style={{ cursor: "pointer" }} />
+              ))}
+              {/* fair-play evidence: markers on the curve at the move's eval
+                  position; transparent r=10 dot is the touch target */}
+              {shownEvidence.map(({ m, p, kind }) => (
+                <ReferenceDot key={`eh${m.ply}`} x={m.ply} y={p.cp} r={10}
+                              fill={EVIDENCE_COLOR[kind]} fillOpacity={0} stroke="none"
+                              onClick={() => onMoment(m.ply)}
+                              style={{ cursor: "pointer" }} />
+              ))}
+              {shownEvidence.map(({ m, p, kind }) => (
+                <ReferenceDot key={`em${m.ply}`} x={m.ply} y={p.cp}
+                              r={activePly === m.ply ? 6 : 4}
+                              fill={EVIDENCE_COLOR[kind]} stroke="var(--background)" strokeWidth={1.5}
+                              onClick={() => onMoment(m.ply)}
+                              style={{ cursor: "pointer" }} />
               ))}
               {/* significant moments: big clickable markers; the transparent
                   r=13 dot is the touch hit area (the visible dot alone is an
@@ -130,8 +275,65 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
             </ComposedChart>
           </ResponsiveContainer>
         </div>
+        {showEvidence && evidence && (
+          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+            {EVIDENCE_PRIORITY.map((k) => (
+              <span key={k} className="flex items-center gap-1">
+                <i className="size-2 rounded-full" style={{ background: EVIDENCE_COLOR[k] }} />
+                {t(EVIDENCE_LABEL[k])} ({evidenceCounts[k]})
+              </span>
+            ))}
+            {evidence.burst_spans.length > 0 && (
+              <span className="flex items-center gap-1">
+                <i className="h-2 w-3 rounded-sm" style={{ background: "var(--warning)", opacity: 0.25 }} />
+                {t("fast-perfect burst")} ({evidence.burst_spans.length})
+              </span>
+            )}
+          </div>
+        )}
         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-          <span>{t("white ↑ · black ↓ · shaded bands: opening / middlegame / endgame")}</span>
+          {hasEvidence && (
+            <HoverTooltip>
+              <TooltipTrigger asChild>
+                <Button size="icon-xs" variant={showEvidence ? "default" : "outline"}
+                        aria-pressed={showEvidence}
+                        aria-label={t("fair-play evidence")}
+                        onClick={() => setShowEvidence((v) => !v)}>
+                  <ShieldAlert />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top" className="max-w-sm">
+                <div className="font-semibold">{t("fair-play evidence")}</div>
+                <div className="mt-0.5 text-muted-foreground">
+                  {t("per-move evidence behind the fair-play score")}
+                </div>
+                <ul className="mt-1.5 space-y-0.5">
+                  {EVIDENCE_PRIORITY.map((k) => (
+                    <li key={k} className="flex items-start gap-1.5">
+                      <i className="mt-1 size-2 shrink-0 rounded-full"
+                         style={{ background: EVIDENCE_COLOR[k] }} />
+                      <span><b className="font-medium">{t(EVIDENCE_LABEL[k])} ({evidenceCounts[k]})</b>
+                        {" — "}{t(EVIDENCE_HINT[k])}</span>
+                    </li>
+                  ))}
+                  {evidence && evidence.burst_spans.length > 0 && (
+                    <li className="flex items-start gap-1.5">
+                      <i className="mt-1 h-2 w-3 shrink-0 rounded-sm"
+                         style={{ background: "var(--warning)", opacity: 0.25 }} />
+                      <span><b className="font-medium">{t("fast-perfect burst")} ({evidence.burst_spans.length})</b>
+                        {" — "}{t("consecutive fast-perfect moves (shaded span)")}</span>
+                    </li>
+                  )}
+                </ul>
+                <div className="mt-1.5 text-[10px] text-muted-foreground">
+                  {showEvidence ? t("click to hide these markers")
+                    : t("click to show these markers")}
+                </div>
+              </TooltipContent>
+            </HoverTooltip>
+          )}
+           <span>{t("white ↑ · black ↓ · shaded bands: opening / middlegame / endgame")}</span>
+          <span>{t("click a point for Lichess")}</span>
           <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.blunder }} /> {t("blunder")}</span>
           <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.missed_win }} /> {t("missed win")}</span>
           <span className="flex items-center gap-1"><i className="size-2 rounded-full" style={{ background: KIND_COLOR.mistake }} /> {t("mistake")}</span>
@@ -143,6 +345,14 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
             <Def term="tiny dots on the zero line">{t("one per move, coloured by its quality label — a yellow/red cluster is where the game was decided.")}</Def>
             <Def term="big dots">{t("significant moments — click one to jump to its explanation below.")}</Def>
             <Def term="phase bands">{t("not move numbers: a position is opening while both sides still have most pieces (28+ on the board), endgame below 16 pieces.")}</Def>
+            <Def term={t("click a point for Lichess")}>
+              {t("opens Lichess analysis at the position before the move — the played move is not applied, so you can compare it with the engine lines.")}
+            </Def>
+            {hasEvidence && (
+              <Def term={t("fair-play evidence")}>
+                {t("moves in contested middlegame positions that feed the opponent's fair-play signals: engine-perfect (within 0.02 win chance of the top move), fast-perfect (< 2.5 s), Maia-3 top-1 at the mover's rating, and imperfect moves still inside the engine's top-3 lines. Shaded spans mark consecutive fast-perfect bursts. Evidence only — never a verdict.")}
+              </Def>
+            )}
           </How>
         </div>
       </CardContent>

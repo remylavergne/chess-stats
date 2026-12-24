@@ -137,19 +137,21 @@ def _increment_ms(time_control: str | None) -> int | None:
     return int(m.group(2) or 0) * 1000
 
 
-def _slot_stats(moves: list[dict]) -> dict | None:
-    """Per-color-slot move stats; None if the slot is too short to judge."""
-    # clock_ms semantics differ by time class:
-    #  - real-time (rapid/blitz/classical): clock_ms is the REMAINING clock
-    #    (chess.com [%clk] counts down), so spend per move =
-    #    prev_own_clock + inc - cur_own_clock, with inc (seconds added per
-    #    move) recovered as the max positive clock jump (spend >= 0 means a
-    #    clock can rise by at most inc); first own move is skipped (its spend
-    #    needs the game's base time).
-    #  - daily (correspondence): there is NO running clock - chess.com reports
-    #    per-move ELAPSED time in [%clk], so clock_ms IS the spend already.
-    #    Feeding it to the countdown formula manufactures fake flatness (a
-    #    false flat_clock flag); use clock_ms directly as spent instead.
+def _clock_spends(moves: list[dict]) -> list[int]:
+    """Derive per-move time spent (ms) and store `spent_ms` on each move.
+
+    clock_ms semantics differ by time class:
+     - real-time (rapid/blitz/classical): clock_ms is the REMAINING clock
+       (chess.com [%clk] counts down), so spend per move =
+       prev_own_clock + inc - cur_own_clock; inc is parsed from
+       `time_control` (`600+5` -> 5000 ms), with the old max-positive-jump
+       estimate only as a headerless fallback; first own move skipped (its
+       spend needs the game's base time).
+     - daily (correspondence): there is NO running clock - chess.com reports
+       per-move ELAPSED time in [%clk], so clock_ms IS the spend already.
+       Feeding it to the countdown formula manufactures fake flatness (a
+       false flat_clock flag); use clock_ms directly as spent instead.
+    """
     is_daily = bool(moves) and moves[0].get("time_class") == "daily"
     spent: list[int] = []
     if is_daily:
@@ -157,30 +159,32 @@ def _slot_stats(moves: list[dict]) -> dict | None:
             if m["clock_ms"] is not None and m["clock_ms"] > 0:
                 m["spent_ms"] = m["clock_ms"]
                 spent.append(m["clock_ms"])
-    else:
-        # Prefer the real increment from the canonical time control. The old
-        # max-positive-jump fallback only works when a move spends ~0 (and
-        # underestimates inc when clocks never rise); keep it only for old
-        # rows without a parseable header.
-        inc = None
-        for m in moves:
-            inc = _increment_ms(m.get("time_control"))
-            if inc is not None:
-                break
-        if inc is None:
-            inc = 0
-            for a, b in zip(moves, moves[1:]):
-                if a["clock_ms"] is not None and b["clock_ms"] is not None:
-                    inc = max(inc, b["clock_ms"] - a["clock_ms"])
-        prev = None
-        for m in moves:
-            if m["clock_ms"] is not None:
-                if prev is not None:
-                    s = prev + inc - m["clock_ms"]
-                    if s >= 0:
-                        m["spent_ms"] = s
-                        spent.append(s)
-                prev = m["clock_ms"]
+        return spent
+    inc = None
+    for m in moves:
+        inc = _increment_ms(m.get("time_control"))
+        if inc is not None:
+            break
+    if inc is None:
+        inc = 0
+        for a, b in zip(moves, moves[1:]):
+            if a["clock_ms"] is not None and b["clock_ms"] is not None:
+                inc = max(inc, b["clock_ms"] - a["clock_ms"])
+    prev = None
+    for m in moves:
+        if m["clock_ms"] is not None:
+            if prev is not None:
+                s = prev + inc - m["clock_ms"]
+                if s >= 0:
+                    m["spent_ms"] = s
+                    spent.append(s)
+            prev = m["clock_ms"]
+    return spent
+
+
+def _slot_stats(moves: list[dict]) -> dict | None:
+    """Per-color-slot move stats; None if the slot is too short to judge."""
+    spent = _clock_spends(moves)
     contested = (lambda m: m["wc_before"] is not None
                  and DECISIVE_DIFF <= m["wc_before"] <= 1 - DECISIVE_DIFF)
     qual = [m for m in moves
@@ -905,3 +909,123 @@ def flagged_games(conn: sqlite3.Connection, self_player_id: int,
     flagged.sort(key=lambda f: (-_SEVERITY[f["level"]], -(f["date"] or 0)))
     return {"counts": counts, "flagged": flagged,
             "reference_slots": ref["n_slots"], "reference": pool}
+
+
+def _pv_head(pv: str | None) -> str | None:
+    if not pv:
+        return None
+    parts = pv.split()
+    return parts[0] if parts else None
+
+
+def move_evidence(conn: sqlite3.Connection, game_id: int, side: str | None,
+                  policy: str = "chesscom_like_v2") -> dict | None:
+    """Per-move fair-play evidence for the eval-chart overlay.
+
+    Only moves in the quality window (contested, non-forced, piece_count < 28,
+    labeled wc_loss) are listed; each carries the flags that feed the
+    aggregate signals: perfect (wc_loss <= .02), fast_perfect (< 2.5 s),
+    maia_match (played uci == Maia-3 top-1 at the mover's rating pair),
+    in_top3 (played uci heads a multipv 1..3 line), plus spent_ms and the
+    top1-top2 margin (`margin_cp`) for the timing/difficulty view.
+    `burst_spans` marks consecutive fast-perfect runs (>= 2 moves)."""
+    if side not in ("white", "black"):
+        return None
+    pol = conn.execute("SELECT id FROM label_policy WHERE name=?",
+                       (policy,)).fetchone()
+    if not pol:
+        return None
+    rows = conn.execute(
+        """SELECT m.ply, m.uci, m.clock_ms, g.time_class, g.time_control,
+                  pp.piece_count, pp.id AS pid, ml.eval_run_id AS run_id,
+                  ml.wc_before, ml.wc_after, ml.wc_loss, ml.is_only_move
+           FROM move m
+           JOIN move_label ml ON ml.move_id=m.id AND ml.policy_id=?
+           JOIN game g ON g.id=m.game_id AND g.rules='chess'
+           JOIN position pp ON pp.id=m.played_position_id
+           WHERE m.game_id=?
+             AND (CASE WHEN m.ply % 2 = 0 THEN 'white' ELSE 'black' END)=?
+           ORDER BY m.ply""", (pol["id"], game_id, side)).fetchall()
+    if not rows:
+        return {"side": side, "moves": [], "burst_spans": []}
+    pids = [r["pid"] for r in rows]
+    run_ids = sorted({r["run_id"] for r in rows})
+    marks = ",".join("?" * len(pids))
+    rmarks = ",".join("?" * len(run_ids))
+    ev: dict[tuple[int, int, int], tuple] = {}
+    for r in conn.execute(
+            f"""SELECT position_id, eval_run_id, multipv, cp, mate_in, pv
+                FROM evaluation
+                WHERE position_id IN ({marks})
+                  AND eval_run_id IN ({rmarks})
+                  AND multipv BETWEEN 1 AND 3""", (*pids, *run_ids)):
+        ev[(r["position_id"], r["eval_run_id"], r["multipv"])] = (
+            r["cp"], r["mate_in"], r["pv"])
+    # Maia top-1 at the mover's rating pair (mover rating, fallback opponent)
+    ratings = {r["color"]: r["rating"] for r in conn.execute(
+        "SELECT color, rating FROM game_player WHERE game_id=?", (game_id,))}
+    other = "black" if side == "white" else "white"
+    own, opp = ratings.get(side), ratings.get(other)
+    selo = own if own is not None else opp
+    oelo = opp if opp is not None else selo
+    maia: dict[int, str] = {}
+    if selo is not None:
+        for r in conn.execute(
+                f"""SELECT position_id, self_elo, oppo_elo, top1_uci
+                    FROM maia_move WHERE position_id IN ({marks})""", tuple(pids)):
+            if (r["self_elo"], r["oppo_elo"]) == (selo, oelo):
+                maia[r["position_id"]] = r["top1_uci"]
+    moves = [{"ply": r["ply"], "uci": r["uci"], "clock_ms": r["clock_ms"],
+              "time_class": r["time_class"],
+              "time_control": r["time_control"]} for r in rows]
+    _clock_spends(moves)
+    spends = {m["ply"]: m.get("spent_ms") for m in moves}
+    out = []
+    burst_spans, run_start, run_end, run_len = [], None, None, 0
+
+    def close_run() -> None:
+        nonlocal run_start, run_end, run_len
+        if run_len >= 2 and run_start is not None and run_end is not None:
+            burst_spans.append({"from_ply": run_start, "to_ply": run_end,
+                                "length": run_len})
+        run_start, run_end, run_len = None, None, 0
+
+    for r in rows:
+        contested = (r["wc_before"] is not None
+                     and DECISIVE_DIFF <= r["wc_before"] <= 1 - DECISIVE_DIFF)
+        qual = (contested and r["wc_loss"] is not None
+                and r["piece_count"] < 28 and not r["is_only_move"])
+        perfect = bool(qual and r["wc_loss"] <= 0.02)
+        spent = spends.get(r["ply"])
+        fast = bool(perfect and spent is not None and spent < 2500)
+        if fast:
+            if run_start is None:
+                run_start = r["ply"]
+            run_end = r["ply"]
+            run_len += 1
+        else:
+            close_run()
+        if not qual:
+            continue
+        pid, rid = r["pid"], r["run_id"]
+        cp1, mate1, pv1 = ev.get((pid, rid, 1), (None, None, None))
+        cp2, mate2, pv2 = ev.get((pid, rid, 2), (None, None, None))
+        _, _, pv3 = ev.get((pid, rid, 3), (None, None, None))
+        top3 = {_pv_head(pv1), _pv_head(pv2), _pv_head(pv3)}
+        top3.discard(None)
+        margin = (abs(cp1 - cp2) if cp1 is not None and cp2 is not None
+                  and mate1 is None and mate2 is None else None)
+        maia_top = maia.get(pid)
+        out.append({
+            "ply": r["ply"],
+            "wc_loss": round(r["wc_loss"], 4),
+            "spent_ms": spent,
+            "margin_cp": margin,
+            "perfect": perfect,
+            "fast_perfect": fast,
+            "maia_match": bool(maia_top and r["uci"] == maia_top),
+            "in_top3": bool(r["uci"] and r["uci"] in top3),
+            "maia_top1": maia_top,
+        })
+    close_run()
+    return {"side": side, "moves": out, "burst_spans": burst_spans}
