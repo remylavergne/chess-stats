@@ -8,6 +8,7 @@ import {
   type SettingsTestResult,
 } from "@/lib/api";
 import { StatTile } from "@/components/StatTile";
+import { useActivity } from "@/components/ActivityIndicator";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -118,6 +119,17 @@ registerFr({
   "Changing the embed model re-embeds every position on the next refresh (minutes with a local server); old vectors are kept but unused.":
     "Changer le modèle de plongement recalcule toutes les positions au prochain rafraîchissement (quelques minutes avec un serveur local) ; les anciens vecteurs sont conservés mais inutilisés.",
   "Automatic sync": "Synchronisation automatique",
+  "moving the database…": "déplacement de la base…",
+  "creating a new database…": "création d’une nouvelle base…",
+  "database ready": "base prête",
+  "running the storage sweep…": "nettoyage du stockage en cours…",
+  "storage sweep done": "nettoyage du stockage terminé",
+  "deleting account data…": "suppression des données du compte…",
+  "account data deleted": "données du compte supprimées",
+  "creating a backup…": "création d’une sauvegarde…",
+  "backup saved": "sauvegarde enregistrée",
+  "removing the reference sample…": "suppression de l’échantillon de référence…",
+  "reference sample removed": "échantillon de référence supprimé",
   "Fetch + analyze new games automatically": "Récupérer et analyser les nouvelles parties automatiquement",
   "Interval (hours)": "Intervalle (heures)",
   "1–168. Timer restarts on every sync, manual refresh included.":
@@ -329,6 +341,7 @@ function Field({ label, hint, value, onChange, type = "text", placeholder }: {
  * re-points live: copy (VACUUM INTO) or start fresh, old file kept as backup. */
 function DbCard() {
   const t = useT();
+  const activity = useActivity();
   const [db, setDb] = useState<DbLocation | null>(null);
   const [path, setPath] = useState("");
   const [mode, setMode] = useState<"move" | "new">("move");
@@ -345,7 +358,12 @@ function DbCard() {
     if (!path.trim()) return;
     setBusy(true); setErr(null); setMsg(null);
     try {
-      const r = await api.setDbLocation(path.trim(), mode);
+      const r = await activity.run({
+        label: mode === "move"
+          ? t("moving the database…") : t("creating a new database…"),
+        done: t("database ready"),
+        target: { kind: "settings", section: "database" },
+      }, () => api.setDbLocation(path.trim(), mode));
       setMsg(mode === "move"
         ? t("moved — {games} games now at {path}. The old file stays on disk as a backup; delete it when you are sure.",
             { games: r.games, path: r.path })
@@ -422,6 +440,7 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
 }) {
   const t = useT();
   const locale = useLocale();
+  const activity = useActivity();
   const [st, setSt] = useState<PurgeStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -450,7 +469,11 @@ function StorageCard({ days, enabled, embeddings, onDays, onEnabled,
     }
     setBusy(true); setErr(null); setMsg(null);
     try {
-      const r = await api.purgeRun();
+      const r = await activity.run({
+        label: t("running the storage sweep…"),
+        done: t("storage sweep done"),
+        target: { kind: "settings", section: "storage" },
+      }, () => api.purgeRun());
       const bits: string[] = [];
       if (r.games) bits.push(t("coach notes on {count} game{plural}", { count: r.games, plural: r.games === 1 ? "" : "s" }));
       if (r.positions) bits.push(t("embeddings of {count} position{plural}", { count: r.positions.toLocaleString(locale), plural: r.positions === 1 ? "" : "s" }));
@@ -547,6 +570,7 @@ function DangerZoneCard({ user, displayName, onSettingsReset }: {
   const who = displayName ?? user;   // profile name when known — wipe resolves it
   const t = useT();
   const locale = useLocale();
+  const activity = useActivity();
   const [confirm, setConfirm] = useState("");
   const [alsoSettings, setAlsoSettings] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -556,8 +580,11 @@ function DangerZoneCard({ user, displayName, onSettingsReset }: {
   async function wipe() {
     setBusy(true); setErr(null); setDone(null);
     try {
-      const r = await api.wipeAccountData(who,
-        { also_settings: alsoSettings });
+      const r = await activity.run({
+        label: t("deleting account data…"),
+        done: t("account data deleted"),
+        target: { kind: "settings", section: "danger" },
+      }, () => api.wipeAccountData(who, { also_settings: alsoSettings }));
       const n = r.games;
       setDone(t("{n} game{plural} of {user} deleted", {
         n: n.toLocaleString(locale), plural: n === 1 ? "" : "s", user: who,
@@ -612,6 +639,7 @@ function BackupsCard({ enabled, interval, keep, onEnabled, onInterval,
 }) {
   const t = useT();
   const locale = useLocale();
+  const activity = useActivity();
   const [files, setFiles] = useState<BackupFile[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -625,7 +653,11 @@ function BackupsCard({ enabled, interval, keep, onEnabled, onInterval,
   async function runNow() {
     setBusy(true); setErr(null); setMsg(null);
     try {
-      const r = await api.backupRun();
+      const r = await activity.run({
+        label: t("creating a backup…"),
+        done: t("backup saved"),
+        target: { kind: "settings", section: "backups" },
+      }, () => api.backupRun());
       setMsg(t("snapshot saved — {name} ({mb} MB, {n} games)",
         { name: r.name, mb: (r.bytes / 1048576).toFixed(0),
           n: r.games.toLocaleString(locale) })
@@ -733,6 +765,7 @@ function BackupsCard({ enabled, interval, keep, onEnabled, onInterval,
 function ReferencePoolCard() {
   const t = useT();
   const locale = useLocale();
+  const activity = useActivity();
   const [pool, setPool] = useState<ReferencePool | null>(null);
   const [status, setStatus] = useState<ReferenceStatus | null>(null);
   const [armed, setArmed] = useState(false);
@@ -790,7 +823,11 @@ function ReferencePoolCard() {
   async function purgeNow() {
     setBusy(true); setErr(null); setMsg(null);
     try {
-      const r = await api.referencePurge();
+      const r = await activity.run({
+        label: t("removing the reference sample…"),
+        done: t("reference sample removed"),
+        target: { kind: "settings", section: "reference" },
+      }, () => api.referencePurge());
       setMsg(t("{n} reference game(s) removed",
                { n: r.games.toLocaleString(locale) }));
       setArmed(false);
@@ -914,6 +951,7 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
 }) {
   const t = useT();
   const locale = useLocale();
+  const activity = useActivity();
   const [st, setSt] = useState<OpponentWatchStatus | null>(null);
   const [report, setReport] = useState<OpponentClosedReport | null>(null);
   const [busy, setBusy] = useState(false);
@@ -935,6 +973,7 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
     setBusy(true); setErr(null); setMsg(t("checking every opponent account… a few minutes"));
     try {
       const { job_id } = await api.opponentsWatchRun();
+      activity.poke();       // show the sweep chip in the activity dock
       const timer = setInterval(async () => {
         try {
           const j = await api.job(job_id);
@@ -961,6 +1000,7 @@ function OpponentsCard({ enabled, interval, onEnabled, onInterval }: {
     setMsg(t("fetching country flags — one profile read per opponent…"));
     try {
       const { job_id } = await api.opponentsCountriesRun();
+      activity.poke();       // show the flags chip in the activity dock
       const timer = setInterval(async () => {
         try {
           const j = await api.job(job_id);
@@ -1407,14 +1447,14 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName,
         </p>
       </div>
 
-      <div className="lg:grid lg:grid-cols-[190px_minmax(0,1fr)] lg:gap-6 lg:items-start">
+      <div className="lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-6 lg:items-start">
         <nav aria-label={t("Settings sections")}
              className="sticky top-0 z-30 -mx-4 mb-3 flex gap-1 overflow-x-auto border-b bg-background/95 px-4 py-2 backdrop-blur lg:mx-0 lg:mb-0 lg:flex-col lg:overflow-visible lg:rounded-lg lg:border lg:bg-card lg:p-2">
           {SECTIONS.map((sec) => (
             <a key={sec.id} href={`#sec-${sec.id}`}
                onClick={(e) => { e.preventDefault(); jumpToSection(sec.id); }}
                aria-current={activeSection === sec.id ? "true" : undefined}
-               className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-sm transition-colors ${activeSection === sec.id ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}>
+               className={`shrink-0 whitespace-nowrap lg:whitespace-normal rounded-md px-2.5 py-1.5 text-left text-sm transition-colors ${activeSection === sec.id ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}>
               {t(sec.label)}
             </a>
           ))}

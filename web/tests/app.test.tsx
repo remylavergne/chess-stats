@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
   referenceBuild: vi.fn(),
   referenceDismiss: vi.fn(),
   job: vi.fn(),
+  activityActive: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (orig) => {
@@ -203,6 +204,7 @@ beforeEach(() => {
   h.referenceBuild.mockResolvedValue({ job_id: 5, status: "queued", reused: false });
   h.referenceDismiss.mockResolvedValue({ ...refStatus, should_prompt: false, prompt_dismissed: true });
   h.job.mockResolvedValue({ status: "complete", error: null, cursor: null });
+  h.activityActive.mockResolvedValue({ moments: [], jobs: [], recent: [] });
 
   lastMq = null;
   stubMatchMedia(false);
@@ -396,6 +398,69 @@ describe("App shell", () => {
     expect(screen.getByTestId("reference-build-chip")).toBeInTheDocument();
 
     await userEvent.click(within(chip).getByRole("button"));
+    expect(await screen.findByText("SettingsPageStub")).toBeInTheDocument();
+  });
+
+  test("global activity chip shows a running coach moment job across tabs and opens the game", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    h.activityActive.mockResolvedValue({
+      moments: [{
+        kind: "coach_moments", game_id: 42, my_game_no: 42, status: "running",
+        done: 1, total: 3, requested_utc: 1, updated_utc: 2,
+      }],
+      jobs: [],
+    });
+    renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+    const chip = await screen.findByTestId("activity-moment-42");
+    expect(chip).toHaveTextContent("coach moments — game #42");
+    expect(chip).toHaveTextContent("1/3");
+
+    // the chip is app-wide: it survives tab navigation
+    await userEvent.click(screen.getByRole("button", { name: "dashboard" }));
+    expect(await screen.findByText("DashboardPageStub")).toBeInTheDocument();
+    expect(screen.getByTestId("activity-moment-42")).toBeInTheDocument();
+
+    // clicking opens the game in the viewer
+    await userEvent.click(within(chip).getByRole("button"));
+    expect(await screen.findByText("GamePageStub")).toBeInTheDocument();
+    expect(screen.getByTestId("game-id")).toHaveTextContent("42");
+  });
+
+  test("activity bell lists a finished event and navigates to the game detail", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    h.activityActive.mockResolvedValue({
+      moments: [],
+      jobs: [],
+      recent: [{
+        kind: "coach_moments", status: "complete", at: Date.now(),
+        error: null, game_id: 42, my_game_no: 42,
+      }],
+    });
+    renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+    expect(await screen.findByTestId("activity-bell-badge")).toHaveTextContent("1");
+    await userEvent.click(screen.getByTestId("activity-bell"));
+    const row = await screen.findByText("coach moments ready — game #42");
+    await userEvent.click(row);
+    expect(await screen.findByText("GamePageStub")).toBeInTheDocument();
+    expect(screen.getByTestId("game-id")).toHaveTextContent("42");
+  });
+
+  test("activity bell routes a settings job to Settings and the game chip to the game", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    h.activityActive.mockResolvedValue({
+      moments: [],
+      jobs: [],
+      recent: [{
+        kind: "opponent_sweep", job_id: 8, status: "complete",
+        at: Date.now(), error: null, params: {},
+      }],
+    });
+    renderApp();
+    await screen.findByPlaceholderText("opponent / opening…");
+    await userEvent.click(screen.getByTestId("activity-bell"));
+    await userEvent.click(await screen.findByText("opponent check finished"));
     expect(await screen.findByText("SettingsPageStub")).toBeInTheDocument();
   });
 

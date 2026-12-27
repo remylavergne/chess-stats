@@ -5,6 +5,50 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
  ## 2026-12-27
+- **Global activity dock (bottom-right)**:
+  - new `GET /activity/active`: queued/running coach moment generations
+    (`coach_request` rows with live `done`/`total` progress stored in the new
+    `coach_request.progress` column, filled by `generate_moments`' progress
+    callback for manual and auto-coach runs) plus the tracked job kinds
+    (`habit_fit`, `subject_check`, `opponent_sweep`, `country_sweep`); sync
+    and the Lichess reference build keep their dedicated chips.
+  - new `ActivityProvider` / `ActivityIndicator` docked beside the sync chip:
+    polls `/activity/active` (2 s active, 10 s idle, paused when hidden),
+    renders spinner chips with progress bar (`a/b`), survives navigation and
+    reload, click a moment chip to open the game / a job chip to open
+    Settings, raises one-shot ✓/✗ toasts (8 s) read back from
+    `/games/{id}/moments` or `/jobs/{id}`.
+  - `useActivity().run()` wraps blocking long calls in the same dock: game
+    debrief generate/redo, coach report, patterns report, opening
+    explanation, storage sweep, backup, DB move/create, account wipe,
+    reference purge; coach moments, habit fit, subject check, opponent and
+    country sweeps call `poke()` so their chip appears immediately. GamePage
+    "Explain all moments" is now visible bottom-right while it runs, even
+    after leaving the page.
+  - debrief generation now reads « le coach écrit le commentaire de la partie
+    {n} » (chip label + inline placeholder) and its chip/toast carries a game
+    target: leaving the game page and clicking the chip or toast returns to
+    the game detail. Every `run()` action carries a target too (game, coach /
+    patterns / openings tab, settings section) so chips, toasts and bell rows
+    bring you back to the page the action belongs to.
+  - header activity bell (`ActivityBell`, main shell + game page): dropdown
+    with « en cours » (local runs, active moments with progress, active jobs)
+    and « récents » (server `recent` — finished jobs incl. sync + reference
+    build, finished coach moment requests — merged with this session's
+    `run()` events), unseen-count badge persisted in localStorage, rows
+    navigate to game / tab / settings section, click-outside closes.
+  - `GET /activity/active` gains `recent` (20 newest finished events, game
+    numbers resolved in bulk: one owner lookup + `gameno.numbering` per
+    owner).
+  - tests: backend `/activity/active` + recent history + progress + query
+    budget; frontend 25 ActivityProvider/Indicator + 7 ActivityBell tests,
+    App chip/bell navigation tests, GamePage debrief chip test, target tests
+    for Coach / Habits / Openings / Settings pages; i18n EN+FR.
+- **Settings section menu: French label overflow fixed**: the desktop sidebar
+  was 190 px wide with `whitespace-nowrap` links, so « Synchronisation
+  automatique » spilled past the card edge. The column is now 240 px and
+  labels wrap on desktop (`lg:whitespace-normal`) while the mobile strip
+  keeps its horizontal scroll.
 - **Reference sample rebuilt (additive)**: job #140 scanned the full ~600 MB
   dump window (1 834 814 games, 1 029 733 eligible → 4 764 selected with the
   new sampler) and analyzed 4 598 new games in 8 h 53 (16 workers; 166

@@ -442,6 +442,48 @@ export interface SyncStatus {
   new_games: number | null; error: string | null;
 }
 
+/** One coach moment generation in flight (GET /activity/active). */
+export interface ActivityMoment {
+  kind: "coach_moments";
+  game_id: number;
+  my_game_no: number | null;
+  status: "queued" | "running";
+  done: number | null;
+  total: number | null;
+  requested_utc: number;
+  updated_utc: number;
+}
+
+/** One tracked background job in flight (habit_fit, subject_check,
+ * opponent_sweep, country_sweep). */
+export interface ActivityJob {
+  kind: "habit_fit" | "subject_check" | "opponent_sweep" | "country_sweep";
+  job_id: number;
+  status: "queued" | "running";
+  params: Record<string, unknown>;
+  cursor: Record<string, unknown>;
+  started_utc: number | null;
+}
+
+/** One finished event for the activity bell menu. */
+export interface ActivityRecent {
+  kind: "coach_moments" | "habit_fit" | "subject_check"
+    | "opponent_sweep" | "country_sweep" | "fetch" | "reference_build";
+  status: "complete" | "failed" | "cancelled";
+  at: number | null;
+  error: string | null;
+  job_id?: number;
+  game_id?: number;
+  my_game_no?: number | null;
+  params?: Record<string, unknown>;
+}
+
+export interface ActivityResponse {
+  moments: ActivityMoment[];
+  jobs: ActivityJob[];
+  recent: ActivityRecent[];
+}
+
 export interface ProgressWindow {
   from_utc: number; to_utc: number; games: number; analyzed_games: number;
   plies: number; accuracy: number | null; lichess_accuracy: number | null;
@@ -818,6 +860,7 @@ export const api = {
   job: (id: number) => j<{ status: string; error: string | null; cursor: string | null }>(
     `/api/jobs/${id}`),
   syncStatus: () => j<SyncStatus | null>("/api/sync/status"),
+  activityActive: () => j<ActivityResponse>("/api/activity/active"),
   overview: (account: string) =>
     j<Overview>(`/api/dashboard/overview?account=${encodeURIComponent(account)}`),
   platformRatings: (account: string, refresh = false) =>

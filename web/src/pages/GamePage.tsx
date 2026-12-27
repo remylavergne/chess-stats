@@ -21,6 +21,7 @@ import { resultGlyph } from "@/components/viewer/bits";
 import { FairPlayDot } from "@/components/viewer/FairPlayDot";
 import { FairPlayBreakdown } from "@/components/viewer/FairPlayBreakdown";
 import { SubjectCheckPanel } from "@/components/viewer/SubjectCheckPanel";
+import { ActivityBell, useActivity } from "@/components/ActivityIndicator";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
 import { Flag } from "@/components/Flag";
 import { ArrowLeft, ArrowUp, Check, Copy, Download, ExternalLink, ImageDown, Loader2, RefreshCw, ShieldCheck, X } from "lucide-react";
@@ -71,8 +72,9 @@ registerFr({
   // coach's take
   "Coach's take": "L’œil du coach",
   "redo": "refaire",
-  "the coach is writing this game's debrief…":
-    "le coach est en train d’écrire le commentaire de cette partie…",
+  "the coach is writing the comment for game #{n}":
+    "le coach écrit le commentaire de la partie {n}",
+  "debrief ready — game #{n}": "commentaire prêt — partie #{n}",
   "No game-level debrief yet.": "Pas encore de commentaire de partie.",
   Generate: "Générer",
   "what the coach sees": "ce que voit le coach",
@@ -201,6 +203,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
 }) {
   const t = useT();
   const locale = useLocale();
+  const activity = useActivity();
   const [a, setA] = useState<Analysis | null>(null);
   const [debrief, setDebrief] = useState<GameDebrief | null>(null);
   const [moments, setMoments] = useState<Record<number, MomentEntry>>({});
@@ -285,6 +288,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
     try {
       const r = await api.momentsGenerate(gameId);
       setStatus((r.status as Analysis["moment_status"]) ?? "queued");
+      activity.poke();          // light the bottom-right activity chip at once
     } catch (e) { setErr(String(e)); }
   }
 
@@ -400,6 +404,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
                 }}>
           <StarIcon on={!!a.favorited} size={16} />
         </Button>
+        <ActivityBell />
       </div>
 
       {/* action row (second line): two joined clusters - open/analyze,
@@ -467,7 +472,15 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
           <div className="ml-auto flex gap-2">
             {debrief && (
               <Button size="sm" variant="outline" onClick={async () => {
-                const d = await api.coach(gameId, true); setDebrief(d);
+                try {
+                  const n = a?.my_game_no ?? gameId;
+                  const d = await activity.run({
+                    label: t("the coach is writing the comment for game #{n}", { n }),
+                    done: t("debrief ready — game #{n}", { n }),
+                    target: { kind: "game", gameId },
+                  }, () => api.coach(gameId, true));
+                  setDebrief(d);
+                } catch (e) { setErr(String(e)); }
               }}><RefreshCw />{t("redo")}</Button>
             )}
           </div>
@@ -481,12 +494,23 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
             </>
           ) : running ? (
             <p className="text-sm text-muted-foreground animate-pulse">
-              {t("the coach is writing this game's debrief…")}
+              {t("the coach is writing the comment for game #{n}",
+                 { n: a.my_game_no ?? a.game_id })}
             </p>
           ) : (
             <div className="flex items-center gap-3">
               <p className="text-sm text-muted-foreground">{t("No game-level debrief yet.")}</p>
-              <Button size="sm" onClick={async () => setDebrief(await api.coach(gameId, false))}>{t("Generate")}</Button>
+              <Button size="sm" onClick={async () => {
+                try {
+                  const n = a?.my_game_no ?? gameId;
+                  const d = await activity.run({
+                    label: t("the coach is writing the comment for game #{n}", { n }),
+                    done: t("debrief ready — game #{n}", { n }),
+                    target: { kind: "game", gameId },
+                  }, () => api.coach(gameId, false));
+                  setDebrief(d);
+                } catch (e) { setErr(String(e)); }
+              }}>{t("Generate")}</Button>
             </div>
           )}
           <div className="mt-3">

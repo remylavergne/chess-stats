@@ -2,7 +2,7 @@
 // Locks OpeningsPage: loading/error/empty list states, search filtering,
 // list -> detail with exact api args, book-line stepping, opening games,
 // saving a note, explaining (and re-explaining) the opening, and detail errors.
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -41,6 +41,7 @@ vi.mock("@/components/Board", () => ({
 
 import { LangProvider } from "@/lib/i18n";
 import { OpeningsPage } from "@/pages/OpeningsPage";
+import { ActivityIndicator, ActivityProvider } from "@/components/ActivityIndicator";
 
 const at = (d: string) => new Date(`${d}T12:00:00`).getTime();
 
@@ -307,5 +308,40 @@ describe("OpeningsPage", () => {
     await user.click(screen.getByRole("button", { name: /back to openings/ }));
     expect(await screen.findByText("openings — your repertoire, visualised")).toBeInTheDocument();
     expect(screen.getByText("Sicilian Defence")).toBeInTheDocument();
+  });
+
+  test("opening explanation surfaces in the activity dock with the openings tab target", async () => {
+    const user = userEvent.setup();
+    const gen = Promise.withResolvers<OpeningExplainResponse>();
+    h.openingExplain.mockReturnValue(gen.promise);
+    const onNavigate = vi.fn();
+    render(
+      <LangProvider>
+        <ActivityProvider onNavigate={onNavigate}>
+          <OpeningsPage user="alice" onOpen={vi.fn()}
+                        initial={{ eco: "B20", name: "Sicilian Defence" }} />
+          <ActivityIndicator />
+        </ActivityProvider>
+      </LangProvider>,
+    );
+    await screen.findByRole("button", { name: "Explain this opening" });
+    await user.click(screen.getByRole("button", { name: "Explain this opening" }));
+    const local = await screen.findByTestId("activity-local");
+    expect(local).toHaveTextContent("the coach is writing the explanation…");
+    await user.click(within(local).getByRole("button"));
+    expect(onNavigate).toHaveBeenLastCalledWith({ kind: "tab", tab: "openings" });
+
+    await act(async () => {
+      gen.resolve({
+        eco: "B20", name: "Sicilian Defence",
+        body_md: "## Ideas\nDevelop pieces early.",
+        model: "test-model", updated_utc: at("2026-12-20"),
+      });
+      await Promise.resolve();
+    });
+    const toast = await screen.findByTestId("activity-toast");
+    expect(toast).toHaveTextContent("opening explanation ready");
+    await user.click(toast);
+    expect(onNavigate).toHaveBeenLastCalledWith({ kind: "tab", tab: "openings" });
   });
 });

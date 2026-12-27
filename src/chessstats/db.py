@@ -135,6 +135,9 @@ ADDITIVE_V1 = {  # column -> table; safe in-place additions under schema v1
     "opponent_watch": ["last_status_utc INTEGER",
                        # id anchor for rename-resistant tracking (see DDL)
                        "site_id TEXT"],
+    # live moment-generation progress ({"done": n, "total": m}) for the
+    # global activity indicator; NULL when idle
+    "coach_request": ["progress TEXT"],
 }
 
 # tables added to v1 after first release: dev DBs keep their data, fresh
@@ -168,6 +171,7 @@ CREATE TABLE IF NOT EXISTS coach_request (
     game_id       INTEGER PRIMARY KEY REFERENCES game(id),
     status        TEXT NOT NULL CHECK (status IN ('queued','running','done','failed')),
     error         TEXT,
+    progress      TEXT,
     requested_utc INTEGER NOT NULL,
     updated_utc   INTEGER NOT NULL
 );""",

@@ -3,7 +3,7 @@
 // cluster cards, sort control, sample thumbnails opening a game, the
 // cluster → drill queue bridge, re-fit polling, and the pattern report
 // generate/regenerate flows with exact api arguments.
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -46,6 +46,7 @@ vi.mock("@/components/Board", () => ({
 
 import { LangProvider } from "@/lib/i18n";
 import { HabitsPage } from "@/pages/HabitsPage";
+import { ActivityIndicator, ActivityProvider } from "@/components/ActivityIndicator";
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const at = (d: string) => new Date(`${d}T12:00:00`).getTime();
@@ -308,5 +309,32 @@ describe("HabitsPage", () => {
     await user.click(screen.getByRole("button", { name: "Generate deep analysis" }));
     expect(await screen.findByText("Error: report down")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Generate deep analysis" })).toBeEnabled();
+  });
+
+  test("pattern report generation surfaces in the activity dock with the patterns tab target", async () => {
+    const user = userEvent.setup();
+    const gen = Promise.withResolvers<PatternReport>();
+    h.patternReportGenerate.mockReturnValue(gen.promise);
+    const onNavigate = vi.fn();
+    render(
+      <LangProvider>
+        <ActivityProvider onNavigate={onNavigate}>
+          <HabitsPage user="alice" onOpen={vi.fn()} />
+          <ActivityIndicator />
+        </ActivityProvider>
+      </LangProvider>,
+    );
+    await screen.findByText("Piece hanging in the middlegame");
+    await user.click(screen.getByRole("button", { name: "Generate deep analysis" }));
+    const local = await screen.findByTestId("activity-local");
+    expect(local).toHaveTextContent("analyzing patterns…");
+    await user.click(within(local).getByRole("button"));
+    expect(onNavigate).toHaveBeenLastCalledWith({ kind: "tab", tab: "patterns" });
+
+    await act(async () => { gen.resolve(report()); await Promise.resolve(); });
+    const toast = await screen.findByTestId("activity-toast");
+    expect(toast).toHaveTextContent("patterns report ready");
+    await user.click(toast);
+    expect(onNavigate).toHaveBeenLastCalledWith({ kind: "tab", tab: "patterns" });
   });
 });

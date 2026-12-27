@@ -410,11 +410,25 @@ def set_request_status(conn: sqlite3.Connection, game_id: int, status: str,
                        error: str | None = None) -> None:
     now = int(time.time() * 1000)
     conn.execute(
-        """INSERT INTO coach_request(game_id,status,error,requested_utc,updated_utc)
-           VALUES (?,?,?,?,?)
+        """INSERT INTO coach_request(game_id,status,error,progress,requested_utc,updated_utc)
+           VALUES (?,?,?,NULL,?,?)
            ON CONFLICT(game_id) DO UPDATE SET status=excluded.status,
-             error=excluded.error, updated_utc=excluded.updated_utc""",
+             error=excluded.error, updated_utc=excluded.updated_utc,
+             progress=CASE WHEN excluded.status='running'
+                           THEN coach_request.progress ELSE NULL END""",
         (game_id, status, error, now, now))
+    conn.commit()
+
+
+def set_request_progress(conn: sqlite3.Connection, game_id: int,
+                         done: int, total: int) -> None:
+    """Live moment-generation progress (done/total) for an active request;
+    read by GET /activity/active for the global activity indicator."""
+    conn.execute(
+        "UPDATE coach_request SET progress=?, updated_utc=? "
+        "WHERE game_id=? AND status IN ('queued','running')",
+        (json.dumps({"done": int(done), "total": int(total)}),
+         int(time.time() * 1000), game_id))
     conn.commit()
 
 

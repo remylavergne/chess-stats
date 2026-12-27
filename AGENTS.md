@@ -98,18 +98,18 @@
 
 ## Test infrastructure map (keep current)
 
-- **Backend** — 35 `tests/test_*.py`, 676 tests (667 passed / 9 conditional
+- **Backend** — 35 `tests/test_*.py`, 677 tests (668 passed / 9 conditional
   skips). Full: `make test` (~4 min; ~3m55 under coverage). Coverage gate:
   `make coverage` runs `coverage run` with branch coverage + `coverage report`
   and fails under 98 % (`[tool.coverage.report] fail_under = 98` in
-  `pyproject.toml`; measured 98.07 % combined, 7 044 stmts / 76 missed,
-  2 218 branches / 97 partial). Offline by contract: `tests/conftest.py`
+  `pyproject.toml`; measured 98.07 % combined, 7 090 stmts / 76 missed,
+  2 236 branches / 98 partial). Offline by contract: `tests/conftest.py`
   stubs opponent profiles, `CHESSSTATS_EMBED_URL=""` disables embeddings,
   HTTP via `httpx.MockTransport`, subprocess mocked, SQLite only under
   `tmp_path` / memory — never `var/chessstats.db`. Dedicated files:
   `test_maia.py`, `test_explain.py`, `test_llm_config.py`, `test_db.py`,
-  `test_wipe.py`, `test_query_budgets.py` (trace-callback SQL budgets on 33
-  read-endpoint cases / 31 paths + flat query count for `/games` at limit 5
+  `test_wipe.py`, `test_query_budgets.py` (trace-callback SQL budgets on 34
+  read-endpoint cases / 32 paths + flat query count for `/games` at limit 5
   vs 100 and after +60 rows — N+1 guard); transversal set above. Remaining
   uncovered:
   concurrency / defensive lines in `api.py` (95 %) and a few branches in
@@ -117,17 +117,17 @@
 - **Frontend** — vitest 5 + jsdom + RTL 16 + user-event + jest-dom;
   `web/vite.config.ts` (`tests/**/*.test.{ts,tsx}`, env `node`, setup
   `tests/setup.ts` cleanup + localStorage clear, restoreMocks /
-  unstubGlobals). 37 files / 602 tests (~5-7 s): `cd web && npm test`
+  unstubGlobals). 39 files / 643 tests (~5-7 s): `cd web && npm test`
   (`vitest run`), `npm run test:coverage` (v8 + thresholds), `npm run
   test:watch`, `make test-web`; `npx tsc -b` typechecks tests. UI files start
   with `// @vitest-environment jsdom`; partial `@/lib/api` mocks use the
   typed `ApiModule` from `tests/helpers/api.ts`; `api.test.ts` is the
   endpoint contract table. Coverage gate: v8 thresholds 98 lines /
-  96 statements / 87 branches / 94 functions (measured 98.15 / 96.05 /
-  87.77 / 94.49).
+  96 statements / 87 branches / 94 functions (measured 98.08 / 96.00 /
+  87.26 / 94.60).
   `tests/i18n-completeness.test.ts` statically scans `src/`
   for every literal `t("…")` key against the base FR dict + every
-  `registerFr({…})` block (1 069 entries / 1 049 calls), checks non-empty FR
+  `registerFr({…})` block, checks non-empty FR
   values, rejects conflicting FR values registered for the same English key
   (last-wins import-order hazard) and checks call-site `{placeholder}`
   coverage. jsdom limits: React 19 never
@@ -151,14 +151,29 @@
   missing-signal dashes, formatters); fair-play quality gate (`_level`
   requires quality evidence: strict 2 / loose 3 points, timing-only
   outliers stay clear);
-  FairPlayDot level classes + tooltip formatting; EvalChart tick/moment/area
+  FairPlayDot level classes + tooltip formatting; ActivityProvider/Indicator
+  (`/activity/active` polling: coach moment chip with done/total progress
+  bar, tracked job labels, click navigates game/tab/settings via `onNavigate`,
+  one-shot ✓/✗ toasts + 8 s auto-dismiss, local `run()` chip/toast incl.
+  rejection + target click, `poke()`, hidden-tab pause, default no-op
+  outside the provider; App-shell chip persistence across tabs); ActivityBell
+  (unseen badge + seen localStorage, active/recent sections, every job kind
+  label + target, local run lifecycle in-progress → recent + failure, empty
+  state, click-outside close; App-shell bell navigation to game/settings);
+  GamePage debrief wording « le coach écrit le commentaire de la partie #N »
+  + chip/toast target; Coach / Habits / Openings / Settings target pins
+  (tab or settings section); EvalChart tick/moment/area
   colours; ShareCard canvas colours; brilliant MomentCard; Dashboard and
-  DeepAnalysis colour thresholds; backend: `_pgn_termination` optional
+  DeepAnalysis colour thresholds; backend `/activity/active` (active
+  coach_request rows with game number + done/total progress, tracked job
+  kinds included, `fetch` / `reference_build` excluded from active but in
+  `recent`, done rows drop out and progress clears, recent history ordered
+  newest first with fetch/reference rows); backend: `_pgn_termination` optional
   header, `explain.line_to_san`
   PV replay, `coach._move_facts` TEXT pv; exact POV `result` filter,
   language-scoped `debrief`, `q` opponent/opening/ECO, `site` partition,
   `/games` vs `/games/count` parity for every chip and combinations; SQL
-  query budgets / flat `/games` query count (N+1).
+  query budgets / flat `/games` query count (N+1); activity endpoint budget.
 - **No automation outside the agent** — no git hooks, no GitHub test CI
   (web CI only typecheck / build / size). The agent runs the tests per the
   rules above.

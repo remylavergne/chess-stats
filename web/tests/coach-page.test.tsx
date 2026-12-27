@@ -3,7 +3,7 @@
 // generated report + window selection with exact api args, error surfaced
 // on generation failure, latest report with blunders opening games, and
 // past-report selection including the back-to-latest flow.
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -31,6 +31,7 @@ vi.mock("@/lib/api", async (orig) => {
 
 import { LangProvider } from "@/lib/i18n";
 import { CoachPage } from "@/pages/CoachPage";
+import { ActivityIndicator, ActivityProvider } from "@/components/ActivityIndicator";
 
 const at = (d: string) => new Date(`${d}T12:00:00`).getTime();
 
@@ -225,5 +226,34 @@ describe("CoachPage", () => {
     expect(screen.getByText("Latest report")).toBeInTheDocument();
     expect(screen.getByText("Latest prose about your form.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "latest" })).not.toBeInTheDocument();
+  });
+
+  test("report generation surfaces in the activity dock with the coach tab target", async () => {
+    const user = userEvent.setup();
+    const gen = Promise.withResolvers<Report>();
+    h.reportGenerate.mockReturnValue(gen.promise);
+    const onNavigate = vi.fn();
+    render(
+      <LangProvider>
+        <ActivityProvider onNavigate={onNavigate}>
+          <CoachPage user="alice" onOpen={vi.fn()} />
+          <ActivityIndicator />
+        </ActivityProvider>
+      </LangProvider>,
+    );
+    await screen.findByText(
+      "no report yet — pick a window and generate. Takes about a minute.",
+    );
+    await user.click(screen.getByRole("button", { name: "Generate report" }));
+    const local = await screen.findByTestId("activity-local");
+    expect(local).toHaveTextContent("coach is writing the report…");
+    await user.click(within(local).getByRole("button"));
+    expect(onNavigate).toHaveBeenLastCalledWith({ kind: "tab", tab: "coach" });
+
+    await act(async () => { gen.resolve(report()); });
+    const toast = await screen.findByTestId("activity-toast");
+    expect(toast).toHaveTextContent("coach report ready");
+    await user.click(toast);
+    expect(onNavigate).toHaveBeenLastCalledWith({ kind: "tab", tab: "coach" });
   });
 });

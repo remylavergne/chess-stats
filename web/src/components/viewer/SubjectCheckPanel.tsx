@@ -8,6 +8,7 @@ import { registerFr, useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/date";
 import { acknowledgeSubjectCheck, cancelSubjectCheck, getSubjectCheck,
          trackSubjectCheck, useSubjectCheck } from "@/lib/subjectCheck";
+import { useActivity } from "@/components/ActivityIndicator";
 import { ClipboardCheck, ListChecks, Percent, TriangleAlert, X, Loader2, RefreshCw, Star } from "lucide-react";
 
 // FR entries for the subject-check overlay (page-local; shared keys live in
@@ -108,6 +109,7 @@ export function SubjectCheckPanel({ source, username, rating = null, limit = 20,
   limit?: number; onOpenGame?: (id: number) => void; onClose: () => void;
 }) {
   const t = useT();
+  const activity = useActivity();
   const active = useSubjectCheck();
   const mine = active && active.source === source
     && active.username.toLowerCase() === username.toLowerCase() ? active : null;
@@ -126,6 +128,7 @@ export function SubjectCheckPanel({ source, username, rating = null, limit = 20,
       // track even after unmount: the job keeps running server-side and the
       // page spinner reads the store
       trackSubjectCheck({ jobId: r.job_id, source, username, rating, limit });
+      activity.poke();            // light the bottom-right activity chip
       if (!alive.current) return;
       setStarting(false);
     } catch (e) {
@@ -133,7 +136,7 @@ export function SubjectCheckPanel({ source, username, rating = null, limit = 20,
       setStarting(false);
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [source, username, limit, rating]);
+  }, [source, username, limit, rating, activity]);
 
   const loadReport = useCallback(async (jobId: number) => {
     if (reportFor.current === jobId) return;

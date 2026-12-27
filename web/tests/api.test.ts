@@ -108,6 +108,7 @@ const BODY: Row[] = [
   ["refresh", ["me", false], "/api/refresh", "POST", P({ username: "me", analyze: false })],
   ["job", [9], "/api/jobs/9", "GET"],
   ["syncStatus", [], "/api/sync/status", "GET"],
+  ["activityActive", [], "/api/activity/active", "GET"],
   ["overview", ["me"], "/api/dashboard/overview?account=me", "GET"],
   ["platformRatings", ["me"], "/api/dashboard/platform-ratings?account=me&refresh=false", "GET"],
   ["accuracyTrend", ["me"], "/api/dashboard/accuracy?account=me&months=0", "GET"],

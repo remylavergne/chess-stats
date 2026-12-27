@@ -19,6 +19,9 @@ import { Segmented } from "@/components/Segmented";
 import { SyncProvider } from "@/components/SyncIndicator";
 import { ReferencePrompt } from "@/components/ReferencePrompt";
 import { ReferenceBuildIndicator } from "@/components/ReferenceBuildIndicator";
+import {
+  ActivityBell, ActivityIndicator, ActivityProvider, type ActivityTarget,
+} from "@/components/ActivityIndicator";
 import { BrandLogo } from "@/components/BrandLogo";
 import { SiteIcon, SITE_LABEL } from "@/components/SiteIcon";
 import { Button } from "@/components/ui/button";
@@ -394,17 +397,34 @@ export default function App() {
     api.visit(id, user).catch(() => {});
   };
 
+  // activity dock / bell targets: game detail, a settings section, or a tab
+  const navigateActivity = (target: ActivityTarget) => {
+    if (target.kind === "game") { openGame(target.gameId); return; }
+    setGameId(null);
+    if (target.kind === "settings") {
+      setSettingsSection(target.section ?? null);
+      setTab("settings");
+    } else {
+      setSettingsSection(null);
+      setTab(target.tab);
+    }
+  };
+
   // current profile (the login identity may be a handle or the profile name)
   const me = accounts.find((a) => a.display_name === user);
   const noHandles = me != null && !me.chesscom_username && !me.lichess_username;
 
   return (
+    <ActivityProvider onNavigate={navigateActivity}>
     <SyncProvider
       onDoneClick={() => { setGameId(null); setTab("games"); }}
-      extra={<ReferenceBuildIndicator
-        onOpenSettings={() => {
-          setGameId(null); setSettingsSection("reference"); setTab("settings");
-        }} />}>
+      extra={<>
+        <ActivityIndicator />
+        <ReferenceBuildIndicator
+          onOpenSettings={() => {
+            setGameId(null); setSettingsSection("reference"); setTab("settings");
+          }} />
+      </>}>
     <div className="min-h-screen">
       {gameId == null ? (
         <>
@@ -476,6 +496,7 @@ export default function App() {
                 )}
               </SelectContent>
             </Select>
+            <ActivityBell />
             <Select value={themeMode} onValueChange={(v) => setThemeMode(v as ThemeMode)}>
               <SelectTrigger size="sm" aria-label={t("theme")} title={t("theme")}
                 className="gap-1 border-transparent bg-transparent px-2 hover:bg-muted">
@@ -608,5 +629,6 @@ export default function App() {
       <ReferencePrompt />
     </div>
     </SyncProvider>
+    </ActivityProvider>
   );
 }

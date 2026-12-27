@@ -40,6 +40,26 @@ Dates refer to when it shipped (see CHANGELOG.md).
   inline note is gone. *Use: start a refresh, keep browsing, get notified
   and one click from the result.*
 
+## Global activity dock (2026-12-27)
+- **Every slow action shows a bottom-right chip** — coach moments generation
+  (`POST /games/{id}/moments`, live `done/total` progress from
+  `coach_request.progress`), habit fitting, opponent checks, country flag
+  fetches and subject checks are listed by `GET /api/activity/active` and
+  appear as spinner chips in the same bottom-right dock as the sync chip;
+  they survive navigation and reload, carry a progress bar when known, and
+  raise a ✓/✗ toast once finished. Clicking a moments chip reopens the game,
+  a job chip opens Settings. Blocking long calls (game debrief generate/redo,
+  coach report, patterns report, opening explanation, storage sweep, backup,
+  database move/create, account wipe, reference purge) also surface there
+  through `useActivity().run()`, even if you switch tab while they run.
+  A header bell lists running work and the recent event history (finished
+  syncs, reference builds, coach moment requests, jobs and this session's
+  local actions) with an unseen badge; each chip, toast and bell row links
+  back to the game detail, tab or settings section it belongs to — e.g.
+  « le coach écrit le commentaire de la partie 670 » brings you straight
+  back to game 670 from anywhere.
+  *Use: start a long action and leave the page without losing sight of it.*
+
 ## Profiles — create first, link handles later (2026-12-11)
 - **Name-only profile creation** — the login screen creates a profile
   from a name alone (`POST /api/profiles`); a wizard then offers to link

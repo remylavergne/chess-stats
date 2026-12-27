@@ -9,7 +9,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from chessstats import coach, reference, report
+from chessstats import coach, gameno, reference, report
 from chessstats.api import create_app
 from chessstats.db import open_db
 from chessstats.sources.chesscom import ChessComAdapter
@@ -770,6 +770,101 @@ def test_moment_endpoints_and_cache(client, monkeypatch):
         time.sleep(0.2)
     assert calls["n"] == n1  # every moment served from cache
 
+
+def test_activity_active_lists_moments_and_jobs(client, tmp_path):
+    """GET /activity/active: active coach_request rows carry game number and
+    done/total progress; tracked job kinds are included (sync and reference
+    build excluded); finished/done rows drop out and progress is cleared."""
+    import shutil
+    c, db = client
+    copy = tmp_path / "activity.db"
+    shutil.copy(db, copy)
+    c2 = TestClient(create_app(copy, adapter_factory=StubAdapter,
+                               standard_params=FAST_STANDARD,
+                               brilliant_params=FAST_BRILLIANT,
+                               auto_coach=False, start_auto_sync=False))
+    body0 = c2.get("/activity/active").json()
+    assert body0["moments"] == [] and body0["jobs"] == []
+    gid = _analyzed_game(c)["id"]
+    conn = open_db(copy)
+    owner_pid = coach.owner_player_id(conn, gid)
+    expected_no = gameno.number(conn, owner_pid, gid)
+    coach.set_request_status(conn, gid, "queued")
+    coach.set_request_status(conn, gid, "running")
+    coach.set_request_progress(conn, gid, 2, 5)
+    now = int(time.time() * 1000)
+    cur = conn.execute(
+        "INSERT INTO job(kind,status,params,created_utc) VALUES (?,?,?,?)",
+        ("habit_fit", "running", json.dumps({"account": USERNAME, "k": 14}),
+         now))
+    habit_id = cur.lastrowid
+    conn.execute(
+        "INSERT INTO job(kind,status,params,created_utc) VALUES (?,?,?,?)",
+        ("opponent_sweep", "queued", json.dumps({"max_new": 5}), now))
+    fetch_id = conn.execute(
+        "INSERT INTO job(kind,status,params,created_utc) VALUES (?,?,?,?)",
+        ("fetch", "running", json.dumps({"auto": False}), now)).lastrowid
+    ref_id = conn.execute(
+        "INSERT INTO job(kind,status,params,created_utc) VALUES (?,?,?,?)",
+        ("reference_build", "running", json.dumps({"per_band": 500}),
+         now)).lastrowid
+    conn.execute(
+        "INSERT INTO job(kind,status,params,created_utc) VALUES (?,?,?,?)",
+        ("subject_check", "complete", json.dumps({}), now))
+    conn.commit()
+    conn.close()
+
+    r = c2.get("/activity/active")
+    assert r.status_code == 200
+    body = r.json()
+    assert [m["game_id"] for m in body["moments"]] == [gid]
+    m = body["moments"][0]
+    assert m["kind"] == "coach_moments" and m["status"] == "running"
+    assert m["done"] == 2 and m["total"] == 5
+    assert m["my_game_no"] == expected_no
+    kinds = {j["kind"] for j in body["jobs"]}
+    assert kinds == {"habit_fit", "opponent_sweep"}
+    hf = next(j for j in body["jobs"] if j["kind"] == "habit_fit")
+    assert hf["job_id"] == habit_id and hf["params"]["account"] == USERNAME
+    assert hf["status"] == "running"
+
+    # finishing the request clears its progress and drops it from activity
+    conn = open_db(copy)
+    coach.set_request_status(conn, gid, "done")
+    assert coach.get_request_status(conn, gid)["progress"] is None
+    conn.close()
+    body2 = c2.get("/activity/active").json()
+    assert body2["moments"] == []
+    assert {j["kind"] for j in body2["jobs"]} == {"habit_fit", "opponent_sweep"}
+
+    # done/failed jobs are not listed either
+    conn = open_db(copy)
+    conn.execute("UPDATE job SET status='complete' WHERE kind='habit_fit'")
+    conn.execute("UPDATE job SET status='running' WHERE kind='subject_check'")
+    conn.execute("UPDATE job SET status='complete' WHERE id IN (?,?)",
+                 (fetch_id, ref_id))
+    conn.commit()
+    conn.close()
+    body3 = c2.get("/activity/active").json()
+    assert {j["kind"] for j in body3["jobs"]} == {"subject_check", "opponent_sweep"}
+    # finished work appears in the recent history, newest first
+    rec = body3["recent"]
+    assert rec == sorted(rec, key=lambda e: e["at"] or 0, reverse=True)
+    mom_ev = next(e for e in rec if e["kind"] == "coach_moments"
+                  and e["game_id"] == gid)
+    assert mom_ev["status"] == "complete"
+    assert mom_ev["my_game_no"] == expected_no
+    hf_ev = next(e for e in rec if e["kind"] == "habit_fit"
+                 and e["job_id"] == habit_id)
+    assert hf_ev["status"] == "complete" and hf_ev["params"]["account"] == USERNAME
+    # sync and reference build keep their own chips but still feed the bell
+    fetch_ev = next(e for e in rec if e["kind"] == "fetch"
+                    and e["job_id"] == fetch_id)
+    ref_ev = next(e for e in rec if e["kind"] == "reference_build"
+                  and e["job_id"] == ref_id)
+    assert fetch_ev["status"] == "complete"
+    assert ref_ev["status"] == "complete"
+    assert ref_ev["params"] == {"per_band": 500}
 
 def test_significant_moments_kinds(client):
     """moments = brilliants (unconditional) + the MAX_MOMENTS costliest

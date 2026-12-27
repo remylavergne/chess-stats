@@ -14,6 +14,7 @@ import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/date";
 import { usePersistentState } from "@/lib/store";
 import { AlertTriangle, ArrowRight, Clock, Layers, LayoutGrid, RefreshCw } from "lucide-react";
+import { useActivity } from "@/components/ActivityIndicator";
 
 type Tx = (en: string, vars?: Record<string, string | number>) => string;
 
@@ -33,6 +34,7 @@ registerFr({
   "The configured chat model reads the stats below — every cluster's accuracy, error rate and the engine alternatives to your worst moves — and writes where your mistakes come from and how to drill them. One analysis over all your analyzed games; takes about a minute.":
     "Le modèle de chat configuré lit les statistiques ci-dessous — pour chaque groupe, la précision, le taux d’erreur et les alternatives du moteur à vos pires coups — puis écrit d’où viennent vos erreurs et comment les travailler. Une seule analyse sur toutes vos parties analysées ; environ une minute.",
   "analyzing patterns…": "analyse des habitudes…",
+  "patterns report ready": "rapport sur les habitudes prêt",
   "Generate deep analysis": "Lancer l’analyse approfondie",
   // coach pattern report — stored report
   "Pattern report": "Rapport d’habitudes",
@@ -144,13 +146,20 @@ function PatternReportCard({ user, report, onGenerated }: {
 }) {
   const t = useT();
   const locale = useLocale();
+  const activity = useActivity();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   async function generate(regenerate: boolean) {
     setBusy(true); setErr(null);
-    try { onGenerated(await api.patternReportGenerate(user, regenerate)); }
-    catch (e) { setErr(String(e)); }
+    try {
+      const r = await activity.run({
+        label: t("analyzing patterns…"),
+        done: t("patterns report ready"),
+        target: { kind: "tab", tab: "patterns" },
+      }, () => api.patternReportGenerate(user, regenerate));
+      onGenerated(r);
+    } catch (e) { setErr(String(e)); }
     finally { setBusy(false); }
   }
 
@@ -293,6 +302,7 @@ export function HabitsPage({ user, onOpen, onGoDrills }: {
 }) {
   const t = useT();
   const locale = useLocale();
+  const activity = useActivity();
   const [ov, setOv] = useState<PatternsOverview | null>(null);
   const [report, setReport] = useState<PatternReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -312,6 +322,7 @@ export function HabitsPage({ user, onOpen, onGoDrills }: {
     setFitting(true); setFitErr(null);
     try {
       const start = await api.habitFit(user);
+      activity.poke();            // show the habit_fit chip right away
       for (let i = 0; i < 200; i++) {
         const j = await api.job(start.job_id);
         if (j.status === "complete") { load(); return; }

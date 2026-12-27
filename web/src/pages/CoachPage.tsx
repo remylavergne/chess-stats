@@ -9,6 +9,7 @@ import { Md } from "@/components/markdown";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/date";
 import { RefreshCw } from "lucide-react";
+import { useActivity } from "@/components/ActivityIndicator";
 
 const DAY_OPTS = [7, 30, 90];
 
@@ -26,6 +27,8 @@ registerFr({
   "analyzing…": "analyse…",
   "regenerate": "régénérer",
   "Generate report": "Générer le rapport",
+  "coach is writing the report…": "le coach rédige le rapport…",
+  "coach report ready": "rapport du coach prêt",
   // how to read this
   "what the model sees": "ce que voit le modèle",
   "a stats snapshot for the window you picked: results, rating and accuracy (this window vs the one before), your best/worst situation patterns and openings, phase and clock breakdowns, and your costliest window blunders with the engine's alternatives — never raw move lists; the writing model is whatever you configured in Settings.":
@@ -86,6 +89,7 @@ export function CoachPage({ user, onOpen }: {
 }) {
   const t = useT();
   const locale = useLocale();
+  const activity = useActivity();
   const [rep, setRep] = useState<Report | null>(null);
   const [hist, setHist] = useState<HistoryItem[]>([]);
   const [sel, setSel] = useState<number | null>(null);
@@ -101,7 +105,12 @@ export function CoachPage({ user, onOpen }: {
   async function generate() {
     setBusy(true); setErr(null);
     try {
-      setRep(await api.reportGenerate(user, days));
+      const r = await activity.run({
+        label: t("coach is writing the report…"),
+        done: t("coach report ready"),
+        target: { kind: "tab", tab: "coach" },
+      }, () => api.reportGenerate(user, days));
+      setRep(r);
       setSel(null);
       api.reportHistory(user).then(setHist).catch(() => {});
     } catch (e) {

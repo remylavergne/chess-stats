@@ -103,6 +103,7 @@ def test_query_budgets(client, sql_log):
         ("/drills/queue", {**account, "limit": 20}, 7),      # 5
         ("/report/latest", account, 7),                      # 5
         ("/report/history", account, 7),                     # 5
+        ("/activity/active", None, 6),                       # 4
     ]
     failures = []
     for path, params, budget in cases:

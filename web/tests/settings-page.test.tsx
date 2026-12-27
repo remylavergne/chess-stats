@@ -78,6 +78,7 @@ vi.mock("@/lib/api", async (orig) => {
 
 import { LangProvider } from "@/lib/i18n";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { ActivityIndicator, ActivityProvider } from "@/components/ActivityIndicator";
 
 const at = (d: string) => new Date(`${d}T12:00:00`).getTime();
 
@@ -1513,5 +1514,40 @@ describe("SettingsPage chat model, embeddings and usage", () => {
     expect(await screen.findByText("lang denied")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Réglages" })).not.toBeInTheDocument();
+  });
+
+  test("backup run surfaces in the activity dock with the backups settings target", async () => {
+    const user = userEvent.setup();
+    const run = Promise.withResolvers<BackupRunResult>();
+    h.backupRun.mockReturnValue(run.promise);
+    const onNavigate = vi.fn();
+    render(
+      <LangProvider>
+        <ActivityProvider onNavigate={onNavigate}>
+          <SettingsPage user="alice" onAccounts={vi.fn()} onRenamed={vi.fn()} />
+          <ActivityIndicator />
+        </ActivityProvider>
+      </LangProvider>,
+    );
+    await screen.findByText("Settings");
+    await user.click(screen.getByRole("button", { name: "Back up now" }));
+    const local = await screen.findByTestId("activity-local");
+    expect(local).toHaveTextContent("creating a backup…");
+    await user.click(within(local).getByRole("button"));
+    expect(onNavigate).toHaveBeenLastCalledWith(
+      { kind: "settings", section: "backups" });
+
+    await act(async () => {
+      run.resolve({
+        name: "chess-2026-12-21.db", utc: at("2026-12-21"),
+        bytes: 4 * 1048576, games: 1300, pruned: ["old.db"],
+      } satisfies BackupRunResult);
+      await Promise.resolve();
+    });
+    const toast = await screen.findByTestId("activity-toast");
+    expect(toast).toHaveTextContent("backup saved");
+    await user.click(toast);
+    expect(onNavigate).toHaveBeenLastCalledWith(
+      { kind: "settings", section: "backups" });
   });
 });

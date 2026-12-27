@@ -1276,7 +1276,12 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             w = open_db(str(current_db()))
             try:
                 coach.set_request_status(w, game_id, "running")
-                coach.generate_moments(w, game_id, force=force)
+
+                def progress(done: int, total: int, _ply: int) -> None:
+                    coach.set_request_progress(w, game_id, done, total)
+
+                coach.generate_moments(w, game_id, force=force,
+                                       progress_cb=progress)
                 coach.set_request_status(w, game_id, "done")
             except Exception as e:
                 try:
@@ -2332,6 +2337,92 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             raise HTTPException(404, "job not found")
         return j
 
+    @app.get("/activity/active")
+    def activity_active(conn: sqlite3.Connection = Depends(get_conn)) -> dict:
+        """Queued/running background work for the global activity chip dock
+        (coach moment generations with live done/total progress + the tracked
+        job kinds), plus `recent` — the newest finished events for the
+        activity bell menu. Sync (`fetch`) and the Lichess reference build
+        keep their own chips; their finished rows also appear in `recent`."""
+        def game_numbers(game_ids: set[int]) -> dict[int, int]:
+            ids = sorted(game_ids)
+            if not ids:
+                return {}
+            q = ",".join("?" * len(ids))
+            owners: dict[int, int] = {}
+            for r in conn.execute(
+                    f"""SELECT gp.game_id, gp.player_id FROM game_player gp
+                          JOIN player p ON p.id = gp.player_id
+                         WHERE p.account_id IS NOT NULL
+                           AND gp.game_id IN ({q})""", ids):
+                owners.setdefault(r["game_id"], r["player_id"])
+            by_owner: dict[int, dict[int, int]] = {}
+            out: dict[int, int] = {}
+            for gid, pid in owners.items():
+                if pid not in by_owner:
+                    by_owner[pid] = gameno.numbering(conn, pid)
+                n = by_owner[pid].get(gid)
+                if n is not None:
+                    out[gid] = n
+            return out
+
+        jobs_out = []
+        for r in conn.execute(
+                "SELECT id, kind, status, params, cursor, started_utc "
+                "FROM job WHERE status IN ('queued','running') AND kind IN "
+                "('habit_fit','subject_check','opponent_sweep','country_sweep') "
+                "ORDER BY id").fetchall():
+            params = json.loads(r["params"]) if r["params"] else {}
+            cursor = json.loads(r["cursor"]) if r["cursor"] else {}
+            jobs_out.append({"kind": r["kind"], "job_id": r["id"],
+                             "status": r["status"], "params": params,
+                             "cursor": cursor, "started_utc": r["started_utc"]})
+        active_rows = conn.execute(
+            """SELECT cr.game_id, cr.status, cr.progress,
+                      cr.requested_utc, cr.updated_utc
+                 FROM coach_request cr
+                WHERE cr.status IN ('queued','running')
+                ORDER BY cr.requested_utc""").fetchall()
+        active_nums = game_numbers({r["game_id"] for r in active_rows})
+        moments_out = []
+        for r in active_rows:
+            prog = json.loads(r["progress"]) if r["progress"] else {}
+            moments_out.append({
+                "kind": "coach_moments", "game_id": r["game_id"],
+                "my_game_no": active_nums.get(r["game_id"]),
+                "status": r["status"],
+                "done": prog.get("done"), "total": prog.get("total"),
+                "requested_utc": r["requested_utc"],
+                "updated_utc": r["updated_utc"]})
+
+        recent: list[dict] = []
+        for r in conn.execute(
+                "SELECT id, kind, status, params, error, "
+                "COALESCE(finished_utc, started_utc, created_utc) AS at "
+                "FROM job WHERE status IN ('complete','failed','cancelled') "
+                "AND kind IN ('fetch','reference_build','habit_fit',"
+                "'subject_check','opponent_sweep','country_sweep') "
+                "ORDER BY at DESC LIMIT 20").fetchall():
+            recent.append({
+                "kind": r["kind"], "job_id": r["id"], "status": r["status"],
+                "params": json.loads(r["params"]) if r["params"] else {},
+                "error": r["error"], "at": r["at"]})
+        recent_moments = conn.execute(
+            """SELECT game_id, status, error, updated_utc
+                 FROM coach_request
+                WHERE status IN ('done','failed')
+                ORDER BY updated_utc DESC LIMIT 20""").fetchall()
+        recent_nums = game_numbers({r["game_id"] for r in recent_moments})
+        for r in recent_moments:
+            recent.append({
+                "kind": "coach_moments", "game_id": r["game_id"],
+                "my_game_no": recent_nums.get(r["game_id"]),
+                "status": "complete" if r["status"] == "done" else "failed",
+                "error": r["error"], "at": r["updated_utc"]})
+        recent.sort(key=lambda e: e["at"] or 0, reverse=True)
+        return {"moments": moments_out, "jobs": jobs_out,
+                "recent": recent[:20]}
+
     @app.get("/sync/status")
     def sync_status(conn: sqlite3.Connection = Depends(get_conn)) -> Optional[dict]:
         """Latest fetch job (manual or auto), summarized for the games-page
@@ -2533,7 +2624,12 @@ def create_app(db_path: str | Path = DEFAULT_DB,
                 try:
                     coach.generate_debrief(w, gid, "chesscom_like_v2")
                     if coach.moments_to_narrate(w, gid, pol_id, run_id):
-                        coach.generate_moments(w, gid, "chesscom_like_v2")
+                        def progress(done: int, total: int, _ply: int,
+                                     _w=w, _gid=gid) -> None:
+                            coach.set_request_progress(_w, _gid, done, total)
+
+                        coach.generate_moments(w, gid, "chesscom_like_v2",
+                                               progress_cb=progress)
                     coach.set_request_status(w, gid, "done")
                     consecutive = 0
                 except Exception as e:

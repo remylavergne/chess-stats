@@ -13,6 +13,7 @@ import type { ApiModule } from "./helpers/api";
 import type {
   Analysis, FairPlay, GameDebrief, MomentEntry, MomentMark, Move,
 } from "@/lib/api";
+import { ActivityIndicator, ActivityProvider } from "@/components/ActivityIndicator";
 
 const h = vi.hoisted(() => ({
   analysis: vi.fn(),
@@ -1006,6 +1007,34 @@ describe("GamePage coach debrief", () => {
     expect(screen.queryByText("Game flow")).toBeNull();
   });
 
+  test("debrief run shows the activity chip with the game number and navigates back to the game", async () => {
+    let resolveCoach!: (v: GameDebrief) => void;
+    h.coach.mockImplementationOnce(() => new Promise<GameDebrief>((r) => {
+      resolveCoach = r;
+    }));
+    const onNavigate = vi.fn();
+    render(
+      <LangProvider>
+        <ActivityProvider onNavigate={onNavigate}>
+          <GamePage gameId={12} user="alice" onBack={() => {}} focusPly={null} />
+          <ActivityIndicator />
+        </ActivityProvider>
+      </LangProvider>,
+    );
+    await screen.findByRole("heading", { name: "Game #7" });
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    const local = await screen.findByTestId("activity-local");
+    expect(local).toHaveTextContent("the coach is writing the comment for game #7");
+    fireEvent.click(within(local).getByRole("button"));
+    expect(onNavigate).toHaveBeenLastCalledWith({ kind: "game", gameId: 12 });
+
+    await act(async () => { resolveCoach(DEBRIEF); await Promise.resolve(); });
+    const toast = await screen.findByTestId("activity-toast");
+    expect(toast).toHaveTextContent("debrief ready — game #7");
+    fireEvent.click(toast);
+    expect(onNavigate).toHaveBeenLastCalledWith({ kind: "game", gameId: 12 });
+  });
+
   test("a debrief ply chip opens PlyPeek; Show on chart closes it and focuses the ply", async () => {
     h.analysis.mockResolvedValue(analysis({ debrief: DEBRIEF }));
     await loaded();
@@ -1064,7 +1093,7 @@ describe("GamePage coach debrief", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 
     expect(screen.getByRole("heading", { name: "Game #7" })).toBeInTheDocument();
-    expect(screen.getByText("the coach is writing this game's debrief…")).toBeInTheDocument();
+    expect(screen.getByText("the coach is writing the comment for game #7")).toBeInTheDocument();
     expect(screen.getByText("coach is writing the explanations… (1/2)")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Generate" })).toBeNull();
 
@@ -1073,7 +1102,7 @@ describe("GamePage coach debrief", () => {
     expect(h.moments).toHaveBeenCalledTimes(1);
     expect(h.moments).toHaveBeenCalledWith(12);
     expect(h.coachCached).not.toHaveBeenCalled();
-    expect(screen.getByText("the coach is writing this game's debrief…")).toBeInTheDocument();
+    expect(screen.getByText("the coach is writing the comment for game #7")).toBeInTheDocument();
 
     // second tick: moments land done, coach debrief is picked up
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });

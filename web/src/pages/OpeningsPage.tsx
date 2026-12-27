@@ -11,6 +11,7 @@ import { Board } from "@/components/Board";
 import { Md } from "@/components/markdown";
 import { StatTile } from "@/components/StatTile";
 import { OpeningRepeatPeek, RepeatThumb, repeatColor } from "@/components/viewer/OpeningMistake";
+import { useActivity } from "@/components/ActivityIndicator";
 import {
   ArrowLeft, Swords, TrendingUp, AlertTriangle, Target, Sparkles,
   NotebookPen, ChevronLeft, ChevronRight, ExternalLink, RefreshCw,
@@ -50,6 +51,7 @@ registerFr({
   "Explain this opening to understand its ideas and your mistake in plain words.":
     "faites expliquer cette ouverture pour comprendre ses idées et votre erreur en langage simple.",
   "the coach is writing the explanation…": "le coach rédige l’explication…",
+  "opening explanation ready": "explication de l’ouverture prête",
   "no explanation yet": "pas encore d’explication",
   "your documentation": "votre documentation",
   "Write what you learn about this opening — it stays in your library with the line and the explanation.":
@@ -216,6 +218,7 @@ function OpeningDetailView({ user, eco, name, onOpen, onBack }: {
   onBack: () => void;
 }) {
   const t = useT();
+  const activity = useActivity();
   const [d, setD] = useState<OpeningDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [track, setTrack] = useState<"book" | "game">("book");
@@ -301,7 +304,11 @@ function OpeningDetailView({ user, eco, name, onOpen, onBack }: {
     setExplaining(true);
     setExplErr(null);
     try {
-      const r = await api.openingExplain(user, eco, name, regenerate);
+      const r = await activity.run({
+        label: t("the coach is writing the explanation…"),
+        done: t("opening explanation ready"),
+        target: { kind: "tab", tab: "openings" },
+      }, () => api.openingExplain(user, eco, name, regenerate));
       setD((prev) => prev && {
         ...prev,
         doc: {
