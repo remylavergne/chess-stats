@@ -26,6 +26,8 @@ registerFr({
     "Côtés joueurs par bande de 200 Elo (part de la référence Lichess entre parenthèses).",
   "The reference pool is your analyzed games plus a Lichess open-database sample: 500 real-time games per 200-Elo band from 400 up (bullet and daily excluded).":
     "Le pool de référence est tes parties analysées plus un échantillon de la base ouverte Lichess : 500 parties temps réel par bande de 200 Elo dès 400 (bullet et daily exclus).",
+  "Self-check: {pct}% of reference sides would be flagged ({n} / {total}) — the pool mostly stays clear under its own thresholds.":
+    "Auto-contrôle : {pct} % des côtés de la référence seraient signalés ({n} / {total}) — le pool reste majoritairement sans alerte sous ses propres seuils.",
   "game(s) analyzed": "partie(s) analysée(s)",
   "no flags": "sans alerte",
   "worth a second look": "à regarder",
@@ -221,6 +223,16 @@ export function FairPlayPage({ user, onOpen }:
               </span>
             ))}
           </div>
+          {flagged.reference_self_check
+            && flagged.reference_self_check.judgeable > 0 && (
+            <p data-testid="reference-self-check" className="mt-2 text-xs text-muted-foreground">
+              {t("Self-check: {pct}% of reference sides would be flagged ({n} / {total}) — the pool mostly stays clear under its own thresholds.", {
+                pct: (flagged.reference_self_check.share * 100).toFixed(1),
+                n: flagged.reference_self_check.non_clear.toLocaleString(locale),
+                total: flagged.reference_self_check.judgeable.toLocaleString(locale),
+              })}
+            </p>
+          )}
         </details>
       )}
 

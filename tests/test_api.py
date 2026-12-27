@@ -1145,7 +1145,15 @@ def test_fairplay_flagged_contract(client):
     c, _ = client
     body = c.get("/fairplay/flagged", params={"account": USERNAME}).json()
     assert set(body) == {"counts", "self_counts", "flagged",
-                         "reference_slots", "reference"}
+                         "reference_slots", "reference",
+                         "reference_self_check"}
+    sc = body["reference_self_check"]
+    assert set(sc) == {"slots", "judgeable", "unknown", "clear",
+                       "non_clear", "watch", "suspicious",
+                       "highly_suspicious", "share"}
+    assert sc["judgeable"] == sc["slots"] - sc["unknown"]
+    assert sc["non_clear"] == (sc["watch"] + sc["suspicious"]
+                               + sc["highly_suspicious"])
     assert set(body["counts"]) == {"clear", "watch", "suspicious",
                                    "highly_suspicious", "unknown"}
     assert set(body["self_counts"]) == set(body["counts"])
@@ -1185,6 +1193,7 @@ def test_fairplay_flagged_summary(client):
     body = c.get("/fairplay/flagged",
                  params={"account": USERNAME, "summary": "1"}).json()
     assert body["flagged"] == []
+    assert body["reference_self_check"] is None
     assert set(body["counts"]) == {"clear", "watch", "suspicious",
                                    "highly_suspicious", "unknown"}
     assert set(body["self_counts"]) == set(body["counts"])

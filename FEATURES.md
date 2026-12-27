@@ -319,8 +319,10 @@ Dates refer to when it shipped (see CHANGELOG.md).
   analyzed games, the database carries a sample of the public Lichess
   games dump (CC0) — 500 games per 200-Elo
   band from 400 up (top band 2400+), real-time rated only (blitz/rapid;
-  bullet and daily excluded), time-class balanced, bots / custom-start /
-  clockless games skipped. Reference games are marked `is_reference` (never
+  bullet and daily excluded), time-class balanced (and rating bands prefer
+  same-cadence peers when enough exist), bots / custom-start / short (<30
+  plies) / large rating-gap (>400 Elo) games skipped, uniform hash-ordered
+  pick with ≤5 games per player. Reference games are marked `is_reference` (never
   attached to your profile, never shown in your lists or stats) and
   engine-analyzed with the same standard pass; the fair-play page shows
   the pool per band and how much came from the sample. Proposed on first

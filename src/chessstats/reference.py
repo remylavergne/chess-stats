@@ -21,6 +21,8 @@ CLI (run from the repo root, long-running Stockfish work):
 from __future__ import annotations
 
 import argparse
+import hashlib
+import heapq
 import io
 import json
 import os
@@ -69,6 +71,14 @@ ALLOWED_CLASSES = SLOW_CLASSES + FAST_CLASSES
 
 PER_BAND = 500            # games per band
 MAX_COMPRESSED_BYTES = 600_000_000   # ~1 GB PGN prefix of one monthly dump
+# Sample-quality guards (applied in `game_meta` before any Stockfish work):
+# short games rarely produce enough contested moves to judge a side, and a
+# huge rating gap pairs a band's players with opponents far outside it.
+MIN_PLIES = 30
+MAX_RATING_GAP = 400
+# A single prolific player must not dominate a band: at most this many of
+# their games enter the final sample.
+MAX_GAMES_PER_PLAYER = 5
 # Reference metadata lives inside the shared app_config JSON under this key,
 # leaving every unrelated setting untouched.
 META_KEY = "fairplay_reference"
@@ -240,10 +250,12 @@ def iter_blocks(lines: Iterable[str]) -> Iterable[str]:
 
 
 def game_meta(block: str, self_handles: Iterable[str] = ()) -> Optional[dict]:
-    """Cheap header-only filter: returns {id, bands, cls} for an eligible
-    reference game, None otherwise. Rejects bots, custom start positions,
-    non-standard variants, daily/bullet/unknown time controls, games without
-    clocks, out-of-range ratings and games involving a session self handle."""
+    """Cheap header-only filter: returns {id, bands, cls, players} for an
+    eligible reference game, None otherwise. Rejects bots, custom start
+    positions, non-standard variants, daily/bullet/unknown time controls,
+    games without clocks, out-of-range ratings, games shorter than MIN_PLIES,
+    games whose two ratings differ by more than MAX_RATING_GAP, and games
+    involving a session self handle."""
     if _header(block, "wtitle") == "BOT" or _header(block, "btitle") == "BOT":
         return None
     if _SETUP_RE.search(block) is not None:
@@ -267,6 +279,10 @@ def game_meta(block: str, self_handles: Iterable[str] = ()) -> Optional[dict]:
         return None
     if "[%clk" not in block:
         return None
+    if block.count("[%clk") < MIN_PLIES:
+        return None
+    if wr is not None and br is not None and abs(wr - br) > MAX_RATING_GAP:
+        return None
     bands = sorted({b for b in (band_index(wr), band_index(br))
                     if b is not None})
     if not bands:
@@ -275,27 +291,54 @@ def game_meta(block: str, self_handles: Iterable[str] = ()) -> Optional[dict]:
     if not gid:
         return None
     cls = "slow" if tc_class in SLOW_CLASSES else "fast"
-    return {"id": gid, "bands": bands, "cls": cls}
+    return {"id": gid, "bands": bands, "cls": cls,
+            "players": (white.lower(), black.lower())}
+
+
+def _priority(gid: str) -> int:
+    """Stable pseudo-random ordering key for a game id: uniform across the
+    scanned dump whatever the file order, no RNG state to reproduce."""
+    return int.from_bytes(hashlib.sha1(gid.encode("utf-8")).digest()[:8], "big")
 
 
 class Sampler:
-    """Streaming quota selector: per 200-Elo band, up to `per_band` games,
-    preferring up to half from the slow classes (rapid/classical); a band
-    that cannot fill its slow quota is topped up with blitz."""
+    """Uniform hash-ordered quota selector: every eligible game gets a
+    deterministic pseudo-random priority (sha1 of its id) and each band pool
+    keeps the lowest-priority candidates up to its quota — so the final
+    sample is a uniform subset of the *scanned* dump window, not simply the
+    first games in file order. Per 200-Elo band: up to `per_band` games,
+    preferring up to half from the slow classes (rapid/classical), topped up
+    with blitz when the slow quota cannot be filled. A player can contribute
+    at most MAX_GAMES_PER_PLAYER selected games. Pools keep twice their quota
+    so the cap can skip a prolific player without leaving a band short."""
 
     def __init__(self, per_band: int = PER_BAND,
                  self_handles: Iterable[str] = ()) -> None:
         self.per_band = per_band
         self.slow_quota = per_band // 2
+        self._slow_cap = max(self.slow_quota, 0) * 2
+        self._fast_cap = max(per_band, 0) * 2
         self._self = tuple(self_handles or ())
-        self._slow: list[list[tuple[str, str]]] = [[] for _ in BANDS]
-        self._fast: list[list[tuple[str, str]]] = [[] for _ in BANDS]
+        # max-heaps by priority (`-priority` first): heap[0] is the worst
+        # candidate kept, the one a better offer replaces
+        self._slow: list[list[tuple]] = [[] for _ in BANDS]
+        self._fast: list[list[tuple]] = [[] for _ in BANDS]
         self._seen: set[str] = set()
         self.scanned = 0
         self.eligible = 0
 
+    def _keep(self, heap: list[tuple], cap: int, entry: tuple) -> None:
+        if cap <= 0:
+            return
+        if len(heap) < cap:
+            heapq.heappush(heap, entry)
+        elif entry[0] > heap[0][0]:      # smaller priority than the worst kept
+            heapq.heapreplace(heap, entry)
+
     def offer(self, block: str) -> bool:
-        """Consider one PGN block; returns True when every band is full."""
+        """Consider one PGN block; returns True when every band has enough
+        candidates to fill its quota (the caller keeps scanning anyway to
+        keep the hash selection uniform over the whole window)."""
         self.scanned += 1
         meta = game_meta(block, self._self)
         if meta is None:
@@ -305,11 +348,13 @@ class Sampler:
             return self.done()
         self._seen.add(gid)
         self.eligible += 1
-        store = self._slow if meta["cls"] == "slow" else self._fast
-        limit = self.slow_quota if meta["cls"] == "slow" else self.per_band
+        prio = _priority(gid)
+        entry = (-prio, gid, block, meta["players"])
+        slow = meta["cls"] == "slow"
+        store = self._slow if slow else self._fast
+        cap = self._slow_cap if slow else self._fast_cap
         for b in meta["bands"]:
-            if len(store[b]) < limit:
-                store[b].append((gid, block))
+            self._keep(store[b], cap, entry)
         return self.done()
 
     def done(self) -> bool:
@@ -319,15 +364,41 @@ class Sampler:
                    and len(self._fast[i]) >= need_fast
                    for i in range(len(BANDS)))
 
+    @staticmethod
+    def _best_first(heap: list[tuple]) -> list[tuple]:
+        # entry[0] is -priority: best (lowest priority) = largest -priority
+        return sorted(heap, key=lambda e: (-e[0], e[1]))
+
     def selected(self) -> list[str]:
         """Final deduplicated PGN blocks: per band slow first, topped up with
-        blitz to per_band."""
+        blitz to per_band, each player capped at MAX_GAMES_PER_PLAYER."""
         picked: dict[str, str] = {}
+        per_player: dict[str, int] = {}
+
+        def admit(entry: tuple) -> bool:
+            _, gid, block, players = entry
+            if gid in picked:
+                return True
+            for name in players:
+                if per_player.get(name, 0) >= MAX_GAMES_PER_PLAYER:
+                    return False
+            picked[gid] = block
+            for name in players:
+                per_player[name] = per_player.get(name, 0) + 1
+            return True
+
         for i in range(len(BANDS)):
-            slow = self._slow[i][: self.slow_quota]
-            need = self.per_band - len(slow)
-            for gid, block in slow + self._fast[i][:need]:
-                picked.setdefault(gid, block)
+            chosen = 0
+            for entry in self._best_first(self._slow[i]):
+                if chosen >= self.slow_quota:
+                    break
+                if admit(entry):
+                    chosen += 1
+            for entry in self._best_first(self._fast[i]):
+                if chosen >= self.per_band:
+                    break
+                if admit(entry):
+                    chosen += 1
         return list(picked.values())
 
     def band_counts(self) -> list[dict]:
@@ -368,9 +439,10 @@ def sample_from_dump(*, per_band: int = PER_BAND, month: Optional[str] = None,
         got = download_slice(url, max_bytes, tmp, progress=on_download)
         say(f"downloaded {got / 1e6:.0f} MB of {month} dump (prefix)")
         sampler = Sampler(per_band=per_band, self_handles=self_handles)
+        # scan the whole downloaded window: the hash-ordered selection must
+        # see every candidate to stay uniform (no early stop on quotas)
         for scanned, block in enumerate(iter_blocks(_decompressed_lines(tmp)), 1):
-            if sampler.offer(block):
-                break
+            sampler.offer(block)
             if scanned % 5000 == 0:
                 say(f"sampling: scanned={sampler.scanned} "
                     f"selected={len(sampler.selected())}")

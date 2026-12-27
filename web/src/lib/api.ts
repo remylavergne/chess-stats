@@ -136,12 +136,24 @@ export interface ReferenceStatus {
 export interface ReferenceBuildStart {
   job_id: number; status: string; reused: boolean;
 }
+export interface FairPlaySelfCheck {
+  slots: number;
+  judgeable: number;
+  unknown: number;
+  clear: number;
+  non_clear: number;
+  watch: number;
+  suspicious: number;
+  highly_suspicious: number;
+  share: number;
+}
 export interface FairPlayFlagged {
   counts: FairPlayFlaggedCounts;
   self_counts?: FairPlayFlaggedCounts;
   flagged: FairPlayFlaggedGame[];
   reference_slots: number;
   reference: ReferencePool;
+  reference_self_check?: FairPlaySelfCheck | null;
 }
 
 // ------------------------------------------------- fair-play subject check

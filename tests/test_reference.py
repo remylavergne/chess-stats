@@ -16,7 +16,7 @@ from chessstats.sources.lichess import LichessAdapter
 
 def _block(gid="g1", wr=450, br=470, tc="600+0",
            event="Rated Rapid tournament", *, white="alice", black="bob",
-           title=None, setup=False, variant=None, clock=True):
+           title=None, setup=False, variant=None, clock=True, plies=32):
     headers = [
         f'[Event "{event}"]',
         f'[Site "https://lichess.org/{gid}"]',
@@ -38,9 +38,21 @@ def _block(gid="g1", wr=450, br=470, tc="600+0",
         headers.append('[SetUp "1"]')
     if variant:
         headers.append(f'[Variant "{variant}"]')
-    movetext = ("1. e4 { [%clk 0:10:00] } e5 { [%clk 0:10:00] } "
-                "2. Nf3 { [%clk 0:09:58] } 2... Nc6 { [%clk 0:09:55] } 1-0"
-                if clock else "1. e4 e5 2. Nf3 Nc6 1-0")
+    if plies == 4:
+        movetext = ("1. e4 { [%clk 0:10:00] } e5 { [%clk 0:10:00] } "
+                    "2. Nf3 { [%clk 0:09:58] } 2... Nc6 { [%clk 0:09:55] } 1-0"
+                    if clock else "1. e4 e5 2. Nf3 Nc6 1-0")
+    else:
+        # 32 plies so the game clears MIN_PLIES (30); long enough for
+        # judgeable contested-move stats in the fair-play tests using it
+        sans = ["e4", "e5", "Nf3", "Nc6"] + ["e4", "e5"] * 14
+        chunks = []
+        for i, san in enumerate(sans):
+            n = i // 2 + 1
+            prefix = f"{n}." if i % 2 == 0 else f"{n}..."
+            clk = " { [%clk 0:09:55] }" if clock else ""
+            chunks.append(f"{prefix} {san}{clk}")
+        movetext = " ".join(chunks) + " 1-0"
     return "\n".join(headers) + "\n\n" + movetext + "\n"
 
 
@@ -84,6 +96,12 @@ def test_game_meta_filters_ineligible_games():
     assert reference.game_meta(_block(wr=300, br=320)) is None
     # blitz is the fast stratum
     assert reference.game_meta(_block(tc="300+0", event="Rated Blitz"))["cls"] == "fast"
+    # too short or too lopsided a game is skipped (no useful fair-play slot)
+    assert reference.MIN_PLIES == 30
+    short = _block().replace(" { [%clk 0:09:55] }", "", reference.MIN_PLIES - 1)
+    assert reference.game_meta(short) is None
+    assert reference.game_meta(_block(wr=450, br=900)) is None
+    assert reference.game_meta(_block(wr=450, br=850)) is not None
 
 
 def test_sampler_quotas_and_stratification():
@@ -105,12 +123,12 @@ def test_sampler_quotas_and_stratification():
         s2.offer(_block(f"f{i}", 650, 660, "300+0", event="Rated Blitz"))
     assert len(s2.selected()) == 4
 
-    # one game with players in two bands counts for both, deduped
+    # one game with players straddling a band boundary counts for both
     s3 = reference.Sampler(per_band=2)
-    s3.offer(_block("x", 450, 1250, "600+0"))
+    s3.offer(_block("x", 599, 610, "600+0"))
     assert len(s3.selected()) == 1
     counts = {b["lo"]: b["selected"] for b in s3.band_counts()}
-    assert counts[400] == 1 and counts[1200] == 1
+    assert counts[400] == 1 and counts[600] == 1
 
 
 def test_reference_mode_ingest_sets_flag_and_skips_self(tmp_path):
@@ -219,10 +237,11 @@ def test_purge_removes_reference_sample_only(tmp_path):
     db = open_db(tmp_path / "purge.db")
     try:
         a = LichessAdapter()
-        lib_block = _block("l1", 450, 1250)
+        lib_block = _block("l1", 450, 1250, plies=4)
         # same opening as the library game, different 2nd move -> two
         # positions only the reference game reaches
-        ref_block = _block("l2", 1400, 2400, white="carol", black="dave").replace(
+        ref_block = _block("l2", 1400, 2400, white="carol", black="dave",
+                           plies=4).replace(
             "2. Nf3 { [%clk 0:09:58] } 2... Nc6 { [%clk 0:09:55] }",
             "2. Bc4 { [%clk 0:09:58] } 2... Nc6 { [%clk 0:09:55] }")
         lib = a.parse_pgn_game(lib_block)
@@ -544,12 +563,45 @@ def test_game_meta_missing_headers_and_partial_bands():
     one = reference.game_meta(_block("g1", wr=300, br=450))
     assert one is not None and one["bands"] == [0]
     # the top band is open-ended
-    top = reference.game_meta(_block("g1", wr=450, br=5000))
-    assert top is not None and top["bands"] == [0, len(reference.BANDS) - 1]
+    top = reference.game_meta(_block("g1", wr=2400, br=2500))
+    assert top is not None and top["bands"] == [len(reference.BANDS) - 1]
     # both players below 400 -> no band at all
     assert reference.game_meta(_block("g1", wr=300, br=350)) is None
     # a lower-case "bot" title is a normal player
     assert reference.game_meta(_block("g1", title="bot")) is not None
+
+
+def test_sampler_keeps_uniform_hash_order_not_first_come():
+    s = reference.Sampler(per_band=2)      # slow quota 1, fast need 1
+    blocks = {f"g{i}": _block(f"g{i}", 450, 470, "600+0") for i in range(12)}
+    for b in blocks.values():
+        s.offer(b)
+    best = min(blocks, key=reference._priority)
+    picked = s.selected()
+    assert len(picked) == 1 and picked[0] == blocks[best]
+    # deterministic and independent of offer order
+    s2 = reference.Sampler(per_band=2)
+    for gid in reversed(list(blocks)):
+        s2.offer(blocks[gid])
+    assert s2.selected() == picked
+
+
+def test_sampler_caps_one_player_and_backfills():
+    s = reference.Sampler(per_band=10)     # slow quota 5, fast need 5
+    for i in range(8):
+        s.offer(_block(f"pslow{i}", 450, 470, "600+0",
+                       white="prolific", black=f"bslow{i}"))
+    for i in range(8):
+        s.offer(_block(f"pfast{i}", 450, 470, "300+0",
+                       event="Rated Blitz", white="prolific",
+                       black=f"bfast{i}"))
+    for i in range(8):
+        s.offer(_block(f"ofast{i}", 450, 470, "300+0",
+                       event="Rated Blitz", white=f"other{i}",
+                       black=f"bother{i}"))
+    picked = s.selected()
+    assert len(picked) == 10               # quota filled despite the cap
+    assert sum(1 for b in picked if '[White "prolific"]' in b) == 5
 
 
 def test_sampler_invalid_duplicate_and_full_completion():
@@ -571,9 +623,11 @@ def test_sampler_invalid_duplicate_and_full_completion():
     for i, (lo, hi) in enumerate(reference.BANDS):
         rating = lo + 10
         done_flags.append(s2.offer(
-            _block(f"s{i}", rating, rating, "600+0")))
+            _block(f"s{i}", rating, rating, "600+0",
+                   white=f"sw{i}", black=f"sb{i}")))
         done_flags.append(s2.offer(
-            _block(f"f{i}", rating, rating, "300+0", event="Rated Blitz")))
+            _block(f"f{i}", rating, rating, "300+0", event="Rated Blitz",
+                   white=f"fw{i}", black=f"fb{i}")))
     assert done_flags[-1] is True
     assert s2.done() is True
     assert all(c["selected"] == 2 for c in s2.band_counts())

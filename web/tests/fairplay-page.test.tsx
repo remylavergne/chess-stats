@@ -101,6 +101,11 @@ function flagged(over: Partial<FairPlayFlagged> = {}): FairPlayFlagged {
         { lo: 1400, hi: null, slots: 0, reference_slots: 0 },
       ],
     },
+    reference_self_check: {
+      slots: 400, judgeable: 390, unknown: 10, clear: 385,
+      non_clear: 5, watch: 4, suspicious: 1, highly_suspicious: 0,
+      share: 0.0128,
+    },
     ...over,
   };
 }
@@ -212,6 +217,7 @@ describe("FairPlayPage", () => {
     expect(screen.getByText("game(s) analyzed")).toBeInTheDocument();
     expect(screen.queryByText("Repeat suspects — flagged in 2 or more games")).not.toBeInTheDocument();
     expect(screen.queryByText(/Reference pool —/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("reference-self-check")).not.toBeInTheDocument();
   });
 
   test("renders counts, reference pool, flagged games with signals and repeat offenders", async () => {
@@ -240,6 +246,8 @@ describe("FairPlayPage", () => {
     expect(container.textContent).toContain(
       "Reference pool — 50 analyzed games, 200 from the Lichess sample");
     expect(container.textContent).toContain("1200–1399 · 20");
+    expect(screen.getByTestId("reference-self-check").textContent)
+      .toContain("Self-check: 1.3% of reference sides would be flagged (5 / 390)");
 
     // flagged game row
     expect(screen.getByText("CheaterX")).toBeInTheDocument();

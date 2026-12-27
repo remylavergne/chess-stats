@@ -59,8 +59,8 @@ registerFr({
   "Loose pass: {level}": "Vérification souple : {level}",
   "Reference: ±{width} Elo around {center} · {slots} sides":
     "Référence : ±{width} Elo autour de {center} · {slots} côtés",
-  "Each signal is compared with a pool of similar-rated players (±300 Elo). A p95 percentile means the player sits in the top of that band (5% above); an isolated timing or move-shape outlier stays clear — a non-clear verdict needs quality evidence (accuracy, perfect rate, Maia agreement or rating plausibility), alone or combined with supporting signals. The strict pass drives the coloured dot; the loose pass is shown only when it differs. One game proves nothing — this is a lead, not an accusation.":
-    "Chaque signal est comparé à un bassin de joueurs de niveau similaire (±300 Elo). Un percentile p95 signifie que le joueur est dans le haut de sa bande (5 % au-dessus) ; une anomalie isolée de temps ou de forme reste sans alerte — un verdict non clair demande des preuves de qualité (précision, coups parfaits, accord Maia ou plausibilité du rating), seules ou combinées à des signaux de soutien. Le verdict strict pilote le point coloré ; la vérification souple est affichée seulement si elle diffère. Une seule partie ne prouve rien — c’est un signal d’enquête, pas une accusation.",
+  "Each signal is compared with a pool of similar-rated players (±300 Elo, same time control when the band has enough of them). A p95 percentile means the player sits in the top of that band (5% above); an isolated timing or move-shape outlier stays clear — a non-clear verdict needs quality evidence (accuracy, perfect rate, Maia agreement or rating plausibility), alone or combined with supporting signals. The strict pass drives the coloured dot; the loose pass is shown only when it differs. One game proves nothing — this is a lead, not an accusation.":
+    "Chaque signal est comparé à un bassin de joueurs de niveau similaire (±300 Elo, même cadence quand la bande en compte assez). Un percentile p95 signifie que le joueur est dans le haut de sa bande (5 % au-dessus) ; une anomalie isolée de temps ou de forme reste sans alerte — un verdict non clair demande des preuves de qualité (précision, coups parfaits, accord Maia ou plausibilité du rating), seules ou combinées à des signaux de soutien. Le verdict strict pilote le point coloré ; la vérification souple est affichée seulement si elle diffère. Une seule partie ne prouve rien — c’est un signal d’enquête, pas une accusation.",
 });
 
 const LEVEL_SHORT: Record<FairPlayLevel, string> = {
@@ -411,7 +411,7 @@ export function FairPlayBreakdown({ a }: { a: Analysis }) {
 
         <How storeKey="chessstats.how.fairplay">
           <Def term={t("how to read this")}>
-            {t("Each signal is compared with a pool of similar-rated players (±300 Elo). A p95 percentile means the player sits in the top of that band (5% above); an isolated timing or move-shape outlier stays clear — a non-clear verdict needs quality evidence (accuracy, perfect rate, Maia agreement or rating plausibility), alone or combined with supporting signals. The strict pass drives the coloured dot; the loose pass is shown only when it differs. One game proves nothing — this is a lead, not an accusation.")}
+            {t("Each signal is compared with a pool of similar-rated players (±300 Elo, same time control when the band has enough of them). A p95 percentile means the player sits in the top of that band (5% above); an isolated timing or move-shape outlier stays clear — a non-clear verdict needs quality evidence (accuracy, perfect rate, Maia agreement or rating plausibility), alone or combined with supporting signals. The strict pass drives the coloured dot; the loose pass is shown only when it differs. One game proves nothing — this is a lead, not an accusation.")}
           </Def>
           {signalKeys.map((key) => {
             const g = SIGNAL_GLOSSARY.find((x) => x.key === key);

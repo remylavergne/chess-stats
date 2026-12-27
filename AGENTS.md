@@ -98,12 +98,12 @@
 
 ## Test infrastructure map (keep current)
 
-- **Backend** — 35 `tests/test_*.py`, 671 tests (662 passed / 9 conditional
-  skips). Full: `make test` (~4 min; ~3m50 under coverage). Coverage gate:
+- **Backend** — 35 `tests/test_*.py`, 676 tests (667 passed / 9 conditional
+  skips). Full: `make test` (~4 min; ~3m55 under coverage). Coverage gate:
   `make coverage` runs `coverage run` with branch coverage + `coverage report`
   and fails under 98 % (`[tool.coverage.report] fail_under = 98` in
-  `pyproject.toml`; measured 98.03 % combined, 6 936 stmts / 78 missed,
-  2 172 branches / 95 partial). Offline by contract: `tests/conftest.py`
+  `pyproject.toml`; measured 98.07 % combined, 7 044 stmts / 76 missed,
+  2 218 branches / 97 partial). Offline by contract: `tests/conftest.py`
   stubs opponent profiles, `CHESSSTATS_EMBED_URL=""` disables embeddings,
   HTTP via `httpx.MockTransport`, subprocess mocked, SQLite only under
   `tmp_path` / memory — never `var/chessstats.db`. Dedicated files:

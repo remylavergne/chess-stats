@@ -75,6 +75,88 @@ def _band_stats(entries):
             for i, (r, a, p, cv, b, t) in enumerate(entries)}
 
 
+def _tc_stats(entries):
+    """entries: (rating, acc, perfect, time_class) -> slot dicts."""
+    return {(i, "white"): {"rating": r, "midgame_acc": a, "perfect_rate": p,
+                           "time_class": tc}
+            for i, (r, a, p, tc) in enumerate(entries)}
+
+
+def test_band_ref_stratifies_by_time_class_when_thick():
+    g = _global_ref([0.5, 1.0], [0, 1])
+    rapid = [(1000, 80.0, 0.5, "rapid")] * MIN_BAND_SLOTS
+    blitz = [(1000, 90.0, 0.8, "blitz")] * MIN_BAND_SLOTS
+    stats = _tc_stats(rapid + blitz)
+    rref, rdesc = _band_ref(stats, 1000, g, "rapid")
+    assert rdesc["slots"] == MIN_BAND_SLOTS
+    assert set(rref["acc"]) == {80.0}
+    bref, bdesc = _band_ref(stats, 1000, g, "blitz")
+    assert bdesc["slots"] == MIN_BAND_SLOTS
+    assert set(bref["acc"]) == {90.0}
+    # without a time class the mixed band is kept (80 + 90)
+    mref, mdesc = _band_ref(stats, 1000, g)
+    assert mdesc["slots"] == 2 * MIN_BAND_SLOTS
+    assert set(mref["acc"]) == {80.0, 90.0}
+    # a thin cadence falls back to the mixed band, never the global pool
+    thin = _tc_stats(rapid[: MIN_BAND_SLOTS - 1] + blitz)
+    fref, fdesc = _band_ref(thin, 1000, g, "rapid")
+    assert fdesc is not None
+    assert fdesc["slots"] == 2 * MIN_BAND_SLOTS - 1
+    assert set(fref["acc"]) == {80.0, 90.0}
+
+
+def test_compute_self_check_counts_reference_slots_only():
+    from chessstats import fairplay
+    low = [(1000, 70.0, 0.5, "rapid")] * 95
+    high = [(1000, 95.0, 0.95, "rapid")] * 5
+    stats = _tc_stats(low + high)
+    for i, s in enumerate(stats.values()):
+        s.update({"is_reference": True, "clock_cv": None, "burst": 0,
+                  "timing_rho": None, "top3_share": None})
+    # a non-reference slot and a reference slot with no data are ignored /
+    # counted unknown respectively
+    stats[(900, "white")] = {"midgame_acc": 99.0, "perfect_rate": 1.0,
+                             "clock_cv": 0.1, "burst": 1,
+                             "timing_rho": None, "top3_share": None,
+                             "rating": 2000, "time_class": "rapid",
+                             "is_reference": False}
+    stats[(901, "white")] = {"midgame_acc": None, "perfect_rate": None,
+                             "clock_cv": None, "burst": 0,
+                             "timing_rho": None, "top3_share": None,
+                             "rating": 1000, "time_class": "rapid",
+                             "is_reference": True}
+    ref = fairplay._ref([s for s in stats.values() if s])
+    out = fairplay._compute_self_check(stats, ref)
+    assert out["slots"] == 101
+    assert out["judgeable"] == 100
+    assert out["unknown"] == 1
+    assert out["clear"] == 95 and out["non_clear"] == 5
+    assert out["watch"] == 5 and out["suspicious"] == 0
+    assert out["share"] == 0.05
+
+
+def test_reference_self_check_caches_and_invalidation(monkeypatch):
+    from chessstats import fairplay
+    calls = {"n": 0}
+    stats = {(1, "white"): {"midgame_acc": None, "clock_cv": None,
+                            "rating": 1000, "is_reference": True}}
+    monkeypatch.setattr(fairplay, "_ref_stats",
+                        lambda conn, policy: (stats, {
+                            "acc": [], "perfect": [], "cv": [], "burst": [],
+                            "rho": [], "top3": [], "perfect_share": 0.0,
+                            "n_slots": 1}))
+    monkeypatch.setattr(fairplay, "_compute_self_check",
+                        lambda st, ref: calls.__setitem__("n", calls["n"] + 1)
+                        or {"slots": 0})
+    fairplay.invalidate_level_cache()
+    fairplay.reference_self_check(None)
+    fairplay.reference_self_check(None)
+    assert calls["n"] == 1
+    fairplay.invalidate_level_cache()
+    fairplay.reference_self_check(None)
+    assert calls["n"] == 2
+
+
 def test_band_ref_bands_clock_burst_and_top3():
     """The rating-sensitive shape signals follow the band too: in-band
     high-Elo slots (slow clock, bursts, engine lines) must not be compared
@@ -755,7 +837,7 @@ def test_suspicion_side_and_decorate_branches(monkeypatch):
                             "clock_cv": 0.5, "burst": 2, "timing_rho": 0.1,
                             "top3_share": 0.5, "rating": 1000}}
     monkeypatch.setattr(fairplay, "_band_ref",
-                        lambda stats, rating, ref: (ref, None))
+                        lambda stats, rating, ref, time_class=None: (ref, None))
     monkeypatch.setattr(
         fairplay, "_score",
         lambda *a, **k: (3, [{"key": "midgame_accuracy",
@@ -856,9 +938,13 @@ def test_flagged_games_counts_summary_and_no_observations(tmp_path, monkeypatch)
     try:
         monkeypatch.setattr(reference, "pool_bands",
                             lambda conn, policy: {"bands": []})
+        sentinel = {"slots": 3, "share": 0.01}
+        monkeypatch.setattr(fairplay, "reference_self_check",
+                            lambda conn, policy="chesscom_like_v2": sentinel)
         empty = fairplay.flagged_games(conn, 999)
         assert empty["flagged"] == [] and empty["reference_slots"] == 0
         assert empty["counts"]["clear"] == 0
+        assert empty["reference_self_check"] == sentinel
 
         ref = _ref_for_suspicion()
         monkeypatch.setattr(fairplay, "_ref_stats",
@@ -874,12 +960,14 @@ def test_flagged_games_counts_summary_and_no_observations(tmp_path, monkeypatch)
                     "_band": None}
         monkeypatch.setattr(fairplay, "_suspicion_side", fake_side)
         full = fairplay.flagged_games(conn, 1)
+        assert full["reference_self_check"] == sentinel
         assert full["counts"]["suspicious"] == 1
         assert full["flagged"][0]["game_id"] == 1
         assert full["flagged"][0]["my_game_no"] == 7
         assert full["flagged"][0]["level_loose"] == "suspicious"
         summary = fairplay.flagged_games(conn, 1, summary=True)
         assert summary["flagged"] == []
+        assert summary["reference_self_check"] is None
         assert summary["counts"]["suspicious"] == 1
         assert summary["self_counts"]["unknown"] == 1
     finally:

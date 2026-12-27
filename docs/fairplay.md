@@ -133,10 +133,24 @@ database: your own games + the Lichess sample). A signal contributes `+1`
   The default CLI is `python -m chessstats.reference` (`--per-band 500`); the
   sample is additive and idempotent, and `--purge` / Settings removes only
   `is_reference=1` rows.
+- **Sampling quality** (2026-12-27): the sampler downloads a bounded prefix
+  (~600 MB, ~715k games — a full monthly dump is tens of GB and does not fit
+  a laptop flow) but no longer takes the *first* eligible games per band:
+  every eligible game gets a deterministic pseudo-random priority (sha1 of
+  its game id) and each band/class pool keeps the lowest-priority candidates
+  up to its quota, scanned over the whole downloaded window — a uniform
+  subset of the window, not a file-order slice. Guards before Stockfish:
+  games shorter than 30 plies, games whose ratings differ by more than 400
+  Elo, and at most 5 games per player in the final sample. Residual limits:
+  the window is still a dump prefix (early-month bias), and `per_band` stays
+  500 (p95 is well anchored by ±300 Elo bands; p99 remains noisy by design).
 - **Rating band** = slots within ±300 Elo of the player. Every rating-sensitive
   signal is banded: accuracy, perfect rate, Maia agreement, clock flatness
-  (CV), fast-perfect bursts and engine-line share. If the band has fewer than
-  40 judgeable slots (or the rating is unknown) the band-relative quality
+  (CV), fast-perfect bursts and engine-line share. When the band holds at
+  least 40 judgeable slots of the **same time class** (blitz vs
+  rapid/classical — different clock dynamics), the band is restricted to
+  that cadence; otherwise the mixed-cadence band is used. If the band has
+  fewer than 40 judgeable slots (or the rating is unknown) the band-relative quality
   signals and the bot-shape gate are **skipped** rather than falling back to
   the global pool (which is low-Elo-dominated and would inflate a stronger
   player's percentiles); clock/burst/top-3 keep the global reference for
@@ -153,7 +167,14 @@ database: your own games + the Lichess sample). A signal contributes `+1`
   After banding (strict): watch+ 552 → 541 of 5186 slots; in the 1800+ bands
   watch 178 → 147 and suspicious 15 → 8; in the <600 band watch 97 → 143
   (low-Elo bursts of 3 are now judged against low-Elo peers, whose p95 is 2).
-- **Lichess ratings start at 400**, so the 0–399 band is always library-only.
+ - **Lichess ratings start at 400**, so the 0–399 band is always library-only.
+- **Self-check guardrail**: `/fairplay/flagged` also scores every
+  reference-sample side with the strict profile against its own band and
+  reports `reference_self_check` (slots, clear, non-clear, per level, share
+  among judgeable sides); the fair-play page shows the share in the reference
+  pool details. Measured on the 2026-12-24 build: 121 / 7 870 judgeable
+  reference sides non-clear (1.5 % — 61 watch, 47 suspicious, 13 highly
+  suspicious), a baseline to watch as thresholds evolve.
 - Subject-check games are third-party samples: they never enter the pool
   (`POOL_GAME_COND` keeps them out).
 

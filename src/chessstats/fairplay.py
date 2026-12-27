@@ -46,6 +46,7 @@ too thin or the rating is unknown):
 """
 from __future__ import annotations
 
+import bisect
 import re
 import sqlite3
 import statistics
@@ -249,7 +250,8 @@ def _slot_stats(moves: list[dict]) -> dict | None:
     return {"midgame_acc": acc, "perfect_rate": perfect, "maia_top1_rate": maia_rate,
             "clock_cv": cv,
             "burst": run, "qual_moves": len(qual), "clock_moves": len(spent),
-            "timing_rho": rho, "top3_share": top3_share}
+            "timing_rho": rho, "top3_share": top3_share,
+            "time_class": moves[0].get("time_class") if moves else None}
 
 
 def _attach_maia(conn: sqlite3.Connection, slots: dict) -> None:
@@ -324,7 +326,7 @@ def _slots(conn: sqlite3.Connection, policy: str) -> dict[tuple[int, str], list[
 
 def _pct_rank(v: float, arr: list[float]) -> float:
     """percentile rank of v (0-100) in ascending arr."""
-    return 100.0 * sum(1 for x in arr if x < v) / len(arr)
+    return 100.0 * bisect.bisect_left(arr, v) / len(arr)
 
 
 def _spearman(xs: list, ys: list) -> float | None:
@@ -361,7 +363,9 @@ def _is_bot(name: str | None) -> bool:
     return bool(name and re.match(r"(?i)^lichess ai level \d+$", name.strip()))
 
 
-def _band_ref(stats: dict, rating: int | None, global_ref: dict) -> tuple[dict, dict | None]:
+def _band_ref(stats: dict, rating: int | None, global_ref: dict,
+              time_class: str | None = None
+              ) -> tuple[dict, dict | None]:
     """Percentile references restricted to slots within +/-BAND_ELO of
     `rating`; returns (global reference, None) when the rating is unknown or
     the band is too thin to be honest — the caller then scores NO band-relative
@@ -376,13 +380,24 @@ def _band_ref(stats: dict, rating: int | None, global_ref: dict) -> tuple[dict, 
     2200). An individual band array thinner than MIN_BAND_SLOTS keeps the
     global reference for that signal only. timing_vs_difficulty (rho) shows no
     rating drift (p5 ~ -0.40 in every band) and stays global. The low-Elo
-    plausibility ceiling travels along. Returns (reference, band descriptor)."""
+    plausibility ceiling travels along.
+
+    When `time_class` is given the band is restricted to slots of the same
+    cadence (blitz vs rapid/classical have different clock dynamics) as long
+    as the restricted band still holds MIN_BAND_SLOTS judgeable slots for
+    accuracy and perfect-rate; otherwise the mixed-cadence band is kept.
+    Returns (reference, band descriptor)."""
     if rating is None:
         return global_ref, None
     band = [s for s in stats.values()
             if s and s.get("rating") is not None
             and abs(s["rating"] - rating) <= BAND_ELO]
-    band = [s for s in band if s]
+    if time_class:
+        same = [s for s in band if s.get("time_class") == time_class]
+        if (sum(1 for s in same if s["midgame_acc"] is not None) >= MIN_BAND_SLOTS
+                and sum(1 for s in same
+                         if s["perfect_rate"] is not None) >= MIN_BAND_SLOTS):
+            band = same
     acc = sorted(s["midgame_acc"] for s in band if s["midgame_acc"] is not None)
     perfect = sorted(s["perfect_rate"] for s in band
                      if s["perfect_rate"] is not None)
@@ -563,9 +578,12 @@ def _compute_ref_stats(conn: sqlite3.Connection, policy: str):
             for r in conn.execute(
                 """SELECT gp.game_id AS gid, gp.color, gp.rating, p.name
                    FROM game_player gp JOIN player p ON p.id=gp.player_id""")}
+    ref_ids = {r["id"] for r in conn.execute(
+        "SELECT id FROM game WHERE is_reference=1")}
     for k, s in stats.items():
         if s is not None:
             s["rating"], s["is_bot"] = meta.get(k, (None, False))
+            s["is_reference"] = k[0] in ref_ids
     ref = _ref([s for s in stats.values() if s])
     low = [s for s in stats.values()
            if s and s.get("rating") is not None and s["rating"] < PLAUS_POOL_MAX]
@@ -592,6 +610,7 @@ def _compute_ref_stats(conn: sqlite3.Connection, policy: str):
 # wiped. Callers treat the result read-only (the scoring helpers only read
 # stats/ref), so sharing one instance per policy is safe.
 _REF_CACHE: dict[str, tuple[dict, dict]] = {}
+_SELF_CHECK_CACHE: dict[str, dict] = {}
 
 
 def _ref_stats(conn: sqlite3.Connection, policy: str):
@@ -603,6 +622,64 @@ def _ref_stats(conn: sqlite3.Connection, policy: str):
         with _LEVEL_LOCK:
             _REF_CACHE[policy] = hit
     return hit
+
+
+# Rating anchor granularity for the self-check band cache: the band is 600
+# Elo wide, so anchoring its centre on a 25-Elo grid shifts the window by at
+# most 12.5 Elo while collapsing ~2,000 distinct ratings into <100 caches.
+_SELF_CHECK_STEP = 25
+
+
+def _compute_self_check(stats: dict, ref: dict) -> dict:
+    """False-positive guardrail: score every reference-sample side with the
+    strict profile against its own rating band (same time-class
+    stratification as live verdicts) and count how many stay clear. A healthy
+    pool should leave the vast majority clear under its own thresholds."""
+    prof = _PROFILES["strict"]
+    counts = {"clear": 0, "watch": 0, "suspicious": 0,
+              "highly_suspicious": 0, "unknown": 0}
+    band_cache: dict[tuple, tuple] = {}
+    for st in stats.values():
+        if not st or not st.get("is_reference"):
+            continue
+        if st["midgame_acc"] is None and st["clock_cv"] is None:
+            counts["unknown"] += 1
+            continue
+        rating = st.get("rating")
+        anchor = (round(rating / _SELF_CHECK_STEP) * _SELF_CHECK_STEP
+                  if rating is not None else None)
+        key = (anchor, st.get("time_class"))
+        hit = band_cache.get(key)
+        if hit is None:
+            hit = _band_ref(stats, anchor, ref, st.get("time_class"))
+            band_cache[key] = hit
+        band, bdesc = hit
+        pts, signals = _score(st, band, prof, band_ok=bdesc is not None)
+        lvl = _level(pts, prof, signals)
+        counts[lvl] = counts.get(lvl, 0) + 1
+    total = sum(counts.values())
+    judgeable = total - counts["unknown"]
+    non_clear = (counts["watch"] + counts["suspicious"]
+                 + counts["highly_suspicious"])
+    return {"slots": total, "judgeable": judgeable,
+            "unknown": counts["unknown"], "clear": counts["clear"],
+            "non_clear": non_clear, "watch": counts["watch"],
+            "suspicious": counts["suspicious"],
+            "highly_suspicious": counts["highly_suspicious"],
+            "share": round(non_clear / max(1, judgeable), 4)}
+
+
+def reference_self_check(conn: sqlite3.Connection,
+                         policy: str = "chesscom_like_v2") -> dict:
+    """Cached self-check of the reference sample (see `_compute_self_check`)."""
+    stats, ref = _ref_stats(conn, policy)
+    with _LEVEL_LOCK:
+        hit = _SELF_CHECK_CACHE.get(policy)
+    if hit is None:
+        hit = _compute_self_check(stats, ref)
+        with _LEVEL_LOCK:
+            _SELF_CHECK_CACHE[policy] = hit
+    return dict(hit)
 
 
 def _worst_colors(stats: dict, game_id: int, colors: list[str], ref: dict,
@@ -618,7 +695,8 @@ def _worst_colors(stats: dict, game_id: int, colors: list[str], ref: dict,
             if best_lvl is None or best_lvl == "unknown":
                 best_lvl, best_side, best_pts = "unknown", color, None
             continue
-        band, bdesc = _band_ref(stats, st.get("rating"), ref)
+        band, bdesc = _band_ref(stats, st.get("rating"), ref,
+                                st.get("time_class"))
         pts, signals = _score(st, band, profile, band_ok=bdesc is not None)
         if best_pts is None or pts > best_pts:
             best_lvl, best_side, best_pts = (
@@ -668,6 +746,7 @@ def invalidate_level_cache() -> None:
     with _LEVEL_LOCK:
         _LEVEL_CACHE.clear()
         _REF_CACHE.clear()
+        _SELF_CHECK_CACHE.clear()
 
 
 def levels_dual(conn: sqlite3.Connection, game_ids: list[int],
@@ -746,7 +825,8 @@ def _suspicion_side(stats: dict, ref: dict, game_id: int, colors: list,
                     "signals": [], "reason": "insufficient data",
                     "_ref": ref, "_band": None}
         else:
-            band, bdesc = _band_ref(stats, st.get("rating"), ref)
+            band, bdesc = _band_ref(stats, st.get("rating"), ref,
+                                    st.get("time_class"))
             pts, signals = _score(st, band, profile, band_ok=bdesc is not None)
             cand = {"side": color, "level": _level(pts, profile, signals),
                     "score": pts,
@@ -941,7 +1021,9 @@ def flagged_games(conn: sqlite3.Connection, self_player_id: int,
                    "highly_suspicious": 0, "unknown": 0}
     if not obs:
         return {"counts": counts, "self_counts": self_counts, "flagged": [],
-                "reference_slots": 0, "reference": pool}
+                "reference_slots": 0, "reference": pool,
+                "reference_self_check": (
+                    None if summary else reference_self_check(conn, policy))}
     stats, ref = _ref_stats(conn, policy)
     nums = gameno.numbering(conn, self_player_id)
     flagged = []
@@ -970,7 +1052,9 @@ def flagged_games(conn: sqlite3.Connection, self_player_id: int,
                         "dual": {"strict": strict, "loose": loose}})
     flagged.sort(key=lambda f: (-_SEVERITY[f["level"]], -(f["date"] or 0)))
     return {"counts": counts, "self_counts": self_counts, "flagged": flagged,
-            "reference_slots": ref["n_slots"], "reference": pool}
+            "reference_slots": ref["n_slots"], "reference": pool,
+            "reference_self_check": (
+                None if summary else reference_self_check(conn, policy))}
 
 
 def _pv_head(pv: str | None) -> str | None:

@@ -4,6 +4,24 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+ ## 2026-12-27
+- **Fair-play reference sample quality**:
+  - sampler: uniform hash-ordered selection over the scanned dump window
+    instead of first-come per band; at most 5 games per player; skips games
+    under 30 plies and games with >400 Elo rating gap (cleaner slots, less
+    wasted Stockfish work).
+  - rating bands are now stratified by time class (blitz vs rapid/classical)
+    when the ±300 Elo band has ≥40 judgeable slots of that cadence, falling
+    back to the mixed band otherwise — clock/burst signals compare like with
+    like.
+  - reference self-check: `/fairplay/flagged` scores the reference sample
+    itself with the strict profile and reports `reference_self_check`
+    (non-clear share + level counts); the fair-play page shows the share in
+    the reference pool details (2026-12-24 build: 1.5 % of 7 870 judgeable
+    sides non-clear). `_pct_rank` now uses `bisect` (log-time ranks).
+  - tests: sampler hash order / player cap / new filters, time-class
+    stratification, self-check counts + caching, fair-play page display.
+
 ## 2026-12-24
 - **Reference build progress chip + full-CPU workers**:
   - global bottom-right chip (`ReferenceBuildIndicator`, docked above the
