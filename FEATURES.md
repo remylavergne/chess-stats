@@ -332,7 +332,11 @@ Dates refer to when it shipped (see CHANGELOG.md).
   for an update. Built on demand with `python -m chessstats.reference`
   (a few hundred MB of one monthly dump, then Stockfish), cached and
   resumable; a band that cannot be filled is topped up from the other time
-  class. While the build runs, a global bottom-right chip shows its
+  class. After the additive 2026-12-27 rebuild the pool holds 10 080
+  analyzed games — 9 372 reference games / 18 744 reference sides,
+  ≈1 700–1 900 sides per band from 600 up — and the fair-play page's
+  self-check shows 1.4 % of reference sides would be flagged. While the
+  build runs, a global bottom-right chip shows its
   percentage (or the current step before batches) on every screen,
   survives reload/navigation and clicks through to Settings → Reference
   pool; completion or failure raises a toast. Workers default to every

@@ -122,8 +122,11 @@ database: your own games + the Lichess sample). A signal contributes `+1`
   400 up, real-time rated only (blitz/rapid), marked `is_reference = 1`,
   analysed with the same pipeline. The sample covers every band in one build,
   so a player whose rating changes is scored dynamically against the ±300
-  window around each game's stored rating with no re-download; the pool
-  measured at 200/band on 2026-12-23 had ~5.2k judgeable slots.
+  window around each game's stored rating with no re-download. After the
+  additive rebuild of 2026-12-27 the pool holds **10 080 analyzed games**:
+  9 372 reference games (18 744 reference sides) plus the account's own
+  games — ≈1 700–1 900 reference sides per band from 600 up and 1 235 in
+  400–600 (the 200/band build of 2026-12-23 had ~5.2k judgeable slots).
 - **Building and keeping it fresh**: the first launch of a database without a
   sample offers a one-click build (or **Later**, remembered in
   `app_config`); Settings → Reference pool can build or update it any time.
@@ -134,16 +137,22 @@ database: your own games + the Lichess sample). A signal contributes `+1`
   sample is additive and idempotent, and `--purge` / Settings removes only
   `is_reference=1` rows.
 - **Sampling quality** (2026-12-27): the sampler downloads a bounded prefix
-  (~600 MB, ~715k games — a full monthly dump is tens of GB and does not fit
+  (~600 MB, ~1.8M games — a full monthly dump is tens of GB and does not fit
   a laptop flow) but no longer takes the *first* eligible games per band:
   every eligible game gets a deterministic pseudo-random priority (sha1 of
   its game id) and each band/class pool keeps the lowest-priority candidates
   up to its quota, scanned over the whole downloaded window — a uniform
   subset of the window, not a file-order slice. Guards before Stockfish:
   games shorter than 30 plies, games whose ratings differ by more than 400
-  Elo, and at most 5 games per player in the final sample. Residual limits:
-  the window is still a dump prefix (early-month bias), and `per_band` stays
-  500 (p95 is well anchored by ±300 Elo bands; p99 remains noisy by design).
+  Elo, and at most 5 games per player in the final sample. The 2026-12-27
+  build (`#140`, additive) scanned the full ~600 MB window (1 834 814 games,
+  1 029 733 eligible → 4 764 selected), analyzed 4 598 new games in 8 h 53
+  with 16 workers (166 games already in the pool were reused without
+  re-analysis), and the union with the earlier build gives the 9 372
+  reference games above. Residual limits: the window is still a dump prefix
+  (early-month bias), and `per_band` stays 500 (p95 is well anchored by
+  ±300 Elo bands; p99 remains noisy by design, though ~1 700–1 900 sides
+  per band now put ~20 samples in a local p99).
 - **Rating band** = slots within ±300 Elo of the player. Every rating-sensitive
   signal is banded: accuracy, perfect rate, Maia agreement, clock flatness
   (CV), fast-perfect bursts and engine-line share. When the band holds at
@@ -172,9 +181,11 @@ database: your own games + the Lichess sample). A signal contributes `+1`
   reference-sample side with the strict profile against its own band and
   reports `reference_self_check` (slots, clear, non-clear, per level, share
   among judgeable sides); the fair-play page shows the share in the reference
-  pool details. Measured on the 2026-12-24 build: 121 / 7 870 judgeable
-  reference sides non-clear (1.5 % — 61 watch, 47 suspicious, 13 highly
-  suspicious), a baseline to watch as thresholds evolve.
+  pool details. Measured on the 2026-12-27 pool (9 372 reference games):
+  232 / 16 710 judgeable reference sides non-clear (1.4 % — 119 watch,
+  94 suspicious, 19 highly suspicious); the 2026-12-24 build measured 1.5 %
+  (121 / 7 870) — stable as the pool doubled, a baseline to watch as
+  thresholds evolve.
 - Subject-check games are third-party samples: they never enter the pool
   (`POOL_GAME_COND` keeps them out).
 

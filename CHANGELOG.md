@@ -5,6 +5,13 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
  ## 2026-12-27
+- **Reference sample rebuilt (additive)**: job #140 scanned the full ~600 MB
+  dump window (1 834 814 games, 1 029 733 eligible → 4 764 selected with the
+  new sampler) and analyzed 4 598 new games in 8 h 53 (16 workers; 166
+  overlaps reused). Pool now 10 080 games — 9 372 reference games / 18 744
+  reference sides (≈1 700–1 900 sides per band from 600 up, 1 235 in
+  400–600); reference self-check 232 / 16 710 judgeable sides non-clear
+  (1.4 %: 119 watch, 94 suspicious, 19 highly) vs 1.5 % before the rebuild.
 - **Fair-play reference sample quality**:
   - sampler: uniform hash-ordered selection over the scanned dump window
     instead of first-come per band; at most 5 games per player; skips games
