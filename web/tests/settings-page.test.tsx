@@ -1550,4 +1550,67 @@ describe("SettingsPage chat model, embeddings and usage", () => {
     expect(onNavigate).toHaveBeenLastCalledWith(
       { kind: "settings", section: "backups" });
   });
+
+  test("Test connection surfaces in the activity dock with the chat settings target", async () => {
+    const user = userEvent.setup();
+    const run = Promise.withResolvers<SettingsTestResult>();
+    h.testSettings.mockReturnValue(run.promise);
+    const onNavigate = vi.fn();
+    render(
+      <LangProvider>
+        <ActivityProvider onNavigate={onNavigate}>
+          <SettingsPage user="alice" onAccounts={vi.fn()} onRenamed={vi.fn()} />
+          <ActivityIndicator />
+        </ActivityProvider>
+      </LangProvider>,
+    );
+    await screen.findByText("Settings");
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    const local = await screen.findByTestId("activity-local");
+    expect(local).toHaveTextContent("testing the model connection…");
+    await user.click(within(local).getByRole("button"));
+    expect(onNavigate).toHaveBeenLastCalledWith(
+      { kind: "settings", section: "chat" });
+
+    await act(async () => {
+      run.resolve({
+        model: "model-x", llm_url: "http://localhost:11434/v1", ok: true,
+        ms: 120, embeddings_ok: null,
+      });
+      await Promise.resolve();
+    });
+    const toast = await screen.findByTestId("activity-toast");
+    expect(toast).toHaveTextContent("connection test finished");
+    await user.click(toast);
+    expect(onNavigate).toHaveBeenLastCalledWith(
+      { kind: "settings", section: "chat" });
+  });
+
+  test("building the reference sample pokes the global status trackers", async () => {
+    const user = userEvent.setup();
+    h.referencePool.mockResolvedValue({ ...pool, reference_games: 0 });
+    h.referenceStatus.mockResolvedValue({
+      ...refStatus, pool: { ...pool, reference_games: 0 },
+      per_band: null, month: null, should_prompt: true, should_update: false,
+    });
+    const onPoke = vi.fn();
+    window.addEventListener("chessstats:poke-status", onPoke);
+    try {
+      render(
+        <LangProvider>
+          <ActivityProvider>
+            <SettingsPage user="alice" onAccounts={vi.fn()} onRenamed={vi.fn()} />
+          </ActivityProvider>
+        </LangProvider>,
+      );
+      await screen.findByText("Settings");
+      const card = sec("reference");
+      const build = await within(card).findByRole("button",
+        { name: "Build the Lichess sample" });
+      await user.click(build);
+      expect(onPoke).toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("chessstats:poke-status", onPoke);
+    }
+  });
 });

@@ -308,7 +308,10 @@ export function ActivityProvider({ children, onNavigate }: {
     };
   }, []);
 
-  const poke = useCallback(() => { pollRef.current?.(); }, []);
+  const poke = useCallback(() => {
+    pollRef.current?.();
+    window.dispatchEvent(new Event(POKE_EVENT));
+  }, []);
   const dismissToast = useCallback(() => setToast(null), []);
   const navigate = useCallback((target: ActivityTarget) => {
     navRef.current?.(target);
@@ -450,6 +453,10 @@ export function ActivityIndicator() {
     </>
   );
 }
+
+/** Window event fired by `poke()` so dedicated trackers (ReferenceBuildIndicator)
+ * re-poll immediately when a server job starts. */
+export const POKE_EVENT = "chessstats:poke-status";
 
 const SEEN_KEY = "chessstats.activity.seenUtc";
 

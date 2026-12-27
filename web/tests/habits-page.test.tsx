@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   habitFit: vi.fn(),
   job: vi.fn(),
   drillsFocus: vi.fn(),
+  activityActive: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (orig) => {
@@ -33,6 +34,7 @@ vi.mock("@/lib/api", async (orig) => {
       habitFit: h.habitFit,
       job: h.job,
       drillsFocus: h.drillsFocus,
+      activityActive: h.activityActive,
     },
   };
 });
@@ -141,6 +143,7 @@ beforeEach(() => {
   h.habitFit.mockResolvedValue({ job_id: 9, status: "queued" });
   h.job.mockResolvedValue({ job_id: 9, status: "complete", error: null });
   h.drillsFocus.mockResolvedValue({ boosted: 3, skipped: 1 });
+  h.activityActive.mockResolvedValue({ moments: [], jobs: [], recent: [] });
 });
 
 describe("HabitsPage", () => {
@@ -335,6 +338,43 @@ describe("HabitsPage", () => {
     const toast = await screen.findByTestId("activity-toast");
     expect(toast).toHaveTextContent("patterns report ready");
     await user.click(toast);
+    expect(onNavigate).toHaveBeenLastCalledWith({ kind: "tab", tab: "patterns" });
+  });
+
+  test("re-fit surfaces the habit_fit job in the activity dock via poke", async () => {
+    const user = userEvent.setup();
+    h.patterns.mockResolvedValue(overview({
+      summary: summary({ types: 2, missing_games: 3, embed_url_set: true }),
+    }));
+    h.activityActive
+      .mockResolvedValueOnce({ moments: [], jobs: [], recent: [] })
+      .mockResolvedValue({
+        moments: [],
+        jobs: [{
+          kind: "habit_fit", job_id: 9, status: "running",
+          params: { account: "alice" }, cursor: {}, started_utc: 1,
+        }],
+        recent: [],
+      });
+    const onNavigate = vi.fn();
+    render(
+      <LangProvider>
+        <ActivityProvider onNavigate={onNavigate}>
+          <HabitsPage user="alice" onOpen={vi.fn()} />
+          <ActivityIndicator />
+        </ActivityProvider>
+      </LangProvider>,
+    );
+    await screen.findByText("Piece hanging in the middlegame");
+    expect(screen.queryByTestId("activity-job-9")).toBeNull();
+    // the stale banner with the Re-fit button is visible
+    await screen.findByText("3 games played since the last grouping are not included.");
+    expect(screen.getByRole("button", { name: "Re-fit now" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Re-fit now" }));
+    const chip = await screen.findByTestId("activity-job-9");
+    expect(chip).toHaveTextContent("fitting habits…");
+    await user.click(within(chip).getByRole("button"));
     expect(onNavigate).toHaveBeenLastCalledWith({ kind: "tab", tab: "patterns" });
   });
 });

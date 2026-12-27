@@ -3,11 +3,12 @@
 // questions, send/ask exact args, pending + errors, clearing the thread,
 // coach markdown ply links and focus-ply badge/placeholder wiring.
 import type { ComponentProps } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { LangProvider } from "@/lib/i18n";
 import { GameChat } from "@/components/viewer/GameChat";
+import { ActivityIndicator, ActivityProvider } from "@/components/ActivityIndicator";
 import type { ChatTurn, Move } from "@/lib/api";
 import type { ApiModule } from "./helpers/api";
 
@@ -279,5 +280,40 @@ describe("GameChat", () => {
     expect(onPlyPreview).toHaveBeenCalledWith(3, expect.any(Object));
     fireEvent.pointerLeave(chip);
     expect(onPlyPreviewEnd).toHaveBeenCalled();
+  });
+
+  test("asking shows the global activity chip with the game target and toast", async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<{
+      game_id: number; reply: string; focus_ply: number | null; model: string;
+    }>();
+    h.chatAsk.mockReturnValue(pending.promise);
+    const onNavigate = vi.fn();
+    render(
+      <LangProvider>
+        <ActivityProvider onNavigate={onNavigate}>
+          <GameChat gameId={7} user="alice" focusPly={null} moves={MOVES} seed={null} />
+          <ActivityIndicator />
+        </ActivityProvider>
+      </LangProvider>,
+    );
+    await waitFor(() => expect(h.chatThread).toHaveBeenCalled());
+    const ta = screen.getByPlaceholderText(
+      "ask about this game… (Enter sends, Shift+Enter newline)",
+    );
+    await user.type(ta, "why?{Enter}");
+    const local = await screen.findByTestId("activity-local");
+    expect(local).toHaveTextContent("the coach is writing a reply…");
+    fireEvent.click(within(local).getByRole("button"));
+    expect(onNavigate).toHaveBeenLastCalledWith({ kind: "game", gameId: 7 });
+
+    await act(async () => {
+      pending.resolve({ game_id: 7, reply: "Because.", focus_ply: null, model: "m" });
+      await Promise.resolve();
+    });
+    const toast = await screen.findByTestId("activity-toast");
+    expect(toast).toHaveTextContent("the coach replied");
+    fireEvent.click(toast);
+    expect(onNavigate).toHaveBeenLastCalledWith({ kind: "game", gameId: 7 });
   });
 });

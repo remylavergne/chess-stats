@@ -52,7 +52,9 @@ Dates refer to when it shipped (see CHANGELOG.md).
   coach report, patterns report, opening explanation, storage sweep, backup,
   database move/create, account wipe, reference purge) also surface there
   through `useActivity().run()`, even if you switch tab while they run.
-  A header bell lists running work and the recent event history (finished
+  Game chat questions and the Settings model connection test use the same
+  dock (and the reference-sample chip lights up at once when the build
+  starts). A header bell lists running work and the recent event history (finished
   syncs, reference builds, coach moment requests, jobs and this session's
   local actions) with an unseen badge; each chip, toast and bell row links
   back to the game detail, tab or settings section it belongs to — e.g.

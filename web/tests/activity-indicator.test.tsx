@@ -23,8 +23,8 @@ vi.mock("@/lib/api", async (orig) => {
 
 import { LangProvider } from "@/lib/i18n";
 import {
-  ActivityIndicator, ActivityProvider, useActivity, type ActivityTarget,
-  type RunOptions,
+  ActivityIndicator, ActivityProvider, POKE_EVENT, useActivity,
+  type ActivityTarget, type RunOptions,
 } from "@/components/ActivityIndicator";
 
 const EMPTY: ActivityResponse = { moments: [], jobs: [], recent: [] };
@@ -406,18 +406,25 @@ describe("ActivityProvider / ActivityIndicator", () => {
     }
   });
 
-  test("poke() triggers an immediate poll", async () => {
+  test("poke() triggers an immediate poll and broadcasts the global poke event", async () => {
     vi.useFakeTimers();
-    function Probe() {
-      const activity = useActivity();
-      return <button type="button" onClick={() => activity.poke()}>poke</button>;
+    const onPoke = vi.fn();
+    window.addEventListener(POKE_EVENT, onPoke);
+    try {
+      function Probe() {
+        const activity = useActivity();
+        return <button type="button" onClick={() => activity.poke()}>poke</button>;
+      }
+      render(<Harness probe={<Probe />} />);
+      await flush();
+      expect(h.activityActive).toHaveBeenCalledTimes(1);
+      await act(async () => { fireEvent.click(screen.getByText("poke")); });
+      await flush();
+      expect(h.activityActive).toHaveBeenCalledTimes(2);
+      expect(onPoke).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(POKE_EVENT, onPoke);
     }
-    render(<Harness probe={<Probe />} />);
-    await flush();
-    expect(h.activityActive).toHaveBeenCalledTimes(1);
-    await act(async () => { fireEvent.click(screen.getByText("poke")); });
-    await flush();
-    expect(h.activityActive).toHaveBeenCalledTimes(2);
   });
 
   test("useActivity outside the provider runs actions inline (no UI)", async () => {

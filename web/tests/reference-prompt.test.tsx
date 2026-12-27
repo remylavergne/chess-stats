@@ -21,6 +21,7 @@ vi.mock("@/lib/api", async (orig) => {
 
 import { LangProvider } from "@/lib/i18n";
 import { ReferencePrompt } from "@/components/ReferencePrompt";
+import { ActivityProvider } from "@/components/ActivityIndicator";
 
 const base: ReferenceStatus = {
   pool: { games: 10, reference_games: 500, slots: 20, reference_slots: 400, bands: [] },
@@ -140,5 +141,25 @@ describe("ReferencePrompt", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update the sample" }));
     await waitFor(() => expect(h.referenceBuild).toHaveBeenCalledWith());
     await waitFor(() => expect(h.job).toHaveBeenCalledWith(5));
+  });
+
+  test("building pokes the global status trackers", async () => {
+    h.referenceStatus.mockResolvedValue({ ...base, should_prompt: true });
+    const onPoke = vi.fn();
+    window.addEventListener("chessstats:poke-status", onPoke);
+    try {
+      render(
+        <LangProvider>
+          <ActivityProvider>
+            <ReferencePrompt />
+          </ActivityProvider>
+        </LangProvider>,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Build the sample" }));
+      await waitFor(() => expect(h.referenceBuild).toHaveBeenCalledWith());
+      expect(onPoke).toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("chessstats:poke-status", onPoke);
+    }
   });
 });

@@ -40,10 +40,20 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   - `GET /activity/active` gains `recent` (20 newest finished events, game
     numbers resolved in bulk: one owner lookup + `gameno.numbering` per
     owner).
+  - remaining slow actions surfaced: game chat question (`le coach rédige sa
+    réponse…` → `le coach a répondu`, target game), Settings « tester la
+    connexion » (`test de la connexion au modèle…` → `test de connexion
+    terminé`, target chat section); `activity.poke()` now also broadcasts a
+    window event (`chessstats:poke-status`) that `ReferenceBuildIndicator`
+    listens to, so building / updating the Lichess sample (Settings +
+    first-launch prompt) lights its chip immediately; Habits re-fit already
+    poked `habit_fit` (now pinned by a test).
   - tests: backend `/activity/active` + recent history + progress + query
     budget; frontend 25 ActivityProvider/Indicator + 7 ActivityBell tests,
     App chip/bell navigation tests, GamePage debrief chip test, target tests
-    for Coach / Habits / Openings / Settings pages; i18n EN+FR.
+    for Coach / Habits / Openings / Settings pages, chat-ask chip + toast,
+    Settings connection-test chip + toast, reference build poke event and
+    Habits re-fit poke/chip tests; i18n EN+FR.
 - **Settings section menu: French label overflow fixed**: the desktop sidebar
   was 190 px wide with `whitespace-nowrap` links, so « Synchronisation
   automatique » spilled past the card edge. The column is now 240 px and

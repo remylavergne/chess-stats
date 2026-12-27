@@ -3,6 +3,7 @@ import { api, type ReferenceStatus } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { registerFr, useT } from "@/lib/i18n";
+import { useActivity } from "@/components/ActivityIndicator";
 
 registerFr({
   "Lichess reference sample": "Échantillon de référence Lichess",
@@ -42,6 +43,7 @@ function cursorMessage(cursor: string | null | undefined): string | null {
  * anything before an explicit click. */
 export function ReferencePrompt() {
   const t = useT();
+  const activity = useActivity();
   const [status, setStatus] = useState<ReferenceStatus | null>(null);
   const [hidden, setHidden] = useState(false);
   const [jobId, setJobId] = useState<number | null>(null);
@@ -104,6 +106,7 @@ export function ReferencePrompt() {
       const r = await api.referenceBuild();
       setJobId(r.job_id);
       setJob({ status: r.status, error: null, cursor: null });
+      activity.poke();            // ReferenceBuildIndicator polls immediately
     } catch (e) {
       setErr(String(e instanceof Error ? e.message : e));
     } finally {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { registerFr, useT } from "@/lib/i18n";
+import { POKE_EVENT } from "@/components/ActivityIndicator";
 import { AlertTriangle, Check, Loader2, X } from "lucide-react";
 
 /**
@@ -84,6 +85,15 @@ export function ReferenceBuildIndicator({ onOpenSettings }: {
   const watchedJobId = useRef<number | null>(null);
   const notifiedJobId = useRef<number | null>(null);
   const pollRef = useRef<(() => void) | undefined>(undefined);
+
+  // the activity provider pokes global status trackers when a job starts
+  // (Settings build / ReferencePrompt): poll now instead of waiting for the
+  // idle timer
+  useEffect(() => {
+    const onPoke = () => pollRef.current?.();
+    window.addEventListener(POKE_EVENT, onPoke);
+    return () => window.removeEventListener(POKE_EVENT, onPoke);
+  }, []);
 
   useEffect(() => {
     let stop = false;

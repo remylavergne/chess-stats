@@ -128,6 +128,8 @@ registerFr({
   "account data deleted": "données du compte supprimées",
   "creating a backup…": "création d’une sauvegarde…",
   "backup saved": "sauvegarde enregistrée",
+  "testing the model connection…": "test de la connexion au modèle…",
+  "connection test finished": "test de connexion terminé",
   "removing the reference sample…": "suppression de l’échantillon de référence…",
   "reference sample removed": "échantillon de référence supprimé",
   "Fetch + analyze new games automatically": "Récupérer et analyser les nouvelles parties automatiquement",
@@ -845,6 +847,7 @@ function ReferencePoolCard() {
       const r = await api.referenceBuild();
       setJobId(r.job_id);
       setProgress(t("Building the sample…"));
+      activity.poke();            // ReferenceBuildIndicator polls immediately
     } catch (e) {
       setErr(String(e instanceof Error ? e.message : e));
     } finally {
@@ -1267,6 +1270,7 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName,
     onRenamed?: (name: string) => void; profileName?: string | null;
     focusSection?: string | null }) {
   const t = useT();
+  const activity = useActivity();
   const { lang, setLang } = useLang();
   const [howShown, setHowShown] = usePersistentState("chessstats.how.shown", true);
   const [s, setS] = useState<LlmSettings | null>(null);
@@ -1388,7 +1392,12 @@ export function SettingsPage({ user, onAccounts, onRenamed, profileName,
   async function runTest() {
     setTesting(true); setErr(null); setTest(null);
     try {
-      setTest(await api.testSettings(user));
+      const r = await activity.run({
+        label: t("testing the model connection…"),
+        done: t("connection test finished"),
+        target: { kind: "settings", section: "chat" },
+      }, () => api.testSettings(user));
+      setTest(r);
     } catch (e) {
       setErr(String(e instanceof Error ? e.message : e));
     } finally {

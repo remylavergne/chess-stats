@@ -117,14 +117,14 @@
 - **Frontend** — vitest 5 + jsdom + RTL 16 + user-event + jest-dom;
   `web/vite.config.ts` (`tests/**/*.test.{ts,tsx}`, env `node`, setup
   `tests/setup.ts` cleanup + localStorage clear, restoreMocks /
-  unstubGlobals). 39 files / 643 tests (~5-7 s): `cd web && npm test`
+  unstubGlobals). 39 files / 649 tests (~5-7 s): `cd web && npm test`
   (`vitest run`), `npm run test:coverage` (v8 + thresholds), `npm run
   test:watch`, `make test-web`; `npx tsc -b` typechecks tests. UI files start
   with `// @vitest-environment jsdom`; partial `@/lib/api` mocks use the
   typed `ApiModule` from `tests/helpers/api.ts`; `api.test.ts` is the
   endpoint contract table. Coverage gate: v8 thresholds 98 lines /
-  96 statements / 87 branches / 94 functions (measured 98.08 / 96.00 /
-  87.26 / 94.60).
+  96 statements / 87 branches / 94 functions (measured 98.09 / 96.04 /
+  87.36 / 94.62).
   `tests/i18n-completeness.test.ts` statically scans `src/`
   for every literal `t("…")` key against the base FR dict + every
   `registerFr({…})` block, checks non-empty FR
@@ -162,7 +162,10 @@
   state, click-outside close; App-shell bell navigation to game/settings);
   GamePage debrief wording « le coach écrit le commentaire de la partie #N »
   + chip/toast target; Coach / Habits / Openings / Settings target pins
-  (tab or settings section); EvalChart tick/moment/area
+  (tab or settings section); game-chat ask chip + toast target; Settings
+  connection-test chip + toast target; global poke event (`chessstats:poke-status`)
+  pinned in ActivityIndicator, ReferenceBuildIndicator, ReferencePrompt and
+  Settings build; Habits re-fit chip via poke; EvalChart tick/moment/area
   colours; ShareCard canvas colours; brilliant MomentCard; Dashboard and
   DeepAnalysis colour thresholds; backend `/activity/active` (active
   coach_request rows with game number + done/total progress, tracked job

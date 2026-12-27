@@ -211,4 +211,19 @@ describe("ReferenceBuildIndicator", () => {
     expect(screen.getByText("reference sample 50%")).toBeInTheDocument();
     expect(h.referenceStatus).toHaveBeenCalledTimes(2);
   });
+
+  test("re-polls immediately on the global poke event", async () => {
+    vi.useFakeTimers();
+    h.referenceStatus.mockResolvedValue(activeStatus(7, cursor({
+      message: "downloading 10 / 600 MB of 2026-12 dump",
+    })));
+    renderIndicator();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(h.referenceStatus).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      window.dispatchEvent(new Event("chessstats:poke-status"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(h.referenceStatus).toHaveBeenCalledTimes(2);
+  });
 });

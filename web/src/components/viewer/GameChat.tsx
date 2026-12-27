@@ -7,6 +7,7 @@ import { Md } from "@/components/markdown";
 import { LABELS } from "@/lib/api";
 import { moveNo } from "@/components/viewer/bits";
 import { registerFr, useT } from "@/lib/i18n";
+import { useActivity } from "@/components/ActivityIndicator";
 
 // panel-local FR entries (chat message content itself stays as stored —
 // the server writes the coach's replies in the interface language)
@@ -22,6 +23,8 @@ registerFr({
     "le coach connaît les faits du moteur sur cette partie ainsi que tout votre historique — profil, profil d’erreurs, répertoire et grappes d’habitudes. Posez une question sur la position que vous regardez.",
   "about ply {ply}": "à propos du coup {ply}",
   "coach is thinking…": "le coach réfléchit…",
+  "the coach is writing a reply…": "le coach rédige sa réponse…",
+  "the coach replied": "le coach a répondu",
   "ask about ply {ply}… (Enter sends, Shift+Enter newline)":
     "posez une question sur le coup {ply}… (Entrée envoie, Maj+Entrée : saut de ligne)",
   "ask about this game… (Enter sends, Shift+Enter newline)":
@@ -47,6 +50,7 @@ export function GameChat({ gameId, user, focusPly, moves, seed, onPly, canLinkPl
   onPlyPreviewEnd?: () => void;
 }) {
   const t = useT();
+  const activity = useActivity();
   const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
@@ -97,7 +101,11 @@ export function GameChat({ gameId, user, focusPly, moves, seed, onPly, canLinkPl
       focus_ply: focusPly, created_utc: Date.now(),
     }]);
     try {
-      const r = await api.chatAsk(gameId, user, q, focusPly);
+      const r = await activity.run({
+        label: t("the coach is writing a reply…"),
+        done: t("the coach replied"),
+        target: { kind: "game", gameId },
+      }, () => api.chatAsk(gameId, user, q, focusPly));
       setMessages((ms) => [...ms, {
         id: ms.length + 1, role: "coach", content: r.reply,
         focus_ply: r.focus_ply, created_utc: Date.now(),
