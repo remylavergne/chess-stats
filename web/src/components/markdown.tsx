@@ -1,6 +1,7 @@
 import { Grid3x3 } from "lucide-react";
 import { useT } from "@/lib/i18n";
 import { splitPlyRefs } from "@/lib/plies";
+import type { MoveRef } from "@/lib/moveRefs";
 
 /** the coach prose is plain markdown written by our own server — enough for
  * headings / bold / lists / paragraphs / http(s) links without pulling a
@@ -10,18 +11,26 @@ import { splitPlyRefs } from "@/lib/plies";
  * `onPlyPreview` fires on mouse-hover over a chip, `onPlyPreviewEnd` when the
  * pointer leaves it (the game page shows a miniature board there).
  * `linePlies` maps engine-line link URLs (`lichess.org/paste?pgn=…`) to their
- * ply so hovering such a link previews the same position as a "ply N" chip. */
-export function Md({ md, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd, linePlies }: {
+ * ply so hovering such a link previews the same position as a "ply N" chip.
+ * `moveRefs` maps `move:<n>` links (built by `annotateSanMoves`) to SAN move
+ * references: hovering the token previews its position, clicking opens it. */
+export function Md({ md, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd, linePlies,
+  moveRefs, onMovePreview, onMovePreviewEnd, onMoveClick }: {
   md: string;
   onPly?: (ply: number) => void;
   canLinkPly?: (ply: number) => boolean;
   onPlyPreview?: (ply: number, rect: DOMRect) => void;
   onPlyPreviewEnd?: () => void;
   linePlies?: Map<string, number>;
+  moveRefs?: Map<string, MoveRef>;
+  onMovePreview?: (ref: MoveRef, rect: DOMRect) => void;
+  onMovePreviewEnd?: () => void;
+  onMoveClick?: (ref: MoveRef) => void;
 }) {
   const t = useT();
   const inl = (s: string) =>
-    inline(s, onPly, canLinkPly, t("show this position"), onPlyPreview, onPlyPreviewEnd, linePlies);
+    inline(s, onPly, canLinkPly, t("show this position"), onPlyPreview, onPlyPreviewEnd,
+      { linePlies, moveRefs, onMovePreview, onMovePreviewEnd, onMoveClick });
   const lines = md.split("\n");
   const out: React.ReactNode[] = [];
   let list: string[] = [];
@@ -49,19 +58,27 @@ export function Md({ md, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd, lineP
 
 const MD_LINK = /^\[([^\]]+)\]\(([^)\s]+)\)$/;
 
+export interface InlineOpts {
+  linePlies?: Map<string, number>;
+  moveRefs?: Map<string, MoveRef>;
+  onMovePreview?: (ref: MoveRef, rect: DOMRect) => void;
+  onMovePreviewEnd?: () => void;
+  onMoveClick?: (ref: MoveRef) => void;
+}
+
 export function inline(s: string, onPly?: (ply: number) => void,
                        canLinkPly?: (ply: number) => boolean,
                        plyTitle?: string,
                        onPlyPreview?: (ply: number, rect: DOMRect) => void,
                        onPlyPreviewEnd?: () => void,
-                       linePlies?: Map<string, number>): React.ReactNode {
+                       opts: InlineOpts = {}): React.ReactNode {
   const parts = s.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g).filter(Boolean);
   return parts.map((p, i) => {
     if (p.startsWith("**") && p.endsWith("**")) {
       // recurse so ply chips, code and links inside bold still render
       return (
         <strong key={i}>
-          {inline(p.slice(2, -2), onPly, canLinkPly, plyTitle, onPlyPreview, onPlyPreviewEnd, linePlies)}
+          {inline(p.slice(2, -2), onPly, canLinkPly, plyTitle, onPlyPreview, onPlyPreviewEnd, opts)}
         </strong>
       );
     }
@@ -70,9 +87,27 @@ export function inline(s: string, onPly?: (ply: number) => void,
     const lm = MD_LINK.exec(p);
     if (lm) {
       const [, label, url] = lm;
+      // SAN move token produced by annotateSanMoves
+      const ref = opts.moveRefs?.get(url);
+      if (ref) {
+        return (
+          <button key={i} type="button"
+                  onClick={() => opts.onMoveClick?.(ref)}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === "mouse")
+                      opts.onMovePreview?.(ref, e.currentTarget.getBoundingClientRect());
+                  }}
+                  onPointerLeave={opts.onMovePreviewEnd}
+                  title={plyTitle}
+                  data-move-kind={ref.kind}
+                  className="mx-0.5 inline rounded-sm border-b border-dotted border-primary/70 align-baseline font-medium text-primary hover:bg-primary/10 cursor-help">
+            {label}
+          </button>
+        );
+      }
       // only external http(s) targets: never execute javascript:/data: URLs
       if (!/^https?:\/\//i.test(url)) return p;
-      const ply = linePlies?.get(url);
+      const ply = opts.linePlies?.get(url);
       return (
         <a key={i} href={url} target="_blank" rel="noopener noreferrer"
            onPointerEnter={ply != null ? (e) => {

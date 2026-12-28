@@ -5,6 +5,23 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-28
+- **Coach prose: standalone SAN moves are hoverable, like `ply N` chips**:
+  - `web/src/lib/moveRefs.ts` (`annotateSanMoves`) links SAN tokens in chat
+    replies and debrief prose (English and French notation `R/D/T/F/C`,
+    French spelling resolved when unambiguous): a played move previews its
+    actual ply; a move quoted inside an engine line previews the position
+    replayed with chess.js from the move's `before_fen`; a hypothetical plan
+    move (`Kc1`, `Kb1`, `Td1`…) previews the last resolved position in the
+    message with its destination square highlighted and a « plan move »
+    caption — never an invented board. Bare squares (« le roi sur b1 »), code
+    spans, existing links and ambiguous spellings stay plain text.
+  - `Md` renders `move:<n>` tokens as dotted inline buttons (hover preview +
+    click → ply overlay for played moves); `Board` gains `planSquare` to
+    highlight the plan destination; `PlyHoverPreview` gains the plan variant.
+  - tested in `web/tests/moveRefs.test.ts`, `components.test.tsx`,
+    `game-chat.test.tsx`, `game-page.test.tsx`; verified in the browser on
+    #717 (`Nxd1` game, `Kxd1`/`f3` line, `Kc1`/`Kb1`/`Td1` plan anchored
+    after `Kxd1`).
 - **Coach prose interactivity: bold ply chips, chat Lichess links, moment shortcuts**:
   - hovering a quoted engine-line link (chat reply or debrief) now shows the
     same miniature position preview as a `ply N` chip (the position the line

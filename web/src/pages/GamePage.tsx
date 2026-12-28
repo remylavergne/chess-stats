@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  api, clockText, type Analysis, type GameDebrief, type MomentEntry,
+  api, clockText, type Analysis, type GameDebrief, type MomentEntry, type Move,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -28,6 +28,7 @@ import { ArrowLeft, ArrowUp, Check, Copy, Download, ExternalLink, ImageDown, Loa
 import { isCheckReady, isCheckRunning, useSubjectCheck } from "@/lib/subjectCheck";
 import { gamePgn } from "@/lib/pgn";
 import { findEngineLines, linkEngineLines } from "@/lib/chessLines";
+import { annotateSanMoves, type MoveRef } from "@/lib/moveRefs";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/date";
 
@@ -212,7 +213,11 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
   const [err, setErr] = useState<string | null>(null);
   const [activePly, setActivePly] = useState<number | null>(null);
   const [peekPly, setPeekPly] = useState<number | null>(null);
-  const [hoverPly, setHoverPly] = useState<{ ply: number; rect: DOMRect } | null>(null);
+  const [hoverMove, setHoverMove] = useState<{
+    move: Move;
+    plan?: { san: string; square: string | null; anchorLabel: string };
+    rect: DOMRect;
+  } | null>(null);
   const hoverTimer = useRef<number | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [pgnCopied, setPgnCopied] = useState(false);
@@ -254,9 +259,11 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
     () => new Map((a?.moves ?? []).map((m) => [m.ply, m])), [a]);
   // quote an engine line in the debrief ("la ligne Bxb4 Na2 Rxe3 …") → link
   // it to lichess.org with that position + line prefilled
-  const debriefMd = useMemo(
-    () => (debrief && a ? linkEngineLines(debrief.body_md, a.moves, a.players) : ""),
-    [debrief, a]);
+  const debriefAnn = useMemo(() => {
+    if (!debrief || !a) return { md: "", refs: new Map<string, MoveRef>() };
+    return annotateSanMoves(linkEngineLines(debrief.body_md, a.moves, a.players), a.moves, a.players);
+  }, [debrief, a]);
+  const debriefMd = debriefAnn.md;
   // link URL → source ply so hovering a quoted engine line previews its position
   const debriefLinePlies = useMemo(
     () => new Map((debrief && a ? findEngineLines(debrief.body_md, a.moves, a.players) : [])
@@ -335,14 +342,44 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
   // hovering a "ply N" chip shows a miniature board (small delay so sweeping
   // the mouse across chips does not flash), leaving hides it
   function previewPly(ply: number, rect: DOMRect) {
-    if (!moveByPly.has(ply)) return;
+    const move = moveByPly.get(ply);
+    if (!move) return;
     clearTimeout(hoverTimer.current ?? undefined);
-    hoverTimer.current = window.setTimeout(() => setHoverPly({ ply, rect }), 120);
+    hoverTimer.current = window.setTimeout(() => setHoverMove({ move, rect }), 120);
+  }
+  // a SAN move token in the coach prose: played move (cached Move), engine
+  // line step (position recomputed by chess.js), or plan (anchor board)
+  function previewMoveRef(ref: MoveRef, rect: DOMRect) {
+    let move: Move | undefined;
+    if (ref.kind === "game" && ref.ply != null) move = moveByPly.get(ref.ply);
+    if (!move) {
+      if (!ref.beforeFen) return;
+      move = {
+        ply: ref.ply ?? 0,
+        san: ref.san,
+        uci: ref.from && ref.to ? `${ref.from}${ref.to}` : "",
+        from: ref.from ?? "a1", to: ref.to ?? "a1",
+        piece: "p", clock_ms: null, is_capture: false, is_castle: false, promotion: null,
+        label: "best",
+        eval: { cp: null, mate_in: null, before_fen: ref.beforeFen },
+        wc: { before: 0.5, after: 0.5, loss: 0 },
+        flags: { sac: false, only: false, found_at_depth: null },
+        best_line: null, explanation: [],
+      };
+    }
+    const plan = ref.kind === "plan"
+      ? { san: ref.san, square: ref.to, anchorLabel: ref.anchorLabel ?? "" }
+      : undefined;
+    clearTimeout(hoverTimer.current ?? undefined);
+    hoverTimer.current = window.setTimeout(() => setHoverMove({ move, plan, rect }), 120);
+  }
+  function openMoveRef(ref: MoveRef) {
+    if (ref.kind === "game" && ref.ply != null) openPlyPeek(ref.ply);
   }
   function endPlyPreview() {
     clearTimeout(hoverTimer.current ?? undefined);
     hoverTimer.current = null;
-    setHoverPly(null);
+    setHoverMove(null);
   }
   function showPlyOnChart(ply: number) {
     setPeekPly(null);
@@ -353,7 +390,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
   // floating "back to top" button once the page is scrolled past the hero
   const [showTop, setShowTop] = useState(false);
   useEffect(() => {
-    const onScroll = () => { setShowTop(window.scrollY > 600); setHoverPly(null); };
+    const onScroll = () => { setShowTop(window.scrollY > 600); setHoverMove(null); };
     window.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
     return () => {
@@ -502,7 +539,9 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
               {debrief.title && <h2 className="text-base font-semibold mb-1">{debrief.title}</h2>}
               <Md md={debriefMd} onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)}
                   onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview}
-                  linePlies={debriefLinePlies} />
+                  linePlies={debriefLinePlies} moveRefs={debriefAnn.refs}
+                  onMovePreview={previewMoveRef} onMovePreviewEnd={endPlyPreview}
+                  onMoveClick={openMoveRef} />
             </>
           ) : running ? (
             <p className="text-sm text-muted-foreground animate-pulse">
@@ -586,15 +625,16 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
                   players={a.players}
                   seed={chatSeed}
                   onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)}
-                  onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview} />
+                  onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview}
+                  onMovePreview={previewMoveRef} onMoveClick={openMoveRef} />
       )}
 
-      {/* miniature position preview while hovering a "ply N" chip */}
-      {peekPly == null && hoverPly && moveByPly.get(hoverPly.ply) && (
-        <PlyHoverPreview move={moveByPly.get(hoverPly.ply)!}
+      {/* miniature position preview while hovering a "ply N" chip or a SAN move */}
+      {peekPly == null && hoverMove && (
+        <PlyHoverPreview move={hoverMove.move} plan={hoverMove.plan}
                          ownerColor={a.owner_color}
                          players={a.players}
-                         anchor={hoverPly.rect} />
+                         anchor={hoverMove.rect} />
       )}
 
       {/* position overlay opened from a "ply N" chip in the coach prose */}

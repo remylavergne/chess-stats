@@ -21,6 +21,8 @@ registerFr({
   "Open game": "Ouvrir la partie",
   "Analyze on Lichess": "Analyser sur Lichess",
   "moves to here": "coups jusqu'ici",
+  "plan move": "coup de plan",
+  "from the position after {move}": "depuis la position après {move}",
 });
 
 /** first square pair of a UCI token ('e2e4' -> [from,to]) */
@@ -39,11 +41,14 @@ const BOARD_W = 360;
  * error): same position, marks and orientation as the click overlay, no
  * pointer events so the chip stays hoverable. Positioned below the chip, or
  * above when there is no room. */
-export function PlyHoverPreview({ move, ownerColor, players, anchor }: {
+export function PlyHoverPreview({ move, ownerColor, players, anchor, plan }: {
   move: Move;
   ownerColor: "white" | "black" | null;
   players: Analysis["players"] | undefined;
   anchor: DOMRect;
+  /** hypothetical plan move: show the anchor position (no invented board)
+   * with its destination square highlighted */
+  plan?: { san: string; square: string | null; anchorLabel: string };
 }) {
   const previewW = PREVIEW_W;
   const previewH = PREVIEW_H;
@@ -56,7 +61,8 @@ export function PlyHoverPreview({ move, ownerColor, players, anchor }: {
     from: move.from as Key, to: move.to as Key, color: move.label,
     bestFrom: best?.[0], bestTo: best?.[1],
   };
-  const lossPct = Math.round(100 * (move.wc.loss ?? 0));
+  const planSq = plan?.square && /^[a-h][1-8]$/.test(plan.square) ? plan.square as Key : null;
+  const lossPct = plan ? 0 : Math.round(100 * (move.wc.loss ?? 0));
   const isYou = ownerColor != null && mover === ownerColor;
   const whoName = isYou ? t("you") : (players?.[mover]?.name ?? t(mover));
 
@@ -72,25 +78,38 @@ export function PlyHoverPreview({ move, ownerColor, players, anchor }: {
       <div className="rounded-lg border bg-card p-2 shadow-clay">
         <div className="mb-1 flex items-baseline justify-between gap-2 text-xs">
           <span className="truncate font-semibold">
-            {moveNo(move.ply)}{move.san}
-            <span className="ml-1.5 font-normal text-muted-foreground">
-              {t("ply {ply}", { ply: move.ply })}
-            </span>
+            {plan ? (
+              <>{t("plan move")} : {plan.san}</>
+            ) : (
+              <>
+                {moveNo(move.ply)}{move.san}
+                <span className="ml-1.5 font-normal text-muted-foreground">
+                  {t("ply {ply}", { ply: move.ply })}
+                </span>
+              </>
+            )}
           </span>
           {lossPct > 0 && <span className="shrink-0 tabular-nums text-muted-foreground">−{lossPct}%</span>}
         </div>
         <div className="mx-auto" style={{ width: boardW }}>
-          <Board fen={move.eval.before_fen} orientation={view} marks={marks} />
+          <Board fen={move.eval.before_fen} orientation={view}
+                 marks={plan ? null : marks} planSquare={planSq} />
         </div>
         <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
-          <span className="flex min-w-0 items-center gap-1">
-            {LABELS[move.label] && (
-              <i className="inline-block size-1.5 shrink-0 rounded-full"
-                 style={{ background: LABELS[move.label].bg }} />
-            )}
-            <span className="truncate">{whoName}</span>
-          </span>
-          <span className="shrink-0">{t("click for details")}</span>
+          {plan ? (
+            <span className="truncate">{t("from the position after {move}", { move: plan.anchorLabel })}</span>
+          ) : (
+            <>
+              <span className="flex min-w-0 items-center gap-1">
+                {LABELS[move.label] && (
+                  <i className="inline-block size-1.5 shrink-0 rounded-full"
+                     style={{ background: LABELS[move.label].bg }} />
+                )}
+                <span className="truncate">{whoName}</span>
+              </span>
+              <span className="shrink-0">{t("click for details")}</span>
+            </>
+          )}
         </div>
       </div>
     </div>

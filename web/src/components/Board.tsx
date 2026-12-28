@@ -24,7 +24,7 @@ export interface MarkedMove {
  * dests it becomes interactive: only moves present in dests are draggable
  * (chessground free:true would allow illegal drags that the replay layer
  * silently rejects — confusing dead drops). */
-export function Board({ fen, orientation, marks, onMove, dests, interactive = true, sync = 0, movableColor, lastMove, hideCoords = false }: {
+export function Board({ fen, orientation, marks, onMove, dests, interactive = true, sync = 0, movableColor, lastMove, hideCoords = false, planSquare = null }: {
   fen: string;
   orientation: "white" | "black";
   marks: MarkedMove | null;
@@ -33,6 +33,9 @@ export function Board({ fen, orientation, marks, onMove, dests, interactive = tr
   interactive?: boolean;
   sync?: number;   // bump to force a full board re-sync (e.g. after a failed POST)
   movableColor?: "white" | "black";  // only these pieces can be lifted
+  /** highlight a single destination square (hover preview of a hypothetical
+   * plan move — the board stays the real anchor position) */
+  planSquare?: Key | null;
   // tints these two squares (chessground's last-move highlight): used for
   // the OPPONENT's move that produced the position — the threat/cause the
   // decision is about. Omit the key to leave chessground's own highlight
@@ -122,8 +125,9 @@ export function Board({ fen, orientation, marks, onMove, dests, interactive = tr
       }
       shapes.push({ orig: marks.from, dest: marks.to, brush: marks.color });
     }
+    if (planSquare) shapes.push({ orig: planSquare, brush: "suggestion" });
     g.setAutoShapes(shapes);
-  }, [marks]);
+  }, [marks, planSquare]);
 
   // the `opp-move` class re-tints chessground's last-move highlight to red
   // (see index.css) — only while WE drive the highlight (opponent's setup

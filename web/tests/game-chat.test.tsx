@@ -327,6 +327,34 @@ describe("GameChat", () => {
     expect(onPlyPreviewEnd).toHaveBeenCalled();
   });
 
+  test("standalone SAN moves in coach replies are hoverable (played move and plan anchor)", async () => {
+    h.chatThread.mockResolvedValue({
+      game_id: 7,
+      messages: [{ id: 4, role: "coach", content: "Après e4, planifie Kc1.", focus_ply: null, created_utc: 1 }],
+    });
+    const onMovePreview = vi.fn();
+    const onMoveClick = vi.fn();
+    renderChat({ onMovePreview, onMoveClick });
+
+    const played = await screen.findByRole("button", { name: "e4" });
+    expect(played).toHaveAttribute("data-move-kind", "game");
+    fireEvent.pointerEnter(played, { pointerType: "mouse" });
+    expect(onMovePreview).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "game", ply: 0, beforeFen: MOVES[0].eval.before_fen }),
+      expect.any(Object),
+    );
+    fireEvent.click(played);
+    expect(onMoveClick).toHaveBeenCalledWith(expect.objectContaining({ kind: "game", ply: 0 }));
+
+    const plan = screen.getByRole("button", { name: "Kc1" });
+    expect(plan).toHaveAttribute("data-move-kind", "plan");
+    fireEvent.pointerEnter(plan, { pointerType: "mouse" });
+    expect(onMovePreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "plan", san: "Kc1", to: "c1", anchorLabel: "e4" }),
+      expect.any(Object),
+    );
+  });
+
   test("asking shows the global activity chip with the game target and toast", async () => {
     const user = userEvent.setup();
     const pending = Promise.withResolvers<{

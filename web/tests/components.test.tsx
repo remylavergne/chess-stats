@@ -18,6 +18,7 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { StatTile } from "@/components/StatTile";
 import { OpponentWatchBadge } from "@/components/OpponentWatchBadge";
 import { inline, Md } from "@/components/markdown";
+import type { MoveRef } from "@/lib/moveRefs";
 import {
   LabelChip, LabelDot, LabelIcon, lastClock, moveNo, resultGlyph,
 } from "@/components/viewer/bits";
@@ -429,6 +430,29 @@ describe("markdown / inline", () => {
     const other = screen.getByRole("link", { name: "autre chose" });
     fireEvent.pointerEnter(other, { pointerType: "mouse" });
     expect(onPlyPreview).toHaveBeenCalledTimes(1);
+  });
+
+  test("SAN move tokens (move:<n> links) preview on hover and open on click, also inside bold", () => {
+    const onMovePreview = vi.fn();
+    const onMovePreviewEnd = vi.fn();
+    const onMoveClick = vi.fn();
+    const ref: MoveRef = {
+      kind: "plan", san: "Kc1", beforeFen: "8/8/8/8/8/8/8/8 w - - 0 1", afterFen: null,
+      ply: null, from: null, to: "c1", anchorLabel: "Nf3",
+    };
+    wrap(<Md md={"Voir **[Kc1](move:0)** dans la ligne."}
+              moveRefs={new Map([["move:0", ref]])}
+              onMovePreview={onMovePreview} onMovePreviewEnd={onMovePreviewEnd}
+              onMoveClick={onMoveClick} />);
+    const tok = screen.getByRole("button", { name: "Kc1" });
+    expect(tok.closest("strong")).not.toBeNull();
+    expect(tok).toHaveAttribute("data-move-kind", "plan");
+    fireEvent.pointerEnter(tok, { pointerType: "mouse" });
+    expect(onMovePreview).toHaveBeenCalledWith(ref, expect.any(Object));
+    fireEvent.pointerLeave(tok);
+    expect(onMovePreviewEnd).toHaveBeenCalledTimes(1);
+    fireEvent.click(tok);
+    expect(onMoveClick).toHaveBeenCalledWith(ref);
   });
 });
 

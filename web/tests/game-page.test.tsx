@@ -1051,6 +1051,36 @@ describe("GamePage coach debrief", () => {
     vi.useRealTimers();
   });
 
+  test("SAN moves in the debrief prose preview on hover (played move and plan anchor)", async () => {
+    const db: GameDebrief = {
+      ...DEBRIEF, title: null, body_md: "Le coup Nf3 est douteux. Ensuite Kc1 à envisager.",
+    };
+    h.analysis.mockResolvedValue(analysis({ debrief: db }));
+    const { container } = await loaded();
+    vi.useFakeTimers();
+
+    const played = screen.getByRole("button", { name: "Nf3" });
+    expect(played).toHaveAttribute("data-move-kind", "game");
+    fireEvent.pointerEnter(played, { pointerType: "mouse" });
+    act(() => { vi.advanceTimersByTime(120); });
+    expect(screen.getByText("click for details")).toBeInTheDocument();
+    expect(container.textContent).toContain("2.Nf3");
+    fireEvent.pointerLeave(played);
+    expect(screen.queryByText("click for details")).toBeNull();
+
+    const plan = screen.getByRole("button", { name: "Kc1" });
+    expect(plan).toHaveAttribute("data-move-kind", "plan");
+    fireEvent.pointerEnter(plan, { pointerType: "mouse" });
+    act(() => { vi.advanceTimersByTime(120); });
+    // real anchor board (after Nf3), clearly labelled as a plan — no invented position
+    expect(screen.getByText(/plan move/)).toHaveTextContent("plan move : Kc1");
+    expect(screen.getByText("from the position after Nf3")).toBeInTheDocument();
+    expect(container.textContent).toContain("2.Nf3");
+    fireEvent.pointerLeave(plan);
+    expect(screen.queryByText("from the position after Nf3")).toBeNull();
+    vi.useRealTimers();
+  });
+
   test("debrief run shows the activity chip with the game number and navigates back to the game", async () => {
     let resolveCoach!: (v: GameDebrief) => void;
     h.coach.mockImplementationOnce(() => new Promise<GameDebrief>((r) => {
