@@ -34,7 +34,12 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 5173,
     strictPort: true,
-    allowedHosts: ["example.invalid"],
+    // Extra Host headers accepted by the dev server (comma separated), e.g.
+    // a tailnet hostname for remote access: VITE_ALLOWED_HOSTS=a.b.ts.net
+    allowedHosts: (process.env.VITE_ALLOWED_HOSTS ?? "")
+      .split(",")
+      .map((h) => h.trim())
+      .filter(Boolean),
     proxy: {
       "/api": {
         target: "http://127.0.0.1:8000",

@@ -4,7 +4,14 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
-## 2026-12-28
+ ## 2026-12-28
+- **Privacy: no personal hostname hardcoded in the repo**:
+  - `web/vite.config.ts` no longer lists the Tailscale hostname in
+    `server.allowedHosts`; extra Host headers now come from the
+    `VITE_ALLOWED_HOSTS` env var (comma separated, empty by default).
+    Covered by `web/tests/vite-config.test.ts`.
+  - `.gitignore` already ignores every `*.db` (plus `*.db-wal`, `*.db-shm`
+    and `var/`), so `var/chessstats.db` can never be committed by accident.
 - **Coach prose: standalone SAN moves are hoverable, like `ply N` chips**:
   - `web/src/lib/moveRefs.ts` (`annotateSanMoves`) links SAN tokens in chat
     replies and debrief prose (English and French notation `R/D/T/F/C`,
