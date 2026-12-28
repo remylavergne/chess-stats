@@ -5,6 +5,20 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-28
+- **Fix: truncated coach answers are no longer cached as complete explanations**
+  (game #718 moment Qe7 stopped mid-sentence at "Avant chaque"):
+  - `report.chat()` only escalated `max_tokens` when a `finish_reason="length"`
+    reply was EMPTY; a non-empty tail cut mid-sentence was returned and cached
+    forever in `moment_coach` / `game_coach`. It now retries on `length`
+    regardless of content (budget doubling up to 32768, OpenAI + Ollama
+    `done_reason`), and raises after the last attempt instead of returning a
+    partial answer — no truncated text can be persisted again.
+  - tests in `tests/test_report.py`: partial reply with `length` escalates
+    and returns the complete retry; persistent `length` raises after 4
+    attempts; Ollama `done_reason="length"` covered too.
+  - 22 already-truncated cached rows (14 moments, 8 debriefs) deleted from
+    `var/chessstats.db`; game #718 moments regenerated (Qe7 explanation now
+    complete, ends "il fallait commencer par Rxf6.").
 - **Fix: coach explanations inside moments now link engine lines and hover SAN moves**
   (regression — the debrief and chat had it, the moment cards did not):
   - `MomentCard` annotates `entry.body_md` with `linkEngineLines` +

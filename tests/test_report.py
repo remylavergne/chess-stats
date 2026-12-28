@@ -232,6 +232,70 @@ def test_chat_raises_when_reply_stays_empty(monkeypatch):
                     url="http://stub/v1", model="m", max_tokens=1600)
 
 
+def test_chat_escalates_when_partial_reply_hits_length(monkeypatch):
+    """A reasoning model can also return a non-empty tail cut mid-sentence
+    with finish_reason="length" (game 718 ply 43: "... Avant chaque" cached
+    as the explanation). It must be retried with a bigger budget, never
+    returned as a complete answer."""
+    seen = []
+    replies = [
+        _chat_reply("Le moment est tactique … Avant chaque", finish="length"),
+        _chat_reply("Le moment est tactique.\n\nTexte complet.", finish="stop"),
+    ]
+
+    def fake_urlopen(req, timeout=None):
+        seen.append(json.loads(req.data))
+        return _FakeResp(replies.pop(0))
+
+    monkeypatch.setattr(report.urllib.request, "urlopen", fake_urlopen)
+    out = report.chat([{"role": "user", "content": "x"}],
+                      url="http://stub/v1", model="m", max_tokens=1600)
+    assert out == "Le moment est tactique.\n\nTexte complet."
+    assert [b["max_tokens"] for b in seen] == [1600, 3200]
+
+
+def test_chat_raises_when_reply_stays_truncated(monkeypatch):
+    seen = []
+
+    def fake_urlopen(req, timeout=None):
+        seen.append(json.loads(req.data))
+        return _FakeResp(_chat_reply("half sentence", finish="length"))
+
+    monkeypatch.setattr(report.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(RuntimeError,
+                       match="output was truncated.*finish_reason=length"):
+        report.chat([{"role": "user", "content": "x"}],
+                    url="http://stub/v1", model="m", max_tokens=1600)
+    assert [b["max_tokens"] for b in seen] == [1600, 3200, 6400, 12800]
+
+
+def test_chat_ollama_done_reason_length_with_content_escalates(
+        tmp_path, monkeypatch):
+    conn = _report_db(tmp_path)
+    settings = json.dumps({
+        "api_format": "ollama", "llm_url": "http://stub/", "llm_model": "m",
+        "temperature": 0.2, "timeout": 5, "max_tokens": 1000})
+    conn.execute("INSERT INTO app_config(id,settings) VALUES(1,?)",
+                 (settings,))
+    conn.commit()
+    seen = []
+    replies = [
+        {"message": {"content": "moitié de phrase"}, "done_reason": "length"},
+        {"message": {"content": "phrase complète."}, "done_reason": "stop"},
+    ]
+
+    def fake_urlopen(req, timeout=None):
+        body = json.loads(req.data)
+        seen.append(body)
+        return _FakeResp(replies.pop(0))
+
+    monkeypatch.setattr(report.urllib.request, "urlopen", fake_urlopen)
+    out = report.chat([{"role": "user", "content": "x"}], conn=conn,
+                      self_player_id=1)
+    assert out == "phrase complète."
+    assert [b["options"]["num_predict"] for b in seen] == [1000, 2000]
+
+
 def test_generate_moments_continues_past_one_failure(monkeypatch):
     """One moment failing on the LLM (reasoning model exhausts its budget)
     must not starve the other moments of the same game: the loop continues,

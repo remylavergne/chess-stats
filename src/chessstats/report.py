@@ -79,11 +79,12 @@ def chat(messages: list[dict], conn: sqlite3.Connection | None = None,
     if cfg.get("api_key"):
         headers["Authorization"] = f"Bearer {cfg['api_key']}"
     # Reasoning models can spend the whole token budget on chain-of-thought
-    # and return empty content with finish_reason="length". Escalate the
-    # budget (up to 3 doublings, capped 32768 — a hard moment needed ~13k,
-    # one DeepSeek prompt still exhausted 16384) instead of handing back ""
-    # (callers cached that as an empty explanation); still no text = error,
-    # never a silent blank.
+    # and return either empty content, or a partial answer cut mid-sentence,
+    # with finish_reason="length". Escalate the budget (up to 3 doublings,
+    # capped 32768 — a hard moment needed ~13k, one DeepSeek prompt still
+    # exhausted 16384) instead of handing back "" or a truncated tail
+    # (callers cached both permanently as the explanation); still cut or
+    # empty after the last attempt = error, never a silent blank.
     usages: list[dict] = []
     try:
         for attempt in range(4):
@@ -108,17 +109,24 @@ def chat(messages: list[dict], conn: sqlite3.Connection | None = None,
             else:
                 content = (data.get("message") or {}).get("content") or ""
                 finish = data.get("done_reason")
+            if finish == "length":
+                if attempt < 3 and max_tokens < 32768:
+                    max_tokens = min(max_tokens * 2, 32768)
+                    continue
+                if content.strip():
+                    raise RuntimeError(
+                        f"the model output was truncated"
+                        f" (finish_reason=length, max_tokens={max_tokens}) — a"
+                        " reasoning model can spend the whole budget thinking;"
+                        " raise max_tokens in Settings")
+                raise RuntimeError(
+                    f"the model returned no text (finish_reason={finish},"
+                    f" max_tokens={max_tokens}) — a reasoning model can spend"
+                    " the whole budget thinking; raise max_tokens in Settings")
             if content.strip():
                 return content
-            if finish == "length" and attempt < 3 and max_tokens < 32768:
-                max_tokens = min(max_tokens * 2, 32768)
-                continue
             raise RuntimeError(
-                "the model returned no text"
-                + (f" (finish_reason={finish}, max_tokens={max_tokens}) — a"
-                   " reasoning model can spend the whole budget thinking; raise"
-                   " max_tokens in Settings" if finish == "length"
-                   else f" (finish_reason={finish})"))
+                f"the model returned no text (finish_reason={finish})")
     finally:
         if conn is not None and usages:
             try:
