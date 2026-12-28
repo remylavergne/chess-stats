@@ -1,8 +1,11 @@
+import { useMemo } from "react";
 import { Board, type MarkedMove } from "@/components/Board";
 import type { Key } from "chessground/types";
 import { LABELS, clockText, type Analysis, type MomentEntry, type MomentMark, type Move } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { engineLineSan } from "@/lib/engine";
+import { findEngineLines, linkEngineLines } from "@/lib/chessLines";
+import { annotateSanMoves, type MoveRef } from "@/lib/moveRefs";
 import { momentContinuationPgn, momentPuzzlePgn } from "@/lib/pgn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,19 +60,23 @@ function uciSq(line: string | null): [Key, Key] | null {
 }
 
 /** One significant moment: static board + arrows + LLM explanation. */
-export function MomentCard({ mark, move, entry, ownerColor, players, continuation, gameResult, timeClass, onExplain, onAsk, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd }: {
+export function MomentCard({ mark, move, entry, ownerColor, players, continuation, gameResult, timeClass, moves, onExplain, onAsk, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd, onMovePreview, onMoveClick }: {
   mark: MomentMark; move: Move; entry: MomentEntry | null;
   ownerColor: "white" | "black" | null;
   timeClass?: string | null;
   players: Analysis["players"] | undefined;
   continuation: Move[];
   gameResult: string | null;
+  /** all moves of the game — lets coach prose link engine lines and SAN moves */
+  moves?: Move[];
   onExplain: (ply: number) => void;
   onAsk: (ply: number, seed: string) => void;
   onPly?: (ply: number) => void;
   canLinkPly?: (ply: number) => boolean;
   onPlyPreview?: (ply: number, rect: DOMRect) => void;
   onPlyPreviewEnd?: () => void;
+  onMovePreview?: (ref: MoveRef, rect: DOMRect) => void;
+  onMoveClick?: (ref: MoveRef) => void;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -112,6 +119,21 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
     const pgn = momentContinuationPgn(move.eval.before_fen, continuation, gameResult, players);
     if (pgn) window.open(`https://lichess.org/paste?pgn=${encodeURIComponent(pgn)}`, "_blank", "noopener");
   }
+
+  // coach prose: quoted engine lines become Lichess links, SAN moves become
+  // hoverable tokens (same treatment as the debrief and the chat) — needs
+  // the whole game to resolve positions and match stored best lines
+  const ann = useMemo(() => {
+    if (!entry) return { md: "", refs: new Map<string, MoveRef>() };
+    const base = moves?.length ? linkEngineLines(entry.body_md, moves, players) : entry.body_md;
+    return moves?.length
+      ? annotateSanMoves(base, moves, players)
+      : { md: base, refs: new Map<string, MoveRef>() };
+  }, [entry, moves, players]);
+  const linePlies = useMemo(
+    () => new Map((entry && moves?.length ? findEngineLines(entry.body_md, moves, players) : [])
+      .map((h) => [h.url, h.ply] as const)),
+    [entry, moves, players]);
 
   // Lichess shortcuts do not depend on the explanation: they work on any
   // moment (explained or not).
@@ -178,8 +200,11 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
             {entry ? (
               <>
                 {entry.title && <h3 className="text-base font-semibold leading-snug">{entry.title}</h3>}
-                <Md md={entry.body_md} onPly={onPly} canLinkPly={canLinkPly}
-                    onPlyPreview={onPlyPreview} onPlyPreviewEnd={onPlyPreviewEnd} />
+                <Md md={ann.md} onPly={onPly} canLinkPly={canLinkPly}
+                    onPlyPreview={onPlyPreview} onPlyPreviewEnd={onPlyPreviewEnd}
+                    linePlies={linePlies} moveRefs={ann.refs}
+                    onMovePreview={onMovePreview} onMovePreviewEnd={onPlyPreviewEnd}
+                    onMoveClick={onMoveClick} />
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                   <span className="flex items-center gap-1"><i className="inline-block h-2 w-4 rounded bg-[#2f8f4e]/70" /> {t("arrow: engine best · red/orange/yellow: played move")}</span>
                 </div>

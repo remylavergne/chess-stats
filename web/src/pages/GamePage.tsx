@@ -609,11 +609,14 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
                         players={a.players}
                         continuation={a.moves.filter(x => x.ply >= mv.ply)}
                         gameResult={a.result}
+                        moves={a.moves}
                         onExplain={generateMoments}
                         onAsk={askAbout}
                         onPly={openPlyPeek}
                         canLinkPly={(p) => moveByPly.has(p)}
-                        onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview} />
+                        onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview}
+                        onMovePreview={previewMoveRef}
+                        onMoveClick={openMoveRef} />
           );
         })}
       </div>

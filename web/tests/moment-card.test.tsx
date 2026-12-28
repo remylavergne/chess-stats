@@ -20,7 +20,9 @@ vi.mock("@/components/Board", () => ({
   ),
 }));
 
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const BEFORE_FEN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1";
+const AFTER_E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2";
 const NEXT_FEN = "rnbqkbnr/pppppppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2";
 
 const PLAYERS: Analysis["players"] = {
@@ -192,6 +194,50 @@ describe("MomentCard", () => {
 
     renderCard({ onPly, canLinkPly: () => false });
     expect(screen.queryByRole("button", { name: "ply 2" })).toBeNull();
+  });
+
+  test("coach prose in a moment links engine lines and hovers SAN moves when given the game", () => {
+    // regression: moment explanations lacked the debrief/chat treatment
+    const moves: Move[] = [
+      move({ ply: 1, san: "e4", uci: "e2e4", from: "e2", to: "e4", piece: "p",
+        eval: { cp: 20, mate_in: null, before_fen: START_FEN },
+        best_line: "e2e4 e7e5 g1f3 b8c6 f1b5" }),
+      move({ ply: 2, san: "e5", uci: "e7e5", from: "e7", to: "e5", piece: "p",
+        eval: { cp: -10, mate_in: null, before_fen: BEFORE_FEN }, best_line: null }),
+      move({ ply: 3, san: "c4", uci: "c2c4", from: "c2", to: "c4", piece: "p",
+        eval: { cp: 60, mate_in: null, before_fen: AFTER_E5 }, best_line: null }),
+    ];
+    const entry: MomentEntry = {
+      ...ENTRY,
+      body_md: "Le coup c4 était douteux. La ligne e4 e5 Nf3 Nc6 Bb5 est la meilleure.",
+    };
+    const onPlyPreview = vi.fn();
+    const onPlyPreviewEnd = vi.fn();
+    const onMovePreview = vi.fn();
+    const onMoveClick = vi.fn();
+    renderCard({ move: moves[2], entry, moves, onPlyPreview, onPlyPreviewEnd,
+      onMovePreview, onMoveClick });
+
+    // quoted engine line → Lichess link, hover previews the source position
+    const link = screen.getByRole("link", { name: "e4 e5 Nf3 Nc6 Bb5" });
+    expect(link.getAttribute("href")).toContain("https://lichess.org/paste?pgn=");
+    fireEvent.pointerEnter(link, { pointerType: "mouse" });
+    expect(onPlyPreview).toHaveBeenCalledWith(1, expect.any(Object));
+    fireEvent.pointerLeave(link);
+    expect(onPlyPreviewEnd).toHaveBeenCalledTimes(1);
+
+    // standalone SAN token → hoverable move button
+    const token = screen.getByRole("button", { name: "c4" });
+    expect(token).toHaveAttribute("data-move-kind", "game");
+    fireEvent.pointerEnter(token, { pointerType: "mouse" });
+    expect(onMovePreview).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "game", san: "c4", ply: 3 }),
+      expect.any(Object),
+    );
+    fireEvent.pointerLeave(token);
+    expect(onPlyPreviewEnd).toHaveBeenCalledTimes(2);
+    fireEvent.click(token);
+    expect(onMoveClick).toHaveBeenCalledWith(expect.objectContaining({ kind: "game", ply: 3 }));
   });
 
   test("without an explanation it still offers the Lichess shortcuts, coaching and ask", () => {

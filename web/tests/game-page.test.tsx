@@ -1081,6 +1081,40 @@ describe("GamePage coach debrief", () => {
     vi.useRealTimers();
   });
 
+  test("coach prose in a moment explanation links engine lines and previews moves on hover", async () => {
+    // regression: moments lacked the debrief/chat link + hover treatment
+    const lineMoves = MOVES.map((m) =>
+      m.ply === 2 ? { ...m, best_line: "d2d4 e5d4 g1f3" } : m);
+    const entry: MomentEntry = {
+      ...ENTRY2, title: "Early blunder",
+      body_md: "Le coup Nc6 est brillant. La ligne d4 exd4 Nf3 est la meilleure.",
+    };
+    h.analysis.mockResolvedValue(analysis({
+      moves: lineMoves, moment_coach: { 2: entry },
+    }));
+    await loaded();
+    vi.useFakeTimers();
+
+    const link = screen.getByRole("link", { name: "d4 exd4 Nf3" });
+    expect(link.getAttribute("href")).toContain("https://lichess.org/paste?pgn=");
+    fireEvent.pointerEnter(link, { pointerType: "mouse" });
+    expect(screen.queryByText("click for details")).toBeNull();
+    act(() => { vi.advanceTimersByTime(120); });
+    expect(screen.getByText("click for details")).toBeInTheDocument();
+    fireEvent.pointerLeave(link);
+    expect(screen.queryByText("click for details")).toBeNull();
+
+    const token = screen.getByRole("button", { name: "Nc6" });
+    expect(token).toHaveAttribute("data-move-kind", "game");
+    fireEvent.pointerEnter(token, { pointerType: "mouse" });
+    act(() => { vi.advanceTimersByTime(120); });
+    expect(screen.getByText("click for details")).toBeInTheDocument();
+    expect(document.body.textContent).toContain("2…Nc6");
+    fireEvent.pointerLeave(token);
+    expect(screen.queryByText("click for details")).toBeNull();
+    vi.useRealTimers();
+  });
+
   test("debrief run shows the activity chip with the game number and navigates back to the game", async () => {
     let resolveCoach!: (v: GameDebrief) => void;
     h.coach.mockImplementationOnce(() => new Promise<GameDebrief>((r) => {

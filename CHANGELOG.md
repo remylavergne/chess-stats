@@ -4,7 +4,19 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
- ## 2026-12-28
+## 2026-12-28
+- **Fix: coach explanations inside moments now link engine lines and hover SAN moves**
+  (regression — the debrief and chat had it, the moment cards did not):
+  - `MomentCard` annotates `entry.body_md` with `linkEngineLines` +
+    `annotateSanMoves` using the full game moves (new `moves`,
+    `onMovePreview`, `onMoveClick` props passed from `GamePage`), and passes
+    `linePlies` / `moveRefs` / hover callbacks to `Md`: quoted engine lines
+    become `lichess.org/paste` links (hover previews the source position),
+    SAN tokens become hoverable move buttons, `ply N` chips keep working.
+  - tested in `web/tests/moment-card.test.tsx` (link + hover + click) and
+    `web/tests/game-page.test.tsx` (preview wired through the page); verified
+    in the browser on game #718 (moment 21 line link + board preview,
+    moment 29 `Be5` token preview).
 - **Privacy: no personal hostname hardcoded in the repo**:
   - `web/vite.config.ts` no longer lists the Tailscale hostname in
     `server.allowedHosts`; extra Host headers now come from the
