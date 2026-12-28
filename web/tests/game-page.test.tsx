@@ -1027,7 +1027,7 @@ describe("GamePage coach debrief", () => {
     expect(pgn).toContain("1. e4 e5 2. Nf3 Nc6 3. Bb5 *");
   });
 
-  test("hovering a quoted engine-line link in the debrief previews its position", async () => {
+  test("hovering a quoted engine-line link auto-plays the sequence in the preview", async () => {
     const lineMove = mv({ ply: 2, san: "Nf3", best_line: "g1f3 b8c6 b1c3",
       eval: { cp: 30, mate_in: null, before_fen: AFTER_E5 } });
     const db: GameDebrief = {
@@ -1036,19 +1036,61 @@ describe("GamePage coach debrief", () => {
     h.analysis.mockResolvedValue(analysis({
       moves: [lineMove], moments: [], moment_coach: {}, debrief: db,
     }));
-    const { container } = await loaded();
+    await loaded();
     vi.useFakeTimers();
 
     const link = screen.getByRole("link", { name: "Nf3 Nc6 Nc3" });
     fireEvent.pointerEnter(link, { pointerType: "mouse" });
-    expect(screen.queryByText("click for details")).toBeNull();
+    expect(screen.queryByTestId("line-hover-preview")).toBeNull();
     act(() => { vi.advanceTimersByTime(120); });
-    expect(screen.getByText("click for details")).toBeInTheDocument();
-    expect(container.textContent).toContain("2.Nf3");
+    const preview = screen.getByTestId("line-hover-preview");
+    // starts on the position before the first quoted move
+    expect(preview.textContent).toContain("start position");
+    expect(preview.textContent).toContain("0/3");
+    // then walks the sequence automatically (450ms start delay, one move each)
+    act(() => { vi.advanceTimersByTime(450); });
+    expect(preview.textContent).toContain("2.Nf3");
+    expect(preview.textContent).toContain("1/3");
+    act(() => { vi.advanceTimersByTime(900); });
+    expect(preview.textContent).toContain("2…Nc6");
+    expect(preview.textContent).toContain("2/3");
 
     fireEvent.pointerLeave(link);
-    expect(screen.queryByText("click for details")).toBeNull();
+    expect(screen.queryByTestId("line-hover-preview")).toBeNull();
     vi.useRealTimers();
+  });
+
+  test("clicking a quoted engine line opens the animated player with controls and a Lichess link", async () => {
+    const lineMove = mv({ ply: 0, san: "e4", best_line: "e2e4 e7e5 g1f3 b8c6 f1b5",
+      eval: { cp: 30, mate_in: null, before_fen: START_FEN } });
+    const db: GameDebrief = {
+      ...DEBRIEF, title: null, body_md: "La ligne e4 e5 Nf3 Nc6 Bb5 est la meilleure.",
+    };
+    h.analysis.mockResolvedValue(analysis({
+      moves: [lineMove], moments: [], moment_coach: {}, debrief: db,
+    }));
+    await loaded();
+
+    fireEvent.click(screen.getByRole("link", { name: "e4 e5 Nf3 Nc6 Bb5" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("replay the line");
+    expect(dialog).toHaveTextContent("start position");
+    expect(dialog).toHaveTextContent("0/5");
+    expect(within(dialog).getByRole("button", { name: "restart from the start" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "previous move" })).toBeDisabled();
+
+    // jump via the move strip
+    fireEvent.click(within(dialog).getByRole("button", { name: /Bb5/ }));
+    expect(dialog).toHaveTextContent("5/5");
+    expect(within(dialog).getByRole("button", { name: "next move" })).toBeDisabled();
+
+    // the Lichess link stays one click away
+    const lich = within(dialog).getByRole("link", { name: "Analyze on Lichess" });
+    expect(lich.getAttribute("href")).toContain("https://lichess.org/paste?pgn=");
+    expect(lich).toHaveAttribute("target", "_blank");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   test("SAN moves in the debrief prose preview on hover (played move and plan anchor)", async () => {
@@ -1098,11 +1140,11 @@ describe("GamePage coach debrief", () => {
     const link = screen.getByRole("link", { name: "d4 exd4 Nf3" });
     expect(link.getAttribute("href")).toContain("https://lichess.org/paste?pgn=");
     fireEvent.pointerEnter(link, { pointerType: "mouse" });
-    expect(screen.queryByText("click for details")).toBeNull();
+    expect(screen.queryByTestId("line-hover-preview")).toBeNull();
     act(() => { vi.advanceTimersByTime(120); });
-    expect(screen.getByText("click for details")).toBeInTheDocument();
+    expect(screen.getByTestId("line-hover-preview")).toBeInTheDocument();
     fireEvent.pointerLeave(link);
-    expect(screen.queryByText("click for details")).toBeNull();
+    expect(screen.queryByTestId("line-hover-preview")).toBeNull();
 
     const token = screen.getByRole("button", { name: "Nc6" });
     expect(token).toHaveAttribute("data-move-kind", "game");

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Analysis, type ChatTurn, type Move } from "@/lib/api";
 import { findEngineLines, linkEngineLines } from "@/lib/chessLines";
-import { annotateSanMoves, type MoveRef } from "@/lib/moveRefs";
+import { annotateSanMoves, lineSequences, type MoveRef } from "@/lib/moveRefs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,7 +43,7 @@ registerFr({
  *  question scoped to the move currently under the cursor (focusPly).
  *  `seed` (from a moment card's "Ask the coach") prefills the textarea with
  *  the question about that move; the tick lets the same moment seed twice. */
-export function GameChat({ gameId, user, focusPly, moves, players, seed, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd, onMovePreview, onMoveClick }: {
+export function GameChat({ gameId, user, focusPly, moves, players, seed, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd, onMovePreview, onMoveClick, onLinePreview, onLinePlay }: {
   gameId: number; user: string; focusPly: number | null; moves: Move[];
   players?: Analysis["players"];
   seed: { ply: number; text: string; tick: number } | null;
@@ -53,6 +53,8 @@ export function GameChat({ gameId, user, focusPly, moves, players, seed, onPly, 
   onPlyPreviewEnd?: () => void;
   onMovePreview?: (ref: MoveRef, rect: DOMRect) => void;
   onMoveClick?: (ref: MoveRef) => void;
+  onLinePreview?: (steps: MoveRef[], rect: DOMRect) => void;
+  onLinePlay?: (steps: MoveRef[], url: string) => void;
 }) {
   const t = useT();
   const activity = useActivity();
@@ -68,19 +70,19 @@ export function GameChat({ gameId, user, focusPly, moves, players, seed, onPly, 
   const engaged = useRef(false);
   // same engine-line → Lichess link rewrite as the debrief (memoised so
   // typing in the textarea does not re-scan every reply); each rewritten link
-  // remembers its source ply so hovering it shows the position preview, and
-  // standalone SAN moves in the prose become hoverable tokens too
+  // remembers the position its quoted sequence starts from for the hover
+  // preview, and standalone SAN moves in the prose become hoverable tokens
   const rendered = useMemo(
     () => messages.map((m) => {
       if (m.role !== "coach")
-        return { ...m, linePlies: new Map<string, number>(), moveRefs: new Map<string, MoveRef>() };
+        return { ...m, lineSteps: new Map<string, MoveRef[]>(), moveRefs: new Map<string, MoveRef>() };
       const hits = findEngineLines(m.content, moves, players);
       const linked = linkEngineLines(m.content, moves, players);
       const ann = annotateSanMoves(linked, moves, players);
       return {
         ...m,
         content: ann.md,
-        linePlies: new Map(hits.map((h) => [h.url, h.ply] as const)),
+        lineSteps: lineSequences(hits),
         moveRefs: ann.refs,
       };
     }),
@@ -201,9 +203,10 @@ export function GameChat({ gameId, user, focusPly, moves, players, seed, onPly, 
                 <>
                   <Md md={m.content} onPly={onPly} canLinkPly={canLinkPly}
                       onPlyPreview={onPlyPreview} onPlyPreviewEnd={onPlyPreviewEnd}
-                      linePlies={m.linePlies} moveRefs={m.moveRefs}
+                      lineSteps={m.lineSteps} moveRefs={m.moveRefs}
                       onMovePreview={onMovePreview} onMovePreviewEnd={onPlyPreviewEnd}
-                      onMoveClick={onMoveClick} />
+                      onMoveClick={onMoveClick}
+                      onLinePreview={onLinePreview} onLinePlay={onLinePlay} />
                   {m.focus_ply != null && (
                     <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                       {t("about ply {ply}", { ply: m.focus_ply })}

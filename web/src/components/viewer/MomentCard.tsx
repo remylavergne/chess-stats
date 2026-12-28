@@ -5,7 +5,7 @@ import { LABELS, clockText, type Analysis, type MomentEntry, type MomentMark, ty
 import { Card, CardContent } from "@/components/ui/card";
 import { engineLineSan } from "@/lib/engine";
 import { findEngineLines, linkEngineLines } from "@/lib/chessLines";
-import { annotateSanMoves, type MoveRef } from "@/lib/moveRefs";
+import { annotateSanMoves, lineSequences, type MoveRef } from "@/lib/moveRefs";
 import { momentContinuationPgn, momentPuzzlePgn } from "@/lib/pgn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,7 +60,7 @@ function uciSq(line: string | null): [Key, Key] | null {
 }
 
 /** One significant moment: static board + arrows + LLM explanation. */
-export function MomentCard({ mark, move, entry, ownerColor, players, continuation, gameResult, timeClass, moves, onExplain, onAsk, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd, onMovePreview, onMoveClick }: {
+export function MomentCard({ mark, move, entry, ownerColor, players, continuation, gameResult, timeClass, moves, onExplain, onAsk, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd, onMovePreview, onMoveClick, onLinePreview, onLinePlay }: {
   mark: MomentMark; move: Move; entry: MomentEntry | null;
   ownerColor: "white" | "black" | null;
   timeClass?: string | null;
@@ -77,6 +77,8 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
   onPlyPreviewEnd?: () => void;
   onMovePreview?: (ref: MoveRef, rect: DOMRect) => void;
   onMoveClick?: (ref: MoveRef) => void;
+  onLinePreview?: (steps: MoveRef[], rect: DOMRect) => void;
+  onLinePlay?: (steps: MoveRef[], url: string) => void;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -130,9 +132,10 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
       ? annotateSanMoves(base, moves, players)
       : { md: base, refs: new Map<string, MoveRef>() };
   }, [entry, moves, players]);
-  const linePlies = useMemo(
-    () => new Map((entry && moves?.length ? findEngineLines(entry.body_md, moves, players) : [])
-      .map((h) => [h.url, h.ply] as const)),
+  // URL → replayed moves of each engine line: hovering the link auto-plays
+  // the quoted (possibly mid-line) sequence, clicking opens the player
+  const lineSteps = useMemo(
+    () => lineSequences(entry && moves?.length ? findEngineLines(entry.body_md, moves, players) : []),
     [entry, moves, players]);
 
   // Lichess shortcuts do not depend on the explanation: they work on any
@@ -202,9 +205,10 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
                 {entry.title && <h3 className="text-base font-semibold leading-snug">{entry.title}</h3>}
                 <Md md={ann.md} onPly={onPly} canLinkPly={canLinkPly}
                     onPlyPreview={onPlyPreview} onPlyPreviewEnd={onPlyPreviewEnd}
-                    linePlies={linePlies} moveRefs={ann.refs}
+                    lineSteps={lineSteps} moveRefs={ann.refs}
                     onMovePreview={onMovePreview} onMovePreviewEnd={onPlyPreviewEnd}
-                    onMoveClick={onMoveClick} />
+                    onMoveClick={onMoveClick}
+                    onLinePreview={onLinePreview} onLinePlay={onLinePlay} />
                 <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                   <span className="flex items-center gap-1"><i className="inline-block h-2 w-4 rounded bg-[#2f8f4e]/70" /> {t("arrow: engine best · red/orange/yellow: played move")}</span>
                 </div>

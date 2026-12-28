@@ -215,16 +215,30 @@ describe("MomentCard", () => {
     const onPlyPreviewEnd = vi.fn();
     const onMovePreview = vi.fn();
     const onMoveClick = vi.fn();
+    const onLinePreview = vi.fn();
+    const onLinePlay = vi.fn();
     renderCard({ move: moves[2], entry, moves, onPlyPreview, onPlyPreviewEnd,
-      onMovePreview, onMoveClick });
+      onMovePreview, onMoveClick, onLinePreview, onLinePlay });
 
-    // quoted engine line → Lichess link, hover previews the source position
+    // quoted engine line → Lichess link, hover hands the replayed sequence
+    // to the animated preview (not a game ply lookup)
     const link = screen.getByRole("link", { name: "e4 e5 Nf3 Nc6 Bb5" });
     expect(link.getAttribute("href")).toContain("https://lichess.org/paste?pgn=");
     fireEvent.pointerEnter(link, { pointerType: "mouse" });
-    expect(onPlyPreview).toHaveBeenCalledWith(1, expect.any(Object));
+    expect(onLinePreview).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "line", san: "e4", ply: 1, beforeFen: START_FEN, from: "e2", to: "e4" }),
+      ]),
+      expect.any(Object),
+    );
+    expect(onLinePreview.mock.calls[0][0]).toHaveLength(5);
+    expect(onMovePreview).not.toHaveBeenCalled();
+    expect(onPlyPreview).not.toHaveBeenCalled();
     fireEvent.pointerLeave(link);
     expect(onPlyPreviewEnd).toHaveBeenCalledTimes(1);
+    // clicking the line opens the player with the sequence + Lichess URL
+    fireEvent.click(link);
+    expect(onLinePlay).toHaveBeenCalledWith(onLinePreview.mock.calls[0][0], link.getAttribute("href"));
 
     // standalone SAN token → hoverable move button
     const token = screen.getByRole("button", { name: "c4" });
@@ -238,6 +252,60 @@ describe("MomentCard", () => {
     expect(onPlyPreviewEnd).toHaveBeenCalledTimes(2);
     fireEvent.click(token);
     expect(onMoveClick).toHaveBeenCalledWith(expect.objectContaining({ kind: "game", ply: 3 }));
+  });
+
+  test("a quoted continuation is ONE Lichess link whose hover starts after the unquoted best move", () => {
+    // game 718 regression: the coach names the best move ("e4") and quotes
+    // its continuation ("e5 Nf3 Nc6 Bb5") in the next sentence — the
+    // continuation must be one link, never separate plan tokens
+    const AFTER_E4_NORM = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+    const moves: Move[] = [
+      move({ ply: 0, san: "e4", uci: "e2e4", from: "e2", to: "e4", piece: "p",
+        eval: { cp: 20, mate_in: null, before_fen: START_FEN },
+        best_line: "e2e4 e7e5 g1f3 b8c6 f1b5" }),
+      move({ ply: 1, san: "e5", uci: "e7e5", from: "e7", to: "e5", piece: "p",
+        eval: { cp: -10, mate_in: null, before_fen: AFTER_E4_NORM } }),
+    ];
+    const entry: MomentEntry = {
+      ...ENTRY,
+      body_md: "Le meilleur coup était e4 ; après e5 Nf3 Nc6 Bb5, la ligne tient.",
+    };
+    const onMovePreview = vi.fn();
+    const onLinePreview = vi.fn();
+    const onLinePlay = vi.fn();
+    renderCard({ move: moves[0], entry, moves, onMovePreview, onLinePreview, onLinePlay });
+
+    const link = screen.getByRole("link", { name: "e5 Nf3 Nc6 Bb5" });
+    expect(link.getAttribute("href")).toContain("https://lichess.org/paste?pgn=");
+    // none of the quoted continuation moves becomes a separate token
+    expect(screen.queryByRole("button", { name: "e5" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Nf3" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bb5" })).toBeNull();
+
+    // hover preview gets the full sequence, starting after the unquoted e4
+    fireEvent.pointerEnter(link, { pointerType: "mouse" });
+    expect(onLinePreview).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "line", san: "e5", ply: 1, beforeFen: AFTER_E4_NORM,
+          from: "e7", to: "e5",
+        }),
+      ]),
+      expect.any(Object),
+    );
+    expect(onLinePreview.mock.calls[0][0]).toHaveLength(4);
+    fireEvent.pointerLeave(link);
+    fireEvent.click(link);
+    expect(onLinePlay).toHaveBeenCalledWith(onLinePreview.mock.calls[0][0], link.getAttribute("href"));
+
+    // the isolated best move resolves from the mistake's own position
+    const best = screen.getByRole("button", { name: "e4" });
+    expect(best).toHaveAttribute("data-move-kind", "line");
+    fireEvent.pointerEnter(best, { pointerType: "mouse" });
+    expect(onMovePreview).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "line", san: "e4", ply: 0, beforeFen: START_FEN }),
+      expect.any(Object),
+    );
   });
 
   test("without an explanation it still offers the Lichess shortcuts, coaching and ask", () => {

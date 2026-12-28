@@ -115,3 +115,54 @@ test("engine lines inside backtick code spans stay untouched (chat replies use c
   assert.ok(out.startsWith("La ligne `e4 e5 Nf3 Nc6 Bb5` est en code ; la ligne [e4 e5 Nf3 Nc6 Bb5]("));
 });
 
+test("matches a quoted continuation (mid-line slice) and starts the paste PGN after the leading moves", () => {
+  const md = "Le meilleur coup était e4 ; après e5 Nf3 Nc6 Bb5, la ligne tient.";
+  const hits = findEngineLines(md, [move()], PLAYERS);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].text, "e5 Nf3 Nc6 Bb5");
+  assert.equal(hits[0].ply, 1);
+  assert.equal(hits[0].sourcePly, 0);
+  assert.deepEqual(hits[0].sans, ["e5", "Nf3", "Nc6", "Bb5"]);
+  assert.equal(hits[0].beforeFen, "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
+  const pgn = new URL(hits[0].url).searchParams.get("pgn")!;
+  assert.ok(pgn.includes('[FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"]'));
+  assert.ok(pgn.includes("1... e5 2. Nf3 Nc6 3. Bb5 *"));
+  // linkEngineLines wraps the whole continuation as ONE link, never the lone best move
+  const out = linkEngineLines(md, [move()], PLAYERS);
+  assert.ok(out.includes("[e5 Nf3 Nc6 Bb5](https://lichess.org/paste?pgn="));
+  assert.ok(!out.includes("[e4]("));
+});
+
+test("matches a middle slice at its own starting ply and keeps the game numbering", () => {
+  const md = "Ensuite Nf3 Nc6 Bb5 est la ligne.";
+  const hits = findEngineLines(md, [move()], PLAYERS);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].text, "Nf3 Nc6 Bb5");
+  assert.equal(hits[0].ply, 2);
+  const pgn = new URL(hits[0].url).searchParams.get("pgn")!;
+  assert.ok(pgn.includes("2. Nf3 Nc6 3. Bb5 *"));
+});
+
+test("game 718 regression: a continuation of a 4-field position line is one link from the after-prefix position", () => {
+  const fen718 = "r4rk1/1ppq1ppp/2nbb3/p2P4/P1P1p2N/1P2P1P1/7P/RNBQ1RK1 b - -";
+  const mv718 = move({
+    ply: 29, san: "Bg4", label: "blunder",
+    eval: { cp: 0, mate_in: null, before_fen: fen718 },
+    best_line: "d6e5 b1d2 e5a1 c1a3 f8e8 d1a1",
+  });
+  const md = "Le meilleur coup était Be5 : le fou vise la tour a1 ; après Nd2 Bxa1 Ba3 Rfe8 Qxa1, vous gagnez la qualité.";
+  const hits = findEngineLines(md, [mv718], PLAYERS);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].text, "Nd2 Bxa1 Ba3 Rfe8 Qxa1");
+  assert.equal(hits[0].ply, 30);
+  assert.equal(hits[0].sourcePly, 29);
+  assert.equal(hits[0].beforeFen, "r4rk1/1ppq1ppp/2n1b3/p2Pb3/P1P1p2N/1P2P1P1/7P/RNBQ1RK1 w - - 1 2");
+  const pgn = new URL(hits[0].url).searchParams.get("pgn")!;
+  // 4-field source FEN → the slice start ply restores the fullmove counter
+  assert.ok(pgn.includes('[FEN "r4rk1/1ppq1ppp/2n1b3/p2Pb3/P1P1p2N/1P2P1P1/7P/RNBQ1RK1 w - - 0 16"]'));
+  assert.ok(pgn.includes("16. Nd2 Bxa1 17. Ba3 Rfe8 18. Qxa1 *"));
+  const out = linkEngineLines(md, [mv718], PLAYERS);
+  assert.ok(out.includes("[Nd2 Bxa1 Ba3 Rfe8 Qxa1](https://lichess.org/paste?pgn="));
+  assert.ok(!out.includes("[Be5]("));
+});
+

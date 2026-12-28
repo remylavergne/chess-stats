@@ -303,8 +303,10 @@ describe("GameChat", () => {
     const onPly = vi.fn();
     const onPlyPreview = vi.fn();
     const onPlyPreviewEnd = vi.fn();
+    const onMovePreview = vi.fn();
+    const onLinePreview = vi.fn();
     renderChat({
-      moves: movesWithLine, onPly, onPlyPreview, onPlyPreviewEnd,
+      moves: movesWithLine, onPly, onPlyPreview, onPlyPreviewEnd, onMovePreview, onLinePreview,
       players: { white: { name: "alice", rating: 1500 },
                  black: { name: "bob", rating: 1600 } },
     });
@@ -316,15 +318,67 @@ describe("GameChat", () => {
     expect(onPly).toHaveBeenCalledWith(3);
     expect(screen.getByText("Qh5").tagName).toBe("CODE");
 
-    // the quoted engine line becomes a lichess.org link whose hover previews
-    // the position the line starts from (ply 0 here)
+    // the quoted engine line becomes a lichess.org link whose hover hands
+    // the replayed sequence to the animated preview (line starts at ply 0)
     const link = screen.getByRole("link", { name: "e4 e5 Nf3 Nc6" });
     expect(link.getAttribute("href")).toMatch(/^https:\/\/lichess\.org\/paste\?pgn=/);
     expect(link).toHaveAttribute("target", "_blank");
     fireEvent.pointerEnter(link, { pointerType: "mouse" });
-    expect(onPlyPreview).toHaveBeenCalledWith(0, expect.any(Object));
+    expect(onLinePreview).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "line", san: "e4", ply: 0,
+          beforeFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        }),
+      ]),
+      expect.any(Object),
+    );
+    expect(onLinePreview.mock.calls[0][0]).toHaveLength(4);
+    expect(onMovePreview).not.toHaveBeenCalled();
+    expect(onPlyPreview).not.toHaveBeenCalled();
     fireEvent.pointerLeave(link);
     expect(onPlyPreviewEnd).toHaveBeenCalled();
+  });
+
+  test("a quoted engine-line continuation in a chat reply is one link hovering after the prefix", async () => {
+    const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+    const movesWithLine: Move[] = [
+      { ...MOVES[0], eval: { cp: 20, mate_in: null, before_fen: START },
+        best_line: "e2e4 e7e5 g1f3 b8c6 f1b5" },
+      MOVES[1],
+    ];
+    h.chatThread.mockResolvedValue({
+      game_id: 7,
+      messages: [{ id: 5, role: "coach",
+        content: "Le meilleur coup était e4 ; après e5 Nf3 Nc6 Bb5, la ligne tient.",
+        focus_ply: null, created_utc: 1 }],
+    });
+    const onMovePreview = vi.fn();
+    const onLinePreview = vi.fn();
+    const onLinePlay = vi.fn();
+    renderChat({ moves: movesWithLine, onMovePreview, onLinePreview, onLinePlay });
+
+    const link = await screen.findByRole("link", { name: "e5 Nf3 Nc6 Bb5" });
+    expect(link.getAttribute("href")).toMatch(/^https:\/\/lichess\.org\/paste\?pgn=/);
+    // the continuation moves never become separate tokens
+    expect(screen.queryByRole("button", { name: "e5" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Nf3" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Bb5" })).toBeNull();
+
+    fireEvent.pointerEnter(link, { pointerType: "mouse" });
+    expect(onLinePreview).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "line", san: "e5", ply: 1, beforeFen: AFTER_E4, from: "e7", to: "e5",
+        }),
+      ]),
+      expect.any(Object),
+    );
+    expect(onLinePreview.mock.calls[0][0]).toHaveLength(4);
+    fireEvent.pointerLeave(link);
+    fireEvent.click(link);
+    expect(onLinePlay).toHaveBeenCalledWith(onLinePreview.mock.calls[0][0], link.getAttribute("href"));
   });
 
   test("standalone SAN moves in coach replies are hoverable (played move and plan anchor)", async () => {

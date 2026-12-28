@@ -5,6 +5,49 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-28
+- **Animated engine-line player: hover auto-plays the line, click replays it
+  in an overlay** (game #718 "après Nd2 Bxa1 Ba3 Rfe8 Qxa1" — no need to open
+  Lichess to see the continuation):
+  - `findEngineLines` hits are replayed into full move sequences
+    (`lineSequences` in `moveRefs.ts`: before/after FEN, SAN, ply, from/to);
+    `Md` gets `lineSteps` + `onLinePreview`/`onLinePlay`.
+  - **Hover** over a quoted engine-line link opens `LineHoverPreview`
+    (`web/src/components/viewer/LinePlayer.tsx`): a 360px chessground board
+    that auto-plays the sequence (450 ms start, 900 ms per move, 1.4 s hold
+    at the end and at the start, loops; reduced-motion shows the static first
+    move), with the played-move arrow, `i/n` counter and highlighted move
+    strip. Ctrl/Cmd/Shift+click and middle-click keep the native Lichess link.
+  - **Plain click** opens `LinePeek`: modal replay with play/pause,
+    previous/next/restart, clickable move strip, keyboard (←/→ step, Space
+    play/pause, Home restart, Esc close), auto-play once then stop at the
+    end, and the "Analyze on Lichess" /paste link. Wired in the debrief, the
+    moment cards and the coach chat via `GamePage` (`previewLine`,
+    `openLinePlay`).
+  - tests: new `web/tests/line-player.test.tsx` (hover frames/loop/position,
+    reduced motion, full player controls/keyboard/close/autoplay);
+    `chessLines`/`moveRefs`/`components`/`moment-card`/`game-chat`/`game-page`
+    updated for the steps + click behaviour.
+- **Fix: quoted engine-line continuations become ONE Lichess link / hover
+  sequence** (game #718 moment `Bg4` quoted "après Nd2 Bxa1 Ba3 Rfe8 Qxa1" —
+  each SAN became a separate plan token instead of one sequence):
+  - `findEngineLines` only matched prefixes of a move's stored `best_line`;
+    when the coach names the best move in one sentence and its continuation in
+    the next, the continuation did not match and `annotateSanMoves` turned
+    every SAN into an independent token. `findEngineLines` now matches any
+    contiguous slice (≥ 3 plies), replays the line to the slice's position and
+    builds the `lichess.org/paste` PGN (FEN + numbering) from the slice start;
+    each hit carries `beforeFen`, `ply` (first quoted move), `sourcePly`,
+    `ucis` and `sans`.
+  - hover previews for engine-line links now use a `MoveRef` of the line's
+    first quoted move (`lineStartRefs`, `Md lineRefs` prop) instead of looking
+    a game ply up — correct for a continuation (position after the unquoted
+    prefix); `annotateSanMoves` replays line steps only up to the end of the
+    quoted slice so later line moves no longer shadow played moves (e.g.
+    "Votre Bg4" resolves to the played ply-29 move again, not step 12).
+  - tests: `chessLines.test.ts` (continuation, middle slice, game-718
+    4-field-FEN PGN), `moveRefs.test.ts` (one sequence, step positions, no
+    shadowing), `moment-card.test.tsx` + `game-chat.test.tsx` + updated hover
+    assertions in `components.test.tsx`.
 - **Fix: truncated coach answers are no longer cached as complete explanations**
   (game #718 moment Qe7 stopped mid-sentence at "Avant chaque"):
   - `report.chat()` only escalated `max_tokens` when a `finish_reason="length"`

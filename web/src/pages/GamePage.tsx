@@ -14,6 +14,7 @@ import { EvalChart } from "@/components/viewer/EvalChart";
 import { MomentCard } from "@/components/viewer/MomentCard";
 import { GameChat } from "@/components/viewer/GameChat";
 import { PlyPeek, PlyHoverPreview } from "@/components/viewer/PlyPeek";
+import { LineHoverPreview, LinePeek } from "@/components/viewer/LinePlayer";
 import { StatsCard } from "@/components/viewer/StatsCard";
 import { ShareCardPreview } from "@/components/viewer/ShareCard";
 import { Def, How } from "@/components/How";
@@ -28,7 +29,7 @@ import { ArrowLeft, ArrowUp, Check, Copy, Download, ExternalLink, ImageDown, Loa
 import { isCheckReady, isCheckRunning, useSubjectCheck } from "@/lib/subjectCheck";
 import { gamePgn } from "@/lib/pgn";
 import { findEngineLines, linkEngineLines } from "@/lib/chessLines";
-import { annotateSanMoves, type MoveRef } from "@/lib/moveRefs";
+import { annotateSanMoves, lineSequences, type MoveRef } from "@/lib/moveRefs";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/date";
 
@@ -219,6 +220,9 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
     rect: DOMRect;
   } | null>(null);
   const hoverTimer = useRef<number | null>(null);
+  // animated engine-line preview (hover) and full player (click)
+  const [hoverLine, setHoverLine] = useState<{ steps: MoveRef[]; rect: DOMRect } | null>(null);
+  const [playLine, setPlayLine] = useState<{ steps: MoveRef[]; url: string } | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [pgnCopied, setPgnCopied] = useState(false);
   const [subject, setSubject] = useState<{ source: string; username: string; rating: number | null } | null>(null);
@@ -264,10 +268,10 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
     return annotateSanMoves(linkEngineLines(debrief.body_md, a.moves, a.players), a.moves, a.players);
   }, [debrief, a]);
   const debriefMd = debriefAnn.md;
-  // link URL → source ply so hovering a quoted engine line previews its position
-  const debriefLinePlies = useMemo(
-    () => new Map((debrief && a ? findEngineLines(debrief.body_md, a.moves, a.players) : [])
-      .map((h) => [h.url, h.ply] as const)),
+  // link URL → replayed moves of the engine line: hovering auto-plays the
+  // quoted sequence, clicking opens the player overlay
+  const debriefLineSteps = useMemo(
+    () => lineSequences(debrief && a ? findEngineLines(debrief.body_md, a.moves, a.players) : []),
     [debrief, a]);
 
   function downloadPgn() {
@@ -345,7 +349,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
     const move = moveByPly.get(ply);
     if (!move) return;
     clearTimeout(hoverTimer.current ?? undefined);
-    hoverTimer.current = window.setTimeout(() => setHoverMove({ move, rect }), 120);
+    hoverTimer.current = window.setTimeout(() => { setHoverLine(null); setHoverMove({ move, rect }); }, 120);
   }
   // a SAN move token in the coach prose: played move (cached Move), engine
   // line step (position recomputed by chess.js), or plan (anchor board)
@@ -371,7 +375,18 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
       ? { san: ref.san, square: ref.to, anchorLabel: ref.anchorLabel ?? "" }
       : undefined;
     clearTimeout(hoverTimer.current ?? undefined);
-    hoverTimer.current = window.setTimeout(() => setHoverMove({ move, plan, rect }), 120);
+    hoverTimer.current = window.setTimeout(() => { setHoverLine(null); setHoverMove({ move, plan, rect }); }, 120);
+  }
+  // hovering an engine-line link: auto-playing miniature board of the line
+  function previewLine(steps: MoveRef[], rect: DOMRect) {
+    if (!steps.length) return;
+    clearTimeout(hoverTimer.current ?? undefined);
+    hoverTimer.current = window.setTimeout(() => { setHoverMove(null); setHoverLine({ steps, rect }); }, 120);
+  }
+  // plain click on an engine-line link: replay it in the overlay player
+  function openLinePlay(steps: MoveRef[], url: string) {
+    endPlyPreview();
+    setPlayLine({ steps, url });
   }
   function openMoveRef(ref: MoveRef) {
     if (ref.kind === "game" && ref.ply != null) openPlyPeek(ref.ply);
@@ -380,6 +395,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
     clearTimeout(hoverTimer.current ?? undefined);
     hoverTimer.current = null;
     setHoverMove(null);
+    setHoverLine(null);
   }
   function showPlyOnChart(ply: number) {
     setPeekPly(null);
@@ -390,7 +406,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
   // floating "back to top" button once the page is scrolled past the hero
   const [showTop, setShowTop] = useState(false);
   useEffect(() => {
-    const onScroll = () => { setShowTop(window.scrollY > 600); setHoverMove(null); };
+    const onScroll = () => { setShowTop(window.scrollY > 600); setHoverMove(null); setHoverLine(null); };
     window.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
     return () => {
@@ -539,9 +555,10 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
               {debrief.title && <h2 className="text-base font-semibold mb-1">{debrief.title}</h2>}
               <Md md={debriefMd} onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)}
                   onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview}
-                  linePlies={debriefLinePlies} moveRefs={debriefAnn.refs}
+                  lineSteps={debriefLineSteps} moveRefs={debriefAnn.refs}
                   onMovePreview={previewMoveRef} onMovePreviewEnd={endPlyPreview}
-                  onMoveClick={openMoveRef} />
+                  onMoveClick={openMoveRef}
+                  onLinePreview={previewLine} onLinePlay={openLinePlay} />
             </>
           ) : running ? (
             <p className="text-sm text-muted-foreground animate-pulse">
@@ -616,7 +633,8 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
                         canLinkPly={(p) => moveByPly.has(p)}
                         onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview}
                         onMovePreview={previewMoveRef}
-                        onMoveClick={openMoveRef} />
+                        onMoveClick={openMoveRef}
+                        onLinePreview={previewLine} onLinePlay={openLinePlay} />
           );
         })}
       </div>
@@ -629,15 +647,28 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
                   seed={chatSeed}
                   onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)}
                   onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview}
-                  onMovePreview={previewMoveRef} onMoveClick={openMoveRef} />
+                  onMovePreview={previewMoveRef} onMoveClick={openMoveRef}
+                  onLinePreview={previewLine} onLinePlay={openLinePlay} />
       )}
 
       {/* miniature position preview while hovering a "ply N" chip or a SAN move */}
-      {peekPly == null && hoverMove && (
+      {peekPly == null && playLine == null && hoverMove && (
         <PlyHoverPreview move={hoverMove.move} plan={hoverMove.plan}
                          ownerColor={a.owner_color}
                          players={a.players}
                          anchor={hoverMove.rect} />
+      )}
+
+      {/* auto-playing miniature board while hovering a quoted engine line */}
+      {peekPly == null && playLine == null && hoverLine && (
+        <LineHoverPreview steps={hoverLine.steps} ownerColor={a.owner_color}
+                          anchor={hoverLine.rect} />
+      )}
+
+      {/* full animated line player opened by clicking a quoted engine line */}
+      {playLine && (
+        <LinePeek steps={playLine.steps} url={playLine.url}
+                  ownerColor={a.owner_color} onClose={() => setPlayLine(null)} />
       )}
 
       {/* position overlay opened from a "ply N" chip in the coach prose */}

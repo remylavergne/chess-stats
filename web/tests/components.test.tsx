@@ -2,7 +2,7 @@
 // Regression tests for the shared presentational building blocks: flags,
 // explanations, segmented pickers, badges, markdown + ply chips, label
 // helpers, fair-play dot, sync indicator and the stats card.
-import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { LangProvider } from "@/lib/i18n";
@@ -411,25 +411,52 @@ describe("markdown / inline", () => {
     expect(screen.getByText(/Voir/)).toHaveTextContent("[x](javascript:alert)");
   });
 
-  test("engine-line links preview their position on mouse hover (also inside bold)", () => {
-    const onPlyPreview = vi.fn();
+  test("engine-line links preview their sequence on hover and replay on a plain click (also inside bold)", () => {
+    const onLinePreview = vi.fn();
+    const onLinePlay = vi.fn();
+    const onMovePreview = vi.fn();
     const onPlyPreviewEnd = vi.fn();
     const lineUrl = "https://lichess.org/paste?pgn=abc";
-    wrap(<Md md={`La ligne **[Nf3 Nc6 Nc3](${lineUrl})** et [autre chose](https://example.com/x).`}
-              onPlyPreview={onPlyPreview} onPlyPreviewEnd={onPlyPreviewEnd}
-              linePlies={new Map([[lineUrl, 12]])} />);
-    const line = screen.getByRole("link", { name: "Nf3 Nc6 Nc3" });
+    const steps: MoveRef[] = [
+      { kind: "line", san: "Nf3", beforeFen: "8/8/8/8/8/8/8/8 w - - 0 1",
+        afterFen: "8/8/8/8/8/8/5N2/8 b - - 1 1", ply: 12, from: "g1", to: "f3" },
+      { kind: "line", san: "Nc6", beforeFen: "8/8/8/8/8/8/5N2/8 b - - 1 1",
+        afterFen: "8/8/8/8/8/2n5/5N2/8 w - - 2 2", ply: 13, from: "b8", to: "c6" },
+    ];
+    wrap(<Md md={`La ligne **[Nf3 Nc6](${lineUrl})** et [autre chose](https://example.com/x).`}
+              onPlyPreviewEnd={onPlyPreviewEnd} onMovePreview={onMovePreview}
+              onLinePreview={onLinePreview} onLinePlay={onLinePlay}
+              lineSteps={new Map([[lineUrl, steps]])} />);
+    const line = screen.getByRole("link", { name: "Nf3 Nc6" });
     expect(line.closest("strong")).not.toBeNull();
     expect(line).toHaveAttribute("href", lineUrl);
+    expect(line).toHaveAttribute("title", "replay the line — Ctrl/Cmd+click opens Lichess");
     fireEvent.pointerEnter(line, { pointerType: "mouse" });
-    expect(onPlyPreview).toHaveBeenCalledWith(12, expect.any(Object));
+    expect(onLinePreview).toHaveBeenCalledWith(steps, expect.any(Object));
+    expect(onMovePreview).not.toHaveBeenCalled();
     fireEvent.pointerLeave(line);
     expect(onPlyPreviewEnd).toHaveBeenCalledTimes(1);
 
-    // a link outside the line map never triggers a preview
+    // plain left click replays the line in place instead of navigating
+    const plain = createEvent.click(line);
+    fireEvent(line, plain);
+    expect(onLinePlay).toHaveBeenCalledWith(steps, lineUrl);
+    expect(plain.defaultPrevented).toBe(true);
+    // Ctrl/Cmd/Shift click keeps the native Lichess link (new tab)
+    for (const mod of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+      const ev = createEvent.click(line, mod);
+      fireEvent(line, ev);
+      expect(ev.defaultPrevented).toBe(false);
+    }
+    expect(onLinePlay).toHaveBeenCalledTimes(1);
+
+    // a link outside the line map never triggers a preview or intercepts clicks
     const other = screen.getByRole("link", { name: "autre chose" });
     fireEvent.pointerEnter(other, { pointerType: "mouse" });
-    expect(onPlyPreview).toHaveBeenCalledTimes(1);
+    expect(onLinePreview).toHaveBeenCalledTimes(1);
+    const otherClick = createEvent.click(other);
+    fireEvent(other, otherClick);
+    expect(otherClick.defaultPrevented).toBe(false);
   });
 
   test("SAN move tokens (move:<n> links) preview on hover and open on click, also inside bold", () => {

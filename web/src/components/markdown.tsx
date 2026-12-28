@@ -10,27 +10,32 @@ import type { MoveRef } from "@/lib/moveRefs";
  * chip (skipped for plies `canLinkPly` rejects, so dead references stay text).
  * `onPlyPreview` fires on mouse-hover over a chip, `onPlyPreviewEnd` when the
  * pointer leaves it (the game page shows a miniature board there).
- * `linePlies` maps engine-line link URLs (`lichess.org/paste?pgn=…`) to their
- * ply so hovering such a link previews the same position as a "ply N" chip.
+ * `lineSteps` maps engine-line link URLs (`lichess.org/paste?pgn=…`) to their
+ * replayed move sequence: hovering such a link previews (and auto-plays) the
+ * line from its starting position; a plain click plays it in the overlay
+ * player (Ctrl/Cmd/Shift+click keeps the native Lichess link).
  * `moveRefs` maps `move:<n>` links (built by `annotateSanMoves`) to SAN move
  * references: hovering the token previews its position, clicking opens it. */
-export function Md({ md, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd, linePlies,
-  moveRefs, onMovePreview, onMovePreviewEnd, onMoveClick }: {
+export function Md({ md, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd, lineSteps,
+  moveRefs, onMovePreview, onMovePreviewEnd, onMoveClick, onLinePreview, onLinePlay }: {
   md: string;
   onPly?: (ply: number) => void;
   canLinkPly?: (ply: number) => boolean;
   onPlyPreview?: (ply: number, rect: DOMRect) => void;
   onPlyPreviewEnd?: () => void;
-  linePlies?: Map<string, number>;
+  lineSteps?: Map<string, MoveRef[]>;
   moveRefs?: Map<string, MoveRef>;
   onMovePreview?: (ref: MoveRef, rect: DOMRect) => void;
   onMovePreviewEnd?: () => void;
   onMoveClick?: (ref: MoveRef) => void;
+  onLinePreview?: (steps: MoveRef[], rect: DOMRect) => void;
+  onLinePlay?: (steps: MoveRef[], url: string) => void;
 }) {
   const t = useT();
   const inl = (s: string) =>
     inline(s, onPly, canLinkPly, t("show this position"), onPlyPreview, onPlyPreviewEnd,
-      { linePlies, moveRefs, onMovePreview, onMovePreviewEnd, onMoveClick });
+      { lineSteps, moveRefs, onMovePreview, onMovePreviewEnd, onMoveClick,
+        onLinePreview, onLinePlay, lineTitle: t("replay the line — Ctrl/Cmd+click opens Lichess") });
   const lines = md.split("\n");
   const out: React.ReactNode[] = [];
   let list: string[] = [];
@@ -59,11 +64,15 @@ export function Md({ md, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd, lineP
 const MD_LINK = /^\[([^\]]+)\]\(([^)\s]+)\)$/;
 
 export interface InlineOpts {
-  linePlies?: Map<string, number>;
+  lineSteps?: Map<string, MoveRef[]>;
   moveRefs?: Map<string, MoveRef>;
   onMovePreview?: (ref: MoveRef, rect: DOMRect) => void;
   onMovePreviewEnd?: () => void;
   onMoveClick?: (ref: MoveRef) => void;
+  onLinePreview?: (steps: MoveRef[], rect: DOMRect) => void;
+  onLinePlay?: (steps: MoveRef[], url: string) => void;
+  /** tooltip on engine-line links */
+  lineTitle?: string;
 }
 
 export function inline(s: string, onPly?: (ply: number) => void,
@@ -107,14 +116,24 @@ export function inline(s: string, onPly?: (ply: number) => void,
       }
       // only external http(s) targets: never execute javascript:/data: URLs
       if (!/^https?:\/\//i.test(url)) return p;
-      const ply = opts.linePlies?.get(url);
+      const steps = opts.lineSteps?.get(url);
+      const hasLine = !!steps?.length;
       return (
         <a key={i} href={url} target="_blank" rel="noopener noreferrer"
-           onPointerEnter={ply != null ? (e) => {
+           title={hasLine ? opts.lineTitle : undefined}
+           onPointerEnter={hasLine ? (e) => {
              if (e.pointerType === "mouse")
-               onPlyPreview?.(ply, e.currentTarget.getBoundingClientRect());
+               opts.onLinePreview?.(steps!, e.currentTarget.getBoundingClientRect());
            } : undefined}
-           onPointerLeave={ply != null ? onPlyPreviewEnd : undefined}
+           onPointerLeave={hasLine ? (opts.onMovePreviewEnd ?? onPlyPreviewEnd) : undefined}
+           onClick={hasLine && opts.onLinePlay ? (e) => {
+             // plain left click replays the line in place; modified clicks
+             // (new tab, download…) keep the native Lichess link
+             if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+               e.preventDefault();
+               opts.onLinePlay?.(steps!, url);
+             }
+           } : undefined}
            className="font-medium text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary">
           {label}
         </a>

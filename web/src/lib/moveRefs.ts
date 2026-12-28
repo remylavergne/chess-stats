@@ -1,6 +1,6 @@
 import { Chess } from "chess.js";
 import type { Analysis, Move } from "./api";
-import { findEngineLines } from "./chessLines";
+import { findEngineLines, type EngineLineMatch } from "./chessLines";
 
 /** A single SAN move mention in coach prose, resolved to something the game
  * page can preview on hover:
@@ -86,20 +86,24 @@ export function annotateSanMoves(md: string, moves: Move[],
   };
 
   // 1) engine lines quoted in this very text: replay them with chess.js to
-  //    know every step's exact position
+  //    know every step's exact position, from the mistake's own position up
+  //    to the end of the quoted slice (a quote of the move alone or of its
+  //    continuation both resolve; steps past the quote stay unregistered so
+  //    they never shadow a played move with the same SAN)
   for (const hit of findEngineLines(md, moves, players)) {
-    const src = moves.find((m) => m.ply === hit.ply);
+    const src = moves.find((m) => m.ply === hit.sourcePly);
     if (!src?.best_line || !src.eval?.before_fen) continue;
     let chess: Chess;
     try { chess = new Chess(src.eval.before_fen); } catch { continue; }
     const ucis = src.best_line.split(" ").filter(Boolean);
-    for (let i = 0; i < ucis.length; i++) {
+    const end = (hit.ply - hit.sourcePly) + hit.ucis.length;
+    for (let i = 0; i < Math.min(ucis.length, end); i++) {
       const beforeFen = chess.fen();
       let mv;
       try { mv = chess.move(ucis[i]); } catch { break; }
       push({
         kind: "line", san: mv.san, beforeFen, afterFen: chess.fen(),
-        ply: hit.ply + i, from: mv.from, to: mv.to,
+        ply: hit.sourcePly + i, from: mv.from, to: mv.to,
       });
     }
   }
@@ -169,4 +173,31 @@ export function annotateSanMoves(md: string, moves: Move[],
   if (!last) return { md, refs };
   out += md.slice(last);
   return { md: out, refs };
+}
+
+/** Replay every quoted engine-line link into the full ordered list of its
+ * steps (position before/after each move, SAN, ply, from/to). Used by the
+ * markdown renderer for the hover preview (first step = the line's starting
+ * position) and by the animated line player (the whole sequence, looping).
+ * Works for a quoted prefix and for a quoted continuation after an unquoted
+ * part of the best line — positions come from replaying the line, never from
+ * looking a game ply up. */
+export function lineSequences(hits: EngineLineMatch[]): Map<string, MoveRef[]> {
+  const out = new Map<string, MoveRef[]>();
+  for (const hit of hits) {
+    let chess: Chess;
+    try { chess = new Chess(hit.beforeFen); } catch { continue; }
+    const steps: MoveRef[] = [];
+    for (let i = 0; i < hit.ucis.length; i++) {
+      const beforeFen = chess.fen();
+      let mv;
+      try { mv = chess.move(hit.ucis[i]); } catch { break; }
+      steps.push({
+        kind: "line", san: mv.san, beforeFen, afterFen: chess.fen(),
+        ply: hit.ply + i, from: mv.from, to: mv.to,
+      });
+    }
+    if (steps.length) out.set(hit.url, steps);
+  }
+  return out;
 }
