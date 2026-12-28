@@ -877,7 +877,8 @@ export const api = {
   job: (id: number) => j<{ status: string; error: string | null; cursor: string | null }>(
     `/api/jobs/${id}`),
   syncStatus: () => j<SyncStatus | null>("/api/sync/status"),
-  activityActive: () => j<ActivityResponse>("/api/activity/active"),
+  activityActive: () =>
+    shared("activity-active", () => j<ActivityResponse>("/api/activity/active")),
   overview: (account: string) =>
     j<Overview>(`/api/dashboard/overview?account=${encodeURIComponent(account)}`),
   platformRatings: (account: string, refresh = false) =>

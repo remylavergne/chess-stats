@@ -31,6 +31,11 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
     sign-in + a 60 s poll (paused while the document is hidden, refreshed
     on visibility), and entering a badge tab only sends `POST /nav/seen`
     and clears the badge locally — no refetch on tab switches.
+  - `api.activityActive` joins the same in-flight coalescing map, so
+    StrictMode's double mount fetches `/activity/active` once.
+  - `ReferenceBuildIndicator` slows its idle poll from 10 s to **60 s**
+    (2 s while a build runs, 15 s hidden; `POKE_EVENT` and visibility
+    still refresh immediately).
 
 
  ## 2026-12-27

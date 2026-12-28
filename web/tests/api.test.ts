@@ -352,6 +352,23 @@ describe("in-flight coalescing", () => {
     expect(f2).toHaveBeenCalledTimes(1);
   });
 
+  test("concurrent activityActive calls share one fetch; settling clears the slot", async () => {
+    let resolve!: (r: Response) => void;
+    const f = vi.fn(() => new Promise<Response>((r) => { resolve = r; }));
+    vi.stubGlobal("fetch", f);
+    const p1 = api.activityActive();
+    const p2 = api.activityActive();
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(f).toHaveBeenCalledWith("/api/activity/active", undefined);
+    resolve(reply({ moments: [], jobs: [], recent: [] }));
+    await expect(p1).resolves.toEqual({ moments: [], jobs: [], recent: [] });
+    await expect(p2).resolves.toEqual({ moments: [], jobs: [], recent: [] });
+    const f2 = vi.fn(async () => reply({ moments: [], jobs: [], recent: [] }));
+    vi.stubGlobal("fetch", f2);
+    await api.activityActive();
+    expect(f2).toHaveBeenCalledTimes(1);
+  });
+
   test("analysis calls for different games or accounts are not coalesced", () => {
     const f = vi.fn(() => new Promise<Response>(() => {}));
     vi.stubGlobal("fetch", f);

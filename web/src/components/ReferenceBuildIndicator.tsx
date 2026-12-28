@@ -131,7 +131,7 @@ export function ReferenceBuildIndicator({ onOpenSettings }: {
           }
         }
       } catch { /* transient poll failure — retry on the next tick */ }
-      timer = window.setTimeout(tick, activeRef.current ? 2_000 : 10_000);
+      timer = window.setTimeout(tick, activeRef.current ? 2_000 : 60_000);
     };
     pollRef.current = tick;
     tick();

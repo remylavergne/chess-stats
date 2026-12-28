@@ -199,7 +199,7 @@ describe("ReferenceBuildIndicator", () => {
     expect(screen.queryByText(/reference sample/)).toBeNull();
   });
 
-  test("poll failures are swallowed and polling continues", async () => {
+  test("poll failures are swallowed and polling continues on the 60 s idle cadence", async () => {
     vi.useFakeTimers();
     h.referenceStatus
       .mockRejectedValueOnce(new Error("offline"))
@@ -207,9 +207,16 @@ describe("ReferenceBuildIndicator", () => {
     renderIndicator();
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(screen.queryByTestId("reference-build-chip")).toBeNull();
+    // idle cadence is 60 s: nothing fires after 10 s
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(h.referenceStatus).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50_000); });
     expect(screen.getByText("reference sample 50%")).toBeInTheDocument();
     expect(h.referenceStatus).toHaveBeenCalledTimes(2);
+    // once the job is active, the loop tightens to 2 s
+    h.referenceStatus.mockResolvedValue(activeStatus(13, cursor({ message: "batch 3/4" })));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(h.referenceStatus).toHaveBeenCalledTimes(3);
   });
 
   test("re-polls immediately on the global poke event", async () => {
