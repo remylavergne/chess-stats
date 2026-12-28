@@ -172,11 +172,13 @@ def significant_moments(conn: sqlite3.Connection, game_id: int, pol_id: int,
     a single explanation — anchored on the costliest ply with the absorbed
     plies listed in `merged`. Entries {ply, kind[, merged]} with kind in
     blunder/brilliant/missed_win/mistake."""
+    # CROSS JOIN pins the join order: driving from move_label_lookup
+    # (eval_run_id, policy_id, label) scans the whole eval run (~700k rows).
     rows = conn.execute(
-        """SELECT m.ply, ml.label, ml.wc_before, ml.wc_loss FROM move m
-           JOIN move_label ml ON ml.move_id=m.id
-            AND ml.policy_id=? AND ml.eval_run_id=?
-           WHERE m.game_id=?""", (pol_id, run_id, game_id)).fetchall()
+        """SELECT m.ply, ml.label, ml.wc_before, ml.wc_loss
+           FROM move m CROSS JOIN move_label ml ON ml.move_id=m.id
+           WHERE m.game_id=? AND ml.policy_id=? AND ml.eval_run_id=?""",
+        (game_id, pol_id, run_id)).fetchall()
     brilliant: list[dict] = []
     errors: list[dict] = []
     for r in rows:

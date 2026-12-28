@@ -4,6 +4,35 @@ Newest first. History before 2026-12-01 predates this changelog (the MVP —
 chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
+## 2026-12-28
+- **Game-analysis endpoint 50x faster, called once**:
+  - the three per-game `move_label` queries (`losses`, `phases` in
+    `api.py`, `significant_moments` in `coach.py`) now pin `move`-first join
+    order with `CROSS JOIN`: SQLite was driving from `move_label_lookup`
+    (`eval_run_id, policy_id, label`) — matching the whole eval run (~700k
+    rows) instead of the game's ~100 moves — ~0.23 s per query (~0.73 s per
+    request, ~2 s under StrictMode's double call). Warm request measured
+    **0.73 s → 0.015 s**; a new EXPLAIN-QUERY-PLAN test in
+    `tests/test_query_budgets.py` pins the plan.
+  - `api.analysis` joins the in-flight coalescing map: React StrictMode's
+    double mount now shares one request (browser check: 1 call, 38 ms).
+- **Page-load status calls no longer repeat or stall the app**:
+  - `fairplay._band_ref` is memoized per reference epoch (sorted rating
+    index + per `(rating, time_class)` band, dropped with `_REF_CACHE` on
+    `invalidate_level_cache()`): `/nav/badges` and `/fair-play/flagged` no
+    longer re-scan the ~20k-slot reference pool 1.1k times per request
+    (measured 1.9 s → ~0.12 s warm), which had also starved the event loop
+    and slowed every other concurrent request at page load
+    (`/fairplay/reference/status` 27 ms alone → 2.2 s during the stall).
+  - `api.navBadges` / `api.referenceStatus` coalesce identical in-flight
+    fetches, so two components (and StrictMode double-mounts) share one
+    request (1 call each at load, down from 2 and 4).
+  - Nav-badge polling is split from tab acknowledgement: one GET on
+    sign-in + a 60 s poll (paused while the document is hidden, refreshed
+    on visibility), and entering a badge tab only sends `POST /nav/seen`
+    and clears the badge locally — no refetch on tab switches.
+
+
  ## 2026-12-27
 - **Global activity dock (bottom-right)**:
   - new `GET /activity/active`: queued/running coach moment generations

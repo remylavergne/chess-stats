@@ -118,6 +118,37 @@ def test_query_budgets(client, sql_log):
         pytest.fail("query budgets exceeded:\n" + "\n".join(failures))
 
 
+def test_analysis_label_queries_drive_from_move(client, sql_log):
+    """Every per-game move_label query must seek `move` by game_id first.
+    Driving from move_label_lookup (eval_run_id, policy_id, label) matches the
+    whole eval run (~700k rows on a real DB) and probes move by rowid — ~0.23s
+    per query on the game-analysis endpoint."""
+    c, db = client
+    games = c.get("/games", params={"account": USERNAME, "limit": 50}).json()
+    analyzed = next(g["id"] for g in games if g["analyzed"])
+    r, stmts = _get(c, sql_log, f"/games/{analyzed}/analysis",
+                    {"account": USERNAME})
+    assert r.status_code == 200
+    queries = [s for s in stmts
+               if "move_label" in s and "FROM move m" in s]
+    assert queries, "no move_label join found in analysis statements"
+    conn = open_db(db)
+    try:
+        off = []
+        for q in queries:
+            plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + q)]
+            first = plan[0] if plan else ""
+            # the drive table must be an indexed per-game seek (move/game);
+            # move_label may never be the outer loop of a per-game query
+            if not (first.startswith("SEARCH m ") or first.startswith("SEARCH g ")):
+                off.append(f"{first}\n    {q[:200]}")
+        assert not off, (
+            "analysis query drives from move_label instead of an indexed "
+            "per-game table:\n  " + "\n  ".join(off))
+    finally:
+        conn.close()
+
+
 def test_games_list_queries_flat_with_page_size(client, sql_log):
     """Listing 100 games must not query per game (opponents, watch status,
     fair-play, flags…): same statement count for 5 and 100 rows."""

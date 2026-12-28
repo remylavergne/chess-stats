@@ -597,6 +597,19 @@ export class ApiError extends Error {
   }
 }
 
+// Collapse identical in-flight requests into one network call. React
+// StrictMode double-mounts effects in dev and several components read the
+// same status endpoint; either way the pending promise satisfies every
+// caller and is dropped as soon as it settles (no stale-response cache).
+const inFlight = new Map<string, Promise<unknown>>();
+const shared = <T,>(key: string, run: () => Promise<T>): Promise<T> => {
+  const hit = inFlight.get(key);
+  if (hit) return hit as Promise<T>;
+  const p = run().finally(() => { inFlight.delete(key); });
+  inFlight.set(key, p);
+  return p;
+};
+
 const j = async <T,>(url: string, init?: RequestInit): Promise<T> => {
   const r = await fetch(url, init);
   if (!r.ok) {
@@ -799,7 +812,8 @@ export const api = {
     j<GamesStats>(`/api/games/stats?${new URLSearchParams({
       account, ...(timeClass ? { time_class: timeClass } : {}) })}`),
   analysis: (id: number, account?: string) =>
-    j<Analysis>(`/api/games/${id}/analysis${account ? `?account=${encodeURIComponent(account)}` : ""}`),
+    shared(`analysis:${id}:${account ?? ""}`, () =>
+      j<Analysis>(`/api/games/${id}/analysis${account ? `?account=${encodeURIComponent(account)}` : ""}`)),
   visit: (id: number, account: string) =>
     j<{ ok: boolean }>(`/api/games/${id}/visit?account=${encodeURIComponent(account)}`,
       { method: "POST" }),
@@ -807,7 +821,9 @@ export const api = {
     j<{ ok: boolean; marked: number }>(`/api/games/visit-all?account=${encodeURIComponent(account)}`,
       { method: "POST" }),
   navBadges: (account: string) =>
-    j<NavBadgesResponse>(`/api/nav/badges?account=${encodeURIComponent(account)}`),
+    shared(`nav-badges:${account}`,
+      () => j<NavBadgesResponse>(
+        `/api/nav/badges?account=${encodeURIComponent(account)}`)),
   navSeen: (account: string, badge: NavBadgeKey) =>
     j<{ badge: NavBadgeKey; count: number; new: number }>("/api/nav/seen", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -822,7 +838,8 @@ export const api = {
       `/api/fairplay/flagged?${new URLSearchParams(
         { account, summary: summary ? "1" : "0" })}`),
   referencePool: () => j<ReferencePool>("/api/fairplay/reference"),
-  referenceStatus: () => j<ReferenceStatus>("/api/fairplay/reference/status"),
+  referenceStatus: () =>
+    shared("reference-status", () => j<ReferenceStatus>("/api/fairplay/reference/status")),
   referenceBuild: () =>
     j<ReferenceBuildStart>("/api/fairplay/reference/build", { method: "POST" }),
   referenceDismiss: (kind: "first" | "update" = "first") =>

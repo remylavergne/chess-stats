@@ -1139,11 +1139,15 @@ def create_app(db_path: str | Path = DEFAULT_DB,
         # same label rows; site's own accuracies kept as reference (D-8)
         losses: dict[str, list[float]] = {"white": [], "black": []}
         label_counts: dict[str, dict[str, int]] = {"white": {}, "black": {}}
+        # CROSS JOIN pins the join order: the planner otherwise drives from
+        # move_label_lookup (eval_run_id, policy_id, label), which matches the
+        # whole eval run (~700k rows) and probes move by rowid — ~0.23s per
+        # query instead of ~0.
         for r2 in conn.execute(
-                """SELECT m.ply, ml.wc_loss, ml.label FROM move m
-                   JOIN move_label ml ON ml.move_id=m.id
-                    AND ml.policy_id=? AND ml.eval_run_id=?
-                   WHERE m.game_id=?""", (pol["id"], run_id, game_id)):
+                """SELECT m.ply, ml.wc_loss, ml.label
+                   FROM move m CROSS JOIN move_label ml ON ml.move_id=m.id
+                   WHERE m.game_id=? AND ml.policy_id=? AND ml.eval_run_id=?""",
+                (game_id, pol["id"], run_id)):
             color = "white" if r2["ply"] % 2 == 0 else "black"
             losses[color].append(r2["wc_loss"])
             lc = label_counts[color]
@@ -1154,11 +1158,10 @@ def create_app(db_path: str | Path = DEFAULT_DB,
             for c in ("white", "black")}
         for r3 in conn.execute(
                 """SELECT m.ply, ml.wc_loss, ml.label, pp.piece_count
-                   FROM move m
-                   JOIN move_label ml ON ml.move_id=m.id
-                    AND ml.policy_id=? AND ml.eval_run_id=?
+                   FROM move m CROSS JOIN move_label ml ON ml.move_id=m.id
                    JOIN position pp ON pp.id=m.played_position_id
-                   WHERE m.game_id=?""", (pol["id"], run_id, game_id)):
+                   WHERE m.game_id=? AND ml.policy_id=? AND ml.eval_run_id=?""",
+                (game_id, pol["id"], run_id)):
             color = "white" if r3["ply"] % 2 == 0 else "black"
             pc = r3["piece_count"]
             ph = "opening" if pc >= 28 else "middlegame" if pc >= 16 else "endgame"

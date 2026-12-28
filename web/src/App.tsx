@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Account, type NavBadgeKey } from "@/lib/api";
 import { GamesPage } from "@/pages/GamesPage";
 // Route-level code splitting: every page except the default tab loads on
@@ -250,30 +250,43 @@ export default function App() {
 
   // nav badges ("to acknowledge"): how many items are new since this session
   // last opened the tab — server-side watermark, acked on tab entry and kept
-  // acked while the tab stays open. One call on mount/tab change + a 60s poll
-  // so newly due drills show up without a reload.
+  // acked while the tab stays open. Polled on sign-in (60s, paused while the
+  // window is hidden) so newly due drills show up without a reload; entering
+  // a badge tab only acks it (no extra GET, no fetch on other tab switches).
   const badgeTab: NavBadgeKey | null =
     tab === "drills" || tab === "opponents" || tab === "fairplay" ? tab : null;
+  const badgeTabRef = useRef<NavBadgeKey | null>(badgeTab);
+  badgeTabRef.current = badgeTab;
   useEffect(() => {
     if (!user) return;
     let stop = false;
     const refresh = () => {
-      const ack = badgeTab
-        ? api.navSeen(user, badgeTab).catch(() => {})
-        : Promise.resolve();
-      ack.then(() => api.navBadges(user)).then((r) => {
+      api.navBadges(user).then((r) => {
         if (stop) return;
+        const open = badgeTabRef.current;
         setNavBad({
-          drills: badgeTab === "drills" ? 0 : r.badges.drills.new,
-          opponents: badgeTab === "opponents" ? 0 : r.badges.opponents.new,
-          fairplay: badgeTab === "fairplay" ? 0 : r.badges.fairplay.new,
+          drills: open === "drills" ? 0 : r.badges.drills.new,
+          opponents: open === "opponents" ? 0 : r.badges.opponents.new,
+          fairplay: open === "fairplay" ? 0 : r.badges.fairplay.new,
         });
       }).catch(() => {});
     };
     refresh();
-    const h = setInterval(refresh, 60_000);
-    return () => { stop = true; clearInterval(h); };
-  }, [user, tab]);
+    const h = setInterval(() => { if (!document.hidden) refresh(); }, 60_000);
+    const onVis = () => { if (!document.hidden) refresh(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      stop = true; clearInterval(h);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [user]);
+  // entering a badge tab acknowledges it server-side and zeroes it locally
+  // until the next poll confirms.
+  useEffect(() => {
+    if (!user || !badgeTab) return;
+    setNavBad((prev) => (prev[badgeTab] === 0 ? prev : { ...prev, [badgeTab]: 0 }));
+    api.navSeen(user, badgeTab).catch(() => {});
+  }, [user, badgeTab]);
 
   // burger menu: Escape closes it
   useEffect(() => {

@@ -286,3 +286,79 @@ describe("pure display helpers", () => {
     ]);
   });
 });
+
+describe("in-flight coalescing", () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test("concurrent navBadges calls for the same account share one fetch", async () => {
+    let resolve!: (r: Response) => void;
+    const f = vi.fn(() => new Promise<Response>((r) => { resolve = r; }));
+    vi.stubGlobal("fetch", f);
+    const p1 = api.navBadges("alice");
+    const p2 = api.navBadges("alice");
+    expect(f).toHaveBeenCalledTimes(1);
+    resolve(reply({ badges: { drills: { count: 0, new: 0 } } }));
+    await expect(p1).resolves.toEqual({ badges: { drills: { count: 0, new: 0 } } });
+    await expect(p2).resolves.toEqual({ badges: { drills: { count: 0, new: 0 } } });
+    // after settling the next call really fetches again (no stale cache)
+    const f2 = vi.fn(async () => reply({ badges: { drills: { count: 1, new: 1 } } }));
+    vi.stubGlobal("fetch", f2);
+    await expect(api.navBadges("alice")).resolves.toEqual({ badges: { drills: { count: 1, new: 1 } } });
+    expect(f2).toHaveBeenCalledTimes(1);
+  });
+
+  test("different accounts are not coalesced", () => {
+    const f = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal("fetch", f);
+    void api.navBadges("alice");
+    void api.navBadges("bob");
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  test("concurrent referenceStatus calls share one fetch; a failure clears the slot", async () => {
+    let reject!: (e: Error) => void;
+    const f = vi.fn(() => new Promise<Response>((_, rej) => { reject = rej; }));
+    vi.stubGlobal("fetch", f);
+    const p1 = api.referenceStatus();
+    const p2 = api.referenceStatus();
+    expect(f).toHaveBeenCalledTimes(1);
+    reject(new Error("offline"));
+    await expect(p1).rejects.toThrow("offline");
+    await expect(p2).rejects.toThrow("offline");
+    // the rejected promise is dropped, so a retry issues a fresh request
+    const f2 = vi.fn(async () => reply({ should_prompt: false }));
+    vi.stubGlobal("fetch", f2);
+    await expect(api.referenceStatus()).resolves.toEqual({ should_prompt: false });
+    expect(f2).toHaveBeenCalledTimes(1);
+  });
+
+  test("concurrent analysis calls for the same game share one fetch", async () => {
+    let resolve!: (r: Response) => void;
+    const f = vi.fn(() => new Promise<Response>((r) => { resolve = r; }));
+    vi.stubGlobal("fetch", f);
+    const p1 = api.analysis(42, "alice");
+    const p2 = api.analysis(42, "alice");
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(f).toHaveBeenCalledWith("/api/games/42/analysis?account=alice", undefined);
+    resolve(reply({ game_id: 42 }));
+    await expect(p1).resolves.toEqual({ game_id: 42 });
+    await expect(p2).resolves.toEqual({ game_id: 42 });
+    // settled: the next call really fetches again (no stale response cache)
+    const f2 = vi.fn(async () => reply({ game_id: 42, fresh: true }));
+    vi.stubGlobal("fetch", f2);
+    await expect(api.analysis(42, "alice")).resolves.toEqual({ game_id: 42, fresh: true });
+    expect(f2).toHaveBeenCalledTimes(1);
+  });
+
+  test("analysis calls for different games or accounts are not coalesced", () => {
+    const f = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal("fetch", f);
+    void api.analysis(42, "alice");
+    void api.analysis(43, "alice");
+    void api.analysis(42, "bob");
+    void api.analysis(42);
+    expect(f).toHaveBeenCalledTimes(4);
+  });
+});

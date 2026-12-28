@@ -486,16 +486,20 @@ describe("App shell", () => {
     await userEvent.click(screen.getByRole("button", { name: /drills/ }));
 
     expect(await screen.findByText("DrillsPageStub")).toBeInTheDocument();
-    await waitFor(() => {
-      expect(h.navSeen).toHaveBeenCalledWith("alice", "drills");
-      expect(h.navBadges.mock.calls.length).toBeGreaterThanOrEqual(2);
-    });
-    // the acknowledged tab badge is cleared; the other tabs keep theirs
+    await waitFor(() => expect(h.navSeen).toHaveBeenCalledWith("alice", "drills"));
+    // the acknowledged tab badge is cleared locally; the other tabs keep theirs
     await waitFor(() => {
       expect(screen.queryByTitle("3 new drills due")).not.toBeInTheDocument();
     });
     expect(screen.getByTitle("1 new closed / gone opponent account(s)")).toHaveTextContent("1");
     expect(screen.getByTitle("4 new suspicious or worse opponent(s)")).toHaveTextContent("4");
+    // entering a badge tab only acks — the counters are not refetched
+    expect(h.navBadges).toHaveBeenCalledTimes(1);
+    // switching to a non-badge tab neither refetches nor acks
+    await userEvent.click(screen.getByRole("button", { name: /dashboard/ }));
+    await screen.findByText("DashboardPageStub");
+    expect(h.navBadges).toHaveBeenCalledTimes(1);
+    expect(h.navSeen).toHaveBeenCalledTimes(1);
   });
 
   test("theme select toggles the dark class and persists the mode", async () => {
@@ -784,6 +788,30 @@ describe("App shell", () => {
       vi.useRealTimers();
     }
   });
+
+  test("nav badges poll pauses while the page is hidden and refreshes on visible", async () => {
+    localStorage.setItem("chessstats.user", "alice");
+    h.navBadges.mockResolvedValue(emptyBadges);
+    let hidden = true;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    vi.useFakeTimers();
+    try {
+      renderApp();
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(h.navBadges).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(h.navBadges).toHaveBeenCalledTimes(1);
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(h.navBadges).toHaveBeenCalledTimes(1);
+      hidden = false;
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(h.navBadges).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      delete (document as unknown as { hidden?: boolean }).hidden;
+    }
+  });
+
 
   test("unmounting while nav badges are in flight ignores the late response", async () => {
     localStorage.setItem("chessstats.user", "alice");

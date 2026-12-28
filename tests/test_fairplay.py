@@ -214,6 +214,28 @@ def test_band_ref_edge_is_inclusive_beyond_is_not():
     assert 99.0 not in ref["acc"]     # beyond slot excluded
 
 
+def test_band_ref_memo_is_per_band_and_dropped_on_invalidation():
+    """The rating-index + band memo speeds up the repeated per-game lookups
+    (~1.1k per fair-play pass) and must never serve a band across a
+    reference invalidation."""
+    from chessstats import fairplay
+    fairplay.invalidate_level_cache()
+    g = _global_ref([0.5, 1.0], [0, 1], share=0.25)
+    stats = _stats([(1000, 80.0, 0.5)] * 50 + [(2000, 95.0, 0.9)] * 60)
+    a, da = _band_ref(stats, 1000, g)
+    b, db = _band_ref(stats, 1000, g)
+    assert a is b and da is db                       # served from the memo
+    assert da == {"center": 1000, "width": BAND_ELO, "slots": 50}
+    assert a["acc"] == [80.0] * 50                   # out-of-band dropped
+    # another rating gets its own band, no cross-talk
+    d, dd = _band_ref(stats, 2000, g)
+    assert dd["slots"] == 60 and d["acc"] == [95.0] * 60
+    fairplay.invalidate_level_cache()
+    assert fairplay._BAND_CACHE == {} and fairplay._BAND_INDEX == {}
+    c, dc = _band_ref(stats, 1000, g)
+    assert c is not a and dc == da and c["acc"] == a["acc"]
+
+
 def _score_ref():
     # cv spread so a near-zero cv ranks at the flat extreme (pc = 100)
     return {"acc": [50.0, 60.0, 70.0], "perfect": [0.1, 0.2, 0.3],

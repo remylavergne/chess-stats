@@ -363,6 +363,24 @@ def _is_bot(name: str | None) -> bool:
     return bool(name and re.match(r"(?i)^lichess ai level \d+$", name.strip()))
 
 
+def _rating_index(stats: dict) -> tuple[list[int], list[dict]]:
+    """Rating-sorted (ratings, slots) view of `stats`, cached per stats dict
+    (the dict itself is kept alive so its id cannot be recycled)."""
+    with _LEVEL_LOCK:
+        hit = _BAND_INDEX.get(id(stats))
+    if hit is not None and hit[0] is stats:
+        return hit[1], hit[2]
+    pairs = sorted(
+        ((s["rating"], s) for s in stats.values()
+         if s and s.get("rating") is not None),
+        key=lambda p: p[0])
+    ratings = [p[0] for p in pairs]
+    rows = [p[1] for p in pairs]
+    with _LEVEL_LOCK:
+        _BAND_INDEX[id(stats)] = (stats, ratings, rows)
+    return ratings, rows
+
+
 def _band_ref(stats: dict, rating: int | None, global_ref: dict,
               time_class: str | None = None
               ) -> tuple[dict, dict | None]:
@@ -389,9 +407,15 @@ def _band_ref(stats: dict, rating: int | None, global_ref: dict,
     Returns (reference, band descriptor)."""
     if rating is None:
         return global_ref, None
-    band = [s for s in stats.values()
-            if s and s.get("rating") is not None
-            and abs(s["rating"] - rating) <= BAND_ELO]
+    key = (id(stats), id(global_ref), rating, time_class)
+    with _LEVEL_LOCK:
+        hit = _BAND_CACHE.get(key)
+        if hit is not None and hit[0] is stats and hit[1] is global_ref:
+            return hit[2]
+    ratings, rows = _rating_index(stats)
+    lo = bisect.bisect_left(ratings, rating - BAND_ELO)
+    hi = bisect.bisect_right(ratings, rating + BAND_ELO)
+    band = rows[lo:hi]
     if time_class:
         same = [s for s in band if s.get("time_class") == time_class]
         if (sum(1 for s in same if s["midgame_acc"] is not None) >= MIN_BAND_SLOTS
@@ -408,20 +432,24 @@ def _band_ref(stats: dict, rating: int | None, global_ref: dict,
     top3 = sorted(s["top3_share"] for s in band
                   if s.get("top3_share") is not None)
     if len(acc) < MIN_BAND_SLOTS or len(perfect) < MIN_BAND_SLOTS:
-        return global_ref, None
-    return ({"acc": acc, "perfect": perfect, "maia": maia,
-             "cv": cv if len(cv) >= MIN_BAND_SLOTS else global_ref["cv"],
-             "burst": (burst if len(burst) >= MIN_BAND_SLOTS
-                       else global_ref["burst"]),
-             "top3": (top3 if len(top3) >= MIN_BAND_SLOTS
-                      else global_ref["top3"]),
-             "rho": global_ref["rho"],
-             "perfect_share": global_ref["perfect_share"],
-             "n_slots": len(band),
-             "low_ceiling_acc": global_ref.get("low_ceiling_acc"),
-             "low_ceiling_perfect": global_ref.get("low_ceiling_perfect"),
-             "low_pool_n": global_ref.get("low_pool_n")},
-            {"center": rating, "width": BAND_ELO, "slots": len(band)})
+        out: tuple[dict, dict | None] = (global_ref, None)
+    else:
+        out = ({"acc": acc, "perfect": perfect, "maia": maia,
+                "cv": cv if len(cv) >= MIN_BAND_SLOTS else global_ref["cv"],
+                "burst": (burst if len(burst) >= MIN_BAND_SLOTS
+                          else global_ref["burst"]),
+                "top3": (top3 if len(top3) >= MIN_BAND_SLOTS
+                         else global_ref["top3"]),
+                "rho": global_ref["rho"],
+                "perfect_share": global_ref["perfect_share"],
+                "n_slots": len(band),
+                "low_ceiling_acc": global_ref.get("low_ceiling_acc"),
+                "low_ceiling_perfect": global_ref.get("low_ceiling_perfect"),
+                "low_pool_n": global_ref.get("low_pool_n")},
+               {"center": rating, "width": BAND_ELO, "slots": len(band)})
+    with _LEVEL_LOCK:
+        _BAND_CACHE[key] = (stats, global_ref, out)
+    return out
 
 
 def _p_of(pct: float, mild: int, strong: int) -> int:
@@ -612,6 +640,16 @@ def _compute_ref_stats(conn: sqlite3.Connection, policy: str):
 _REF_CACHE: dict[str, tuple[dict, dict]] = {}
 _SELF_CHECK_CACHE: dict[str, dict] = {}
 
+# Band-reference memo tied to the reference pass. `_worst`/`_suspicion_side`
+# ask for the same (rating, time_class) band once per game side, and each
+# `_band_ref` used to scan the whole ~20k-slot stats dict and re-sort its
+# arrays (~1.1k scans, ~2 s per /nav/badges or /fair-play call, starving the
+# event loop). The sorted rating index and the per-band result stay alive
+# with the stats/global-ref objects they were built from and are dropped
+# with them by `invalidate_level_cache()`.
+_BAND_INDEX: dict[int, tuple[dict, list[int], list[dict]]] = {}
+_BAND_CACHE: dict[tuple, tuple[dict, dict, tuple[dict, dict | None]]] = {}
+
 
 def _ref_stats(conn: sqlite3.Connection, policy: str):
     """(stats, ref) for the policy, memoized. Read-only for callers."""
@@ -747,6 +785,8 @@ def invalidate_level_cache() -> None:
         _LEVEL_CACHE.clear()
         _REF_CACHE.clear()
         _SELF_CHECK_CACHE.clear()
+        _BAND_CACHE.clear()
+        _BAND_INDEX.clear()
 
 
 def levels_dual(conn: sqlite3.Connection, game_ids: list[int],
