@@ -320,7 +320,7 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   - `tests/test_query_budgets.py` counts SQL statements via a connection
     trace callback on 33 read-endpoint cases / 31 paths (ceilings measured + small margin)
     and asserts flat query counts for `/games` from limit 5 to 100 and after
-    inserting 60 more games — catches N+1 regressions (the `f006bd6` class).
+    inserting 60 more games — catches N+1 regressions (the `3439c71` class).
   - `web/tests/i18n-completeness.test.ts` statically verifies every literal
     `t("…")` key has a non-empty FR entry from the base dict or a
     `registerFr({…})` block and that every `{placeholder}` is supplied at the
@@ -523,7 +523,7 @@ coach reports — shipped silently); see FEATURES.md for what exists today.
   evades detection (Maia "move at your rating" arrows — ATLAS blue), the
   technical choices (deterministic, percentile gates, no ML, read-only
   benches) and how to re-run the benches. Linked from the README docs table.
-- **Games list — closed/gone OPP chips restored** — commit 0520e42 moved
+- **Games list — closed/gone OPP chips restored** — commit 5a0a39e moved
   the games filters server-side and only ported `flagged`/`clear`; the
   client-side `closed`/`gone` predicates were dropped, so both chips
   returned the whole list. `_game_list_where` now adds an
