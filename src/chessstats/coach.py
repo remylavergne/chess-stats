@@ -57,7 +57,10 @@ in these facts, no generic advice.
 Rules: second person ("you"). 250-400 words total. Plain prose inside each \
 section (you may use one short bullet list where it reads better). Win-chance \
 figures in the facts are percentages — use them as stated. Name moves by SAN \
-and cite plies as "ply 34".
+and cite plies as "ply 34". When you quote an engine line (engine_line_san / \
+engine_best_san), copy it verbatim as space-separated SAN with no move \
+numbers inside (e.g. "Bxb4 Na2 Rxe3 Nxb4") — the interface turns quoted \
+lines into lichess links.
 
 The moments list marks each entry's kind (blunder / brilliant / missed_win / \
 mistake): a missed_win is NOT an error by the label policy but it gave up a \

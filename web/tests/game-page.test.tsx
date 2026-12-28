@@ -1007,6 +1007,26 @@ describe("GamePage coach debrief", () => {
     expect(screen.queryByText("Game flow")).toBeNull();
   });
 
+  test("a quoted engine line in the debrief becomes a Lichess link with position + line", async () => {
+    const lineMove = mv({ ply: 0, san: "e4", best_line: "e2e4 e7e5 g1f3 b8c6 f1b5",
+      eval: { cp: 30, mate_in: null, before_fen: START_FEN } });
+    const db: GameDebrief = {
+      ...DEBRIEF, body_md: "La ligne e4 e5 Nf3 Nc6 Bb5 est la meilleure.",
+    };
+    h.analysis.mockResolvedValue(analysis({
+      moves: [lineMove], moments: [], moment_coach: {}, debrief: db,
+    }));
+    await loaded();
+    const link = await screen.findByRole("link", { name: "e4 e5 Nf3 Nc6 Bb5" });
+    expect(link).toHaveAttribute("target", "_blank");
+    const href = link.getAttribute("href")!;
+    expect(href.startsWith("https://lichess.org/paste?pgn=")).toBe(true);
+    const pgn = new URL(href).searchParams.get("pgn")!;
+    expect(pgn).toContain('[Event "ChessStats engine line"]');
+    expect(pgn).toContain(`[FEN "${START_FEN}"]`);
+    expect(pgn).toContain("1. e4 e5 2. Nf3 Nc6 3. Bb5 *");
+  });
+
   test("debrief run shows the activity chip with the game number and navigates back to the game", async () => {
     let resolveCoach!: (v: GameDebrief) => void;
     h.coach.mockImplementationOnce(() => new Promise<GameDebrief>((r) => {

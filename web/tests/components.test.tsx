@@ -379,6 +379,16 @@ describe("markdown / inline", () => {
     const out = inline("hello **b** `c` world");
     expect(out).toHaveLength(5);
   });
+
+  test("markdown links render as external links and unsafe schemes stay text", () => {
+    wrap(<Md md={"Voir [e4 e5 Nf3](https://lichess.org/paste?pgn=abc) ici et [x](javascript:alert)."} />);
+    const a = screen.getByRole("link", { name: "e4 e5 Nf3" });
+    expect(a).toHaveAttribute("href", "https://lichess.org/paste?pgn=abc");
+    expect(a).toHaveAttribute("target", "_blank");
+    expect(a).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.queryByRole("link", { name: "x" })).toBeNull();
+    expect(screen.getByText(/Voir/)).toHaveTextContent("[x](javascript:alert)");
+  });
 });
 
 describe("viewer bits", () => {

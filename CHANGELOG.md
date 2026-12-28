@@ -5,6 +5,23 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-28
+- **Coach debrief: quoted engine lines become Lichess links**:
+  - when the debrief quotes a move's engine best line literally (e.g. « la
+    ligne Bxb4 Na2 Rxe3 Nxb4 Rxa3 Rxa3 »), the frontend matches it against
+    the analysis `best_line` + `before_fen` of every move and renders the
+    sequence as a link to `lichess.org/paste?pgn=…` prefilled with that
+    position and the quoted line (same route as the drill button; ≥ 3 SAN
+    plies, move numbers tolerated, longest match wins; bare position URL
+    fallback).
+  - markdown renderer learns external `[text](https://…)` links (only
+    http(s), `target=_blank` + `noopener`); `momentPuzzlePgn` gains optional
+    `maxMoves` / `event` (default unchanged: drill, 4 plies).
+  - `COACH_SYSTEM` now asks the model to copy `engine_line_san` verbatim
+    (space-separated SAN, no move numbers) so future debriefs match reliably.
+  - verified on game #716: the two quoted lines (ply 27 and ply 29) link to
+    the correct prefilled positions; tests in `web/tests/chessLines.test.ts`,
+    `pgn.test.ts`, `components.test.tsx`, `game-page.test.tsx` and
+    `tests/test_api.py`.
 - **Game-analysis endpoint 50x faster, called once**:
   - the three per-game `move_label` queries (`losses`, `phases` in
     `api.py`, `significant_moments` in `coach.py`) now pin `move`-first join

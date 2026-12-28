@@ -98,11 +98,12 @@ export function gamePgn(a: Analysis): string {
  * from the ply. Returns null when no legal move parses — the caller falls
  * back to the bare position URL. */
 export function momentPuzzlePgn(beforeFen: string, bestLineUci: string | null, ply: number,
-  players?: Analysis["players"]): string | null {
+  players?: Analysis["players"], maxMoves = 4,
+  event = "ChessStats drill"): string | null {
   if (!bestLineUci) return null;
   const c = new Chess(beforeFen);
   const sans: { ply: number; san: string }[] = [];
-  for (const tok of bestLineUci.split(" ").slice(0, 4)) {
+  for (const tok of bestLineUci.trim().split(/\s+/).slice(0, maxMoves)) {
     if (tok.length < 4) break;
     try {
       const mv = c.move({
@@ -115,7 +116,7 @@ export function momentPuzzlePgn(beforeFen: string, bestLineUci: string | null, p
   if (!sans.length) return null;
   const fields = beforeFen.split(" ");
   const tag = fields.length < 6 ? `${beforeFen} 0 ${Math.floor(ply / 2) + 1}` : beforeFen;
-  const head = [`[Event "ChessStats drill"]`,
+  const head = [`[Event "${event}"]`,
     `[White "${players?.white?.name ?? "White"}"]`,
     `[Black "${players?.black?.name ?? "Black"}"]`];
   if (players?.white?.rating != null) head.push(`[WhiteElo "${players.white.rating}"]`);

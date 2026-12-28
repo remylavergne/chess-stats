@@ -597,6 +597,7 @@ def test_coach_facts_reach_the_prompt(client, monkeypatch):
     seen = {}
 
     def fake_chat(messages, **kw):
+        seen["system"] = messages[0]["content"]
         seen["user"] = json.loads(messages[1]["content"])
         return "Title.\n## What went right\nx"
 
@@ -609,6 +610,10 @@ def test_coach_facts_reach_the_prompt(client, monkeypatch):
     assert c.post(f"/games/{gid}/coach",
                   json={"regenerate": True}).status_code == 200
 
+    # the prompt asks the model to copy engine lines verbatim (space-separated
+    # SAN) so the frontend can turn quoted lines into lichess links
+    assert "engine_line_san" in seen["system"]
+    assert "verbatim" in seen["system"]
     u = seen["user"]
     assert u["result"] == a["result"]
     assert u["label_counts"] == a["label_counts"]

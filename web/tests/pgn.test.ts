@@ -52,6 +52,16 @@ test("line stops at the first illegal token", () => {
   assert.ok(pgn!.includes("\n1. Ke2 *\n"));
 });
 
+test("maxMoves and event override: debrief links keep the whole quoted line", () => {
+  const fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  const line = "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6";
+  // default keeps the drill cap of 4 plies
+  assert.ok(momentPuzzlePgn(fen, line, 0, PLAYERS)!.includes("\n1. e4 e5 2. Nf3 Nc6 *\n"));
+  const pgn = momentPuzzlePgn(fen, line, 0, PLAYERS, 6, "ChessStats engine line");
+  assert.ok(pgn!.startsWith('[Event "ChessStats engine line"]\n'));
+  assert.ok(pgn!.includes("\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n"));
+});
+
 test("continuation: real moves from the moment keep game numbering and result", () => {
   const fen = "6k1/5pp1/5n1p/p3p3/4P3/2PK1P2/rBP4P/1R6 b - - 0 22";
   const moves = [

@@ -3,7 +3,8 @@ import { useT } from "@/lib/i18n";
 import { splitPlyRefs } from "@/lib/plies";
 
 /** the coach prose is plain markdown written by our own server — enough for
- * headings / bold / lists / paragraphs without pulling a markdown lib.
+ * headings / bold / lists / paragraphs / http(s) links without pulling a
+ * markdown lib.
  * With `onPly`, every "ply N" / "plies N, M …" reference becomes a clickable
  * chip (skipped for plies `canLinkPly` rejects, so dead references stay text).
  * `onPlyPreview` fires on mouse-hover over a chip, `onPlyPreviewEnd` when the
@@ -43,18 +44,34 @@ export function Md({ md, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd }: {
   return <div className="text-sm">{out}</div>;
 }
 
+const MD_LINK = /^\[([^\]]+)\]\(([^)\s]+)\)$/;
+
 export function inline(s: string, onPly?: (ply: number) => void,
                        canLinkPly?: (ply: number) => boolean,
                        plyTitle?: string,
                        onPlyPreview?: (ply: number, rect: DOMRect) => void,
                        onPlyPreviewEnd?: () => void): React.ReactNode {
-  const parts = s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean);
-  return parts.map((p, i) =>
-    p.startsWith("**") ? <strong key={i}>{p.slice(2, -2)}</strong>
-    : p.startsWith("`") ? <code key={i} className="font-mono bg-muted px-1 rounded text-[13px]">{p.slice(1, -1)}</code>
-    : onPly ? <PlyLinked key={i} text={p} onPly={onPly} canLinkPly={canLinkPly} title={plyTitle}
+  const parts = s.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g).filter(Boolean);
+  return parts.map((p, i) => {
+    if (p.startsWith("**")) return <strong key={i}>{p.slice(2, -2)}</strong>;
+    if (p.startsWith("`"))
+      return <code key={i} className="font-mono bg-muted px-1 rounded text-[13px]">{p.slice(1, -1)}</code>;
+    const lm = MD_LINK.exec(p);
+    if (lm) {
+      const [, label, url] = lm;
+      // only external http(s) targets: never execute javascript:/data: URLs
+      if (!/^https?:\/\//i.test(url)) return p;
+      return (
+        <a key={i} href={url} target="_blank" rel="noopener noreferrer"
+           className="font-medium text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary">
+          {label}
+        </a>
+      );
+    }
+    return onPly ? <PlyLinked key={i} text={p} onPly={onPly} canLinkPly={canLinkPly} title={plyTitle}
                              onPreview={onPlyPreview} onPreviewEnd={onPlyPreviewEnd} />
-    : p);
+      : p;
+  });
 }
 
 /** plain text run with optional inline "ply N" chips */

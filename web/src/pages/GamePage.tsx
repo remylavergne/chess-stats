@@ -27,6 +27,7 @@ import { Flag } from "@/components/Flag";
 import { ArrowLeft, ArrowUp, Check, Copy, Download, ExternalLink, ImageDown, Loader2, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { isCheckReady, isCheckRunning, useSubjectCheck } from "@/lib/subjectCheck";
 import { gamePgn } from "@/lib/pgn";
+import { linkEngineLines } from "@/lib/chessLines";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/date";
 
@@ -251,6 +252,11 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
 
   const moveByPly = useMemo(
     () => new Map((a?.moves ?? []).map((m) => [m.ply, m])), [a]);
+  // quote an engine line in the debrief ("la ligne Bxb4 Na2 Rxe3 …") → link
+  // it to lichess.org with that position + line prefilled
+  const debriefMd = useMemo(
+    () => (debrief && a ? linkEngineLines(debrief.body_md, a.moves, a.players) : ""),
+    [debrief, a]);
 
   function downloadPgn() {
     if (!a) return;
@@ -489,7 +495,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
           {debrief ? (
             <>
               {debrief.title && <h2 className="text-base font-semibold mb-1">{debrief.title}</h2>}
-              <Md md={debrief.body_md} onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)}
+              <Md md={debriefMd} onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)}
                   onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview} />
             </>
           ) : running ? (
