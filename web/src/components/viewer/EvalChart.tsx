@@ -4,7 +4,7 @@ import {
   Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceDot,
   ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { LABELS, type Analysis, type FairPlayEvidenceMove, type Label, type MomentMark } from "@/lib/api";
+import { LABELS, type Analysis, type FairPlayEvidence, type FairPlayEvidenceMove, type Label, type MomentMark } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tooltip as HoverTooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -46,7 +46,7 @@ registerFr({
   "fast perfect": "parfait rapide",
   "Maia top-1": "Maia n°1",
   "engine top-3": "top 3 moteur",
-  "fast-perfect burst": "rafale parfaite rapide",
+  "fast-perfect bursts": "rafales parfaites rapides",
   "spent {s}s": "passé {s} s",
   "engine margin: {cp} cp": "marge moteur : {cp} cp",
   "Maia top-1: {uci}": "Maia n°1 : {uci}",
@@ -109,6 +109,26 @@ function evidenceLabels(t: (k: string) => string, m: FairPlayEvidenceMove): stri
   ].filter((x): x is string => x != null);
 }
 
+/** One legend item's counts for both sides (`you · opponent`), with the
+ * side whose markers are currently drawn on the chart emphasised. */
+function SidePair({ kind, you, opp, active }: {
+  kind: EvidenceKind | "burst"; you: number; opp: number; active: EvidenceSide;
+}) {
+  return (
+    <span data-testid={`fp-pair-${kind}`} className="tabular-nums">
+      <span data-testid={`fp-pair-you-${kind}`}
+            className={active === "self" ? "font-semibold text-foreground" : undefined}>
+        {you}
+      </span>
+      <span aria-hidden="true"> · </span>
+      <span data-testid={`fp-pair-opp-${kind}`}
+            className={active === "opponent" ? "font-semibold text-foreground" : undefined}>
+        {opp}
+      </span>
+    </span>
+  );
+}
+
 /** Full-game evaluation chart: phase bands, per-move quality ticks,
  * clickable significant-moment markers. */
 export function EvalChart({ a, moments, activePly, onMoment }: {
@@ -147,12 +167,21 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
   const evidence = activeSide === "self" ? selfEvidence : oppEvidence;
   const evidenceMoves = evidence?.moves ?? [];
   const evidenceByPly = new Map(evidenceMoves.map((m) => [m.ply, m]));
-  const evidenceCounts: Record<EvidenceKind, number> = {
-    perfect: evidenceMoves.filter((m) => m.perfect).length,
-    fast: evidenceMoves.filter((m) => m.fast_perfect).length,
-    maia: evidenceMoves.filter((m) => m.maia_match).length,
-    top3: evidenceMoves.filter((m) => !m.perfect && m.in_top3).length,
+  const countsOf = (ev: FairPlayEvidence | null) => {
+    const ms = ev?.moves ?? [];
+    return {
+      perfect: ms.filter((m) => m.perfect).length,
+      fast: ms.filter((m) => m.fast_perfect).length,
+      maia: ms.filter((m) => m.maia_match).length,
+      top3: ms.filter((m) => !m.perfect && m.in_top3).length,
+      bursts: ev?.burst_spans.length ?? 0,
+    };
   };
+  const selfCounts = countsOf(selfEvidence);
+  const oppCounts = countsOf(oppEvidence);
+  const bothEvidence = hasSelfEvidence && hasOppEvidence;
+  const evidenceCounts: Record<EvidenceKind, number> =
+    activeSide === "self" ? selfCounts : oppCounts;
   const defaultShow = hasEvidence && (oppRank > 0 || selfRank > 0);
   const [showEvidence, setShowEvidence] = useState(defaultShow);
   const shownEvidence: { m: FairPlayEvidenceMove; p: SeriesPoint; kind: EvidenceKind }[] =
@@ -322,7 +351,7 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
                     <li className="flex items-start gap-1.5">
                       <i className="mt-1 h-2 w-3 shrink-0 rounded-sm"
                          style={{ background: "var(--warning)", opacity: 0.25 }} />
-                      <span><b className="font-medium">{t("fast-perfect burst")} ({evidence.burst_spans.length})</b>
+                      <span><b className="font-medium">{t("fast-perfect bursts")} ({evidence.burst_spans.length})</b>
                         {" — "}{t("consecutive fast-perfect moves (shaded span)")}</span>
                     </li>
                   )}
@@ -350,7 +379,29 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
                 </Button>
               </span>
             )}
-            {evidence && (
+            {evidence && (bothEvidence ? (
+              <span data-testid="fair-play-counts"
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-[10px] text-muted-foreground/80">
+                  {t("you")} · {t("opponent")}
+                </span>
+                {EVIDENCE_PRIORITY.map((k) => (
+                  <span key={k} className="flex items-center gap-1">
+                    <i className="size-2 rounded-full" style={{ background: EVIDENCE_COLOR[k] }} />
+                    {t(EVIDENCE_LABEL[k])}{" "}
+                    <SidePair kind={k} you={selfCounts[k]} opp={oppCounts[k]} active={activeSide} />
+                  </span>
+                ))}
+                {(selfCounts.bursts > 0 || oppCounts.bursts > 0) && (
+                  <span className="flex items-center gap-1">
+                    <i className="h-2 w-3 rounded-sm" style={{ background: "var(--warning)", opacity: 0.25 }} />
+                    {t("fast-perfect bursts")}{" "}
+                    <SidePair kind="burst" you={selfCounts.bursts} opp={oppCounts.bursts}
+                              active={activeSide} />
+                  </span>
+                )}
+              </span>
+            ) : (
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 {EVIDENCE_PRIORITY.map((k) => (
                   <span key={k} className="flex items-center gap-1">
@@ -361,11 +412,11 @@ export function EvalChart({ a, moments, activePly, onMoment }: {
                 {evidence.burst_spans.length > 0 && (
                   <span className="flex items-center gap-1">
                     <i className="h-2 w-3 rounded-sm" style={{ background: "var(--warning)", opacity: 0.25 }} />
-                    {t("fast-perfect burst")} ({evidence.burst_spans.length})
+                    {t("fast-perfect bursts")} ({evidence.burst_spans.length})
                   </span>
                 )}
               </span>
-            )}
+            ))}
           </div>
         )}
         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">

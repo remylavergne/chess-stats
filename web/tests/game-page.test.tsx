@@ -1027,6 +1027,30 @@ describe("GamePage coach debrief", () => {
     expect(pgn).toContain("1. e4 e5 2. Nf3 Nc6 3. Bb5 *");
   });
 
+  test("hovering a quoted engine-line link in the debrief previews its position", async () => {
+    const lineMove = mv({ ply: 2, san: "Nf3", best_line: "g1f3 b8c6 b1c3",
+      eval: { cp: 30, mate_in: null, before_fen: AFTER_E5 } });
+    const db: GameDebrief = {
+      ...DEBRIEF, title: null, body_md: "La ligne Nf3 Nc6 Nc3 est jouable.",
+    };
+    h.analysis.mockResolvedValue(analysis({
+      moves: [lineMove], moments: [], moment_coach: {}, debrief: db,
+    }));
+    const { container } = await loaded();
+    vi.useFakeTimers();
+
+    const link = screen.getByRole("link", { name: "Nf3 Nc6 Nc3" });
+    fireEvent.pointerEnter(link, { pointerType: "mouse" });
+    expect(screen.queryByText("click for details")).toBeNull();
+    act(() => { vi.advanceTimersByTime(120); });
+    expect(screen.getByText("click for details")).toBeInTheDocument();
+    expect(container.textContent).toContain("2.Nf3");
+
+    fireEvent.pointerLeave(link);
+    expect(screen.queryByText("click for details")).toBeNull();
+    vi.useRealTimers();
+  });
+
   test("debrief run shows the activity chip with the game number and navigates back to the game", async () => {
     let resolveCoach!: (v: GameDebrief) => void;
     h.coach.mockImplementationOnce(() => new Promise<GameDebrief>((r) => {
@@ -1150,6 +1174,9 @@ describe("GamePage moments, jumps and chat", () => {
     expect(container.querySelector("#moment-3")).not.toBeNull();
     expect(container.querySelector("#moment-5")).toBeNull();
     expect(screen.getAllByText("No explanation yet for this moment.")).toHaveLength(2);
+    // Lichess shortcuts are available on every moment, explained or not
+    expect(screen.getAllByRole("button", { name: "Drill in Lichess" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Continue game in Lichess" })).toHaveLength(2);
 
     fireEvent.click(screen.getByRole("button", { name: "Explain all moments" }));
     await waitFor(() => expect(h.momentsGenerate).toHaveBeenCalledWith(12));

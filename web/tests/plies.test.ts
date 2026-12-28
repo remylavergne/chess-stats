@@ -43,6 +43,13 @@ test("two separate references separated by words stay separate", () => {
   assert.deepEqual(chips("Use the ply 50 and ply 80 positions"), ["50:ply 50", "80:ply 80"]);
 });
 
+test("ranges 'ply 5–6' and 'ply 5-6' yield one chip per ply, dash kept as text", () => {
+  assert.deepEqual(chips("dès ply 5–6 (Qxd1+ Kxd1)"), ["5:5", "6:6"]);
+  const parts = splitPlyRefs("ply 5-6");
+  assert.equal(parts.map((p) => p.kind === "text" ? p.text : "§").join(""), "ply §-§");
+  assert.deepEqual(chips("PLY 12 – 14 then ply 20"), ["12:12", "14:14", "20:ply 20"]);
+});
+
 test("words containing 'ply' are not matched", () => {
   assert.deepEqual(splitPlyRefs("supply 5 apply 3 reply 7 plywood"), [
     { kind: "text", text: "supply 5 apply 3 reply 7 plywood" },

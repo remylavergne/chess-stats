@@ -113,6 +113,21 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
     if (pgn) window.open(`https://lichess.org/paste?pgn=${encodeURIComponent(pgn)}`, "_blank", "noopener");
   }
 
+  // Lichess shortcuts do not depend on the explanation: they work on any
+  // moment (explained or not).
+  const lichessButtons = (
+    <>
+      <Button size="sm" variant="outline" onClick={importPuzzle}
+              title={t("import this position plus the engine's reply on lichess (prefilled import page — one click on Import game; both names and ratings shown)")}>
+        {t("Drill in Lichess")}
+      </Button>
+      <Button size="sm" variant="outline" onClick={importContinuation}
+              title={t("open lichess prefilled with the real game from this moment — the moves actually played after the mistake — to analyze it in context (the drill carries the engine's best line)")}>
+        {t("Continue game in Lichess")}
+      </Button>
+    </>
+  );
+
   return (
     <Card id={`moment-${mark.ply}`} className="scroll-mt-20">
       <CardContent className="pt-4">
@@ -169,14 +184,7 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
                   <span className="flex items-center gap-1"><i className="inline-block h-2 w-4 rounded bg-[#2f8f4e]/70" /> {t("arrow: engine best · red/orange/yellow: played move")}</span>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={importPuzzle}
-                          title={t("import this position plus the engine's reply on lichess (prefilled import page — one click on Import game; both names and ratings shown)")}>
-                    {t("Drill in Lichess")}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={importContinuation}
-                          title={t("open lichess prefilled with the real game from this moment — the moves actually played after the mistake — to analyze it in context (the drill carries the engine's best line)")}>
-                    {t("Continue game in Lichess")}
-                  </Button>
+                  {lichessButtons}
                   <Button size="sm" variant="outline"
                           title={t("jump to the chat with this move as the question's focus")}
                           onClick={() => onAsk(mark.ply,
@@ -196,6 +204,7 @@ export function MomentCard({ mark, move, entry, ownerColor, players, continuatio
                 <p>{t("No explanation yet for this moment.")}</p>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" onClick={() => onExplain(mark.ply)}>{t("Coach this game's moments")}</Button>
+                  {lichessButtons}
                   <Button size="sm" variant="outline"
                           title={t("jump to the chat with this move as the question's focus")}
                           onClick={() => onAsk(mark.ply,

@@ -3,10 +3,11 @@ export type PlyPiece =
   | { kind: "text"; text: string }
   | { kind: "ply"; ply: number; label: string };
 
-/** matches "ply 19", "ply24", "plies 41, 63 and 83" (case-insensitive). The
- * trailing list repetition only fires when a separator is followed directly
- * by a number, so "ply 50 and ply 80" stays two separate single references. */
-const PLY_RE = /\b(?:ply|plies)\s*\d+(?:\s*(?:,\s*(?:(?:and|et)\s+)?|(?:and|et)\s+|&\s*)\d+)*/gi;
+/** matches "ply 19", "ply24", "plies 41, 63 and 83", ranges "ply 5–6" /
+ * "ply 5-6" (case-insensitive). The trailing repetition only fires when a
+ * separator is followed directly by a number, so "ply 50 and ply 80" stays
+ * two separate single references. */
+const PLY_RE = /\b(?:ply|plies)\s*\d+(?:\s*(?:,\s*(?:(?:and|et)\s+)?|(?:and|et)\s+|&\s*|(?:–|-)\s*)\d+)*/gi;
 
 /** Split coach prose into text and ply references. Chips keep the original
  * wording: a lone reference shows "ply 19" (as written, spacing included);

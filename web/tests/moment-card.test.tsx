@@ -194,12 +194,17 @@ describe("MomentCard", () => {
     expect(screen.queryByRole("button", { name: "ply 2" })).toBeNull();
   });
 
-  test("without an explanation it offers to coach the moments and ask", () => {
+  test("without an explanation it still offers the Lichess shortcuts, coaching and ask", () => {
     const onExplain = vi.fn();
     const onAsk = vi.fn();
     const { container } = renderCard({ entry: null, onExplain, onAsk });
     expect(container.textContent).toContain("No explanation yet for this moment.");
-    expect(screen.queryByRole("button", { name: "Drill in Lichess" })).toBeNull();
+    // Lichess shortcuts no longer depend on the explanation being present
+    fireEvent.click(screen.getByRole("button", { name: "Drill in Lichess" }));
+    expect(openedUrl().startsWith("https://lichess.org/paste?pgn=")).toBe(true);
+    vi.mocked(window.open).mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Continue game in Lichess" }));
+    expect(openedUrl().startsWith("https://lichess.org/paste?pgn=")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Coach this game's moments" }));
     expect(onExplain).toHaveBeenCalledWith(3);
     fireEvent.click(screen.getByRole("button", { name: "Ask the coach" }));

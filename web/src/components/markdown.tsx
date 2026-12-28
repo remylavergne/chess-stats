@@ -8,17 +8,20 @@ import { splitPlyRefs } from "@/lib/plies";
  * With `onPly`, every "ply N" / "plies N, M …" reference becomes a clickable
  * chip (skipped for plies `canLinkPly` rejects, so dead references stay text).
  * `onPlyPreview` fires on mouse-hover over a chip, `onPlyPreviewEnd` when the
- * pointer leaves it (the game page shows a miniature board there). */
-export function Md({ md, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd }: {
+ * pointer leaves it (the game page shows a miniature board there).
+ * `linePlies` maps engine-line link URLs (`lichess.org/paste?pgn=…`) to their
+ * ply so hovering such a link previews the same position as a "ply N" chip. */
+export function Md({ md, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd, linePlies }: {
   md: string;
   onPly?: (ply: number) => void;
   canLinkPly?: (ply: number) => boolean;
   onPlyPreview?: (ply: number, rect: DOMRect) => void;
   onPlyPreviewEnd?: () => void;
+  linePlies?: Map<string, number>;
 }) {
   const t = useT();
   const inl = (s: string) =>
-    inline(s, onPly, canLinkPly, t("show this position"), onPlyPreview, onPlyPreviewEnd);
+    inline(s, onPly, canLinkPly, t("show this position"), onPlyPreview, onPlyPreviewEnd, linePlies);
   const lines = md.split("\n");
   const out: React.ReactNode[] = [];
   let list: string[] = [];
@@ -50,10 +53,18 @@ export function inline(s: string, onPly?: (ply: number) => void,
                        canLinkPly?: (ply: number) => boolean,
                        plyTitle?: string,
                        onPlyPreview?: (ply: number, rect: DOMRect) => void,
-                       onPlyPreviewEnd?: () => void): React.ReactNode {
+                       onPlyPreviewEnd?: () => void,
+                       linePlies?: Map<string, number>): React.ReactNode {
   const parts = s.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g).filter(Boolean);
   return parts.map((p, i) => {
-    if (p.startsWith("**")) return <strong key={i}>{p.slice(2, -2)}</strong>;
+    if (p.startsWith("**") && p.endsWith("**")) {
+      // recurse so ply chips, code and links inside bold still render
+      return (
+        <strong key={i}>
+          {inline(p.slice(2, -2), onPly, canLinkPly, plyTitle, onPlyPreview, onPlyPreviewEnd, linePlies)}
+        </strong>
+      );
+    }
     if (p.startsWith("`"))
       return <code key={i} className="font-mono bg-muted px-1 rounded text-[13px]">{p.slice(1, -1)}</code>;
     const lm = MD_LINK.exec(p);
@@ -61,8 +72,14 @@ export function inline(s: string, onPly?: (ply: number) => void,
       const [, label, url] = lm;
       // only external http(s) targets: never execute javascript:/data: URLs
       if (!/^https?:\/\//i.test(url)) return p;
+      const ply = linePlies?.get(url);
       return (
         <a key={i} href={url} target="_blank" rel="noopener noreferrer"
+           onPointerEnter={ply != null ? (e) => {
+             if (e.pointerType === "mouse")
+               onPlyPreview?.(ply, e.currentTarget.getBoundingClientRect());
+           } : undefined}
+           onPointerLeave={ply != null ? onPlyPreviewEnd : undefined}
            className="font-medium text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary">
           {label}
         </a>

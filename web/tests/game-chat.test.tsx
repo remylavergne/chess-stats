@@ -282,6 +282,51 @@ describe("GameChat", () => {
     expect(onPlyPreviewEnd).toHaveBeenCalled();
   });
 
+  test("bold ply references are chips too, and quoted engine lines link to Lichess", async () => {
+    const movesWithLine: Move[] = [
+      {
+        ...MOVES[0],
+        eval: { cp: 20, mate_in: null,
+                before_fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" },
+        best_line: "e2e4 e7e5 g1f3 b8c6",
+      },
+      MOVES[1],
+    ];
+    h.chatThread.mockResolvedValue({
+      game_id: 7,
+      messages: [
+        { id: 3, role: "coach",
+          content: "Le coup **ply 3: `Qh5`** est une erreur. La ligne e4 e5 Nf3 Nc6 est meilleure.",
+          focus_ply: null, created_utc: 1 },
+      ],
+    });
+    const onPly = vi.fn();
+    const onPlyPreview = vi.fn();
+    const onPlyPreviewEnd = vi.fn();
+    renderChat({
+      moves: movesWithLine, onPly, onPlyPreview, onPlyPreviewEnd,
+      players: { white: { name: "alice", rating: 1500 },
+                 black: { name: "bob", rating: 1600 } },
+    });
+
+    // bold-wrapped ply reference is still a chip and stays inside <strong>
+    const chip = await screen.findByRole("button", { name: "ply 3" });
+    expect(chip.closest("strong")).not.toBeNull();
+    fireEvent.click(chip);
+    expect(onPly).toHaveBeenCalledWith(3);
+    expect(screen.getByText("Qh5").tagName).toBe("CODE");
+
+    // the quoted engine line becomes a lichess.org link whose hover previews
+    // the position the line starts from (ply 0 here)
+    const link = screen.getByRole("link", { name: "e4 e5 Nf3 Nc6" });
+    expect(link.getAttribute("href")).toMatch(/^https:\/\/lichess\.org\/paste\?pgn=/);
+    expect(link).toHaveAttribute("target", "_blank");
+    fireEvent.pointerEnter(link, { pointerType: "mouse" });
+    expect(onPlyPreview).toHaveBeenCalledWith(0, expect.any(Object));
+    fireEvent.pointerLeave(link);
+    expect(onPlyPreviewEnd).toHaveBeenCalled();
+  });
+
   test("asking shows the global activity chip with the game target and toast", async () => {
     const user = userEvent.setup();
     const pending = Promise.withResolvers<{

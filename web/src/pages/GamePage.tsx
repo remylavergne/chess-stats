@@ -27,7 +27,7 @@ import { Flag } from "@/components/Flag";
 import { ArrowLeft, ArrowUp, Check, Copy, Download, ExternalLink, ImageDown, Loader2, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { isCheckReady, isCheckRunning, useSubjectCheck } from "@/lib/subjectCheck";
 import { gamePgn } from "@/lib/pgn";
-import { linkEngineLines } from "@/lib/chessLines";
+import { findEngineLines, linkEngineLines } from "@/lib/chessLines";
 import { registerFr, useLocale, useT } from "@/lib/i18n";
 import { formatDate, formatDateTime } from "@/lib/date";
 
@@ -256,6 +256,11 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
   // it to lichess.org with that position + line prefilled
   const debriefMd = useMemo(
     () => (debrief && a ? linkEngineLines(debrief.body_md, a.moves, a.players) : ""),
+    [debrief, a]);
+  // link URL → source ply so hovering a quoted engine line previews its position
+  const debriefLinePlies = useMemo(
+    () => new Map((debrief && a ? findEngineLines(debrief.body_md, a.moves, a.players) : [])
+      .map((h) => [h.url, h.ply] as const)),
     [debrief, a]);
 
   function downloadPgn() {
@@ -496,7 +501,8 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
             <>
               {debrief.title && <h2 className="text-base font-semibold mb-1">{debrief.title}</h2>}
               <Md md={debriefMd} onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)}
-                  onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview} />
+                  onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview}
+                  linePlies={debriefLinePlies} />
             </>
           ) : running ? (
             <p className="text-sm text-muted-foreground animate-pulse">
@@ -577,6 +583,7 @@ export function GamePage({ gameId, user, onBack, focusPly, onOpenOther }: {
           chart marker / move-table jump last selected (activePly) */}
       {a.moves.length > 0 && (
         <GameChat gameId={gameId} user={user} focusPly={activePly} moves={a.moves}
+                  players={a.players}
                   seed={chatSeed}
                   onPly={openPlyPeek} canLinkPly={(p) => moveByPly.has(p)}
                   onPlyPreview={previewPly} onPlyPreviewEnd={endPlyPreview} />

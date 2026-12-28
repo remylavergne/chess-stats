@@ -56,6 +56,13 @@ export function findEngineLines(md: string, moves: Move[],
       lines.push({ ply: m.ply, beforeFen: m.eval.before_fen,
                    bestLine: m.best_line, sans });
   }
+  // inside backtick code spans the markdown renderer prints code, never a
+  // link — skip those so the replacement does not leak "[…](…)" as text
+  const codeSpans: { start: number; end: number }[] = [];
+  for (const cm of md.matchAll(/`[^`]+`/g)) {
+    const cs = cm.index ?? 0;
+    codeSpans.push({ start: cs, end: cs + cm[0].length });
+  }
   const found: EngineLineMatch[] = [];
   for (const line of lines) {
     for (let k = line.sans.length; k >= MIN_PLIES; k--) {
@@ -66,6 +73,7 @@ export function findEngineLines(md: string, moves: Move[],
         const end = start + m[0].length;
         if ((start > 0 && isWord(md[start - 1]))
             || (end < md.length && isWord(md[end]))) continue;
+        if (codeSpans.some((c) => start < c.end && c.start < end)) continue;
         const pgn = momentPuzzlePgn(line.beforeFen, line.bestLine, line.ply,
                                     players, k, "ChessStats engine line");
         const url = pgn

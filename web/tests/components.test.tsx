@@ -375,6 +375,26 @@ describe("markdown / inline", () => {
     expect(screen.getByText(/Ply 19/)).toBeInTheDocument();
   });
 
+  test("bold segments keep inline parsing: ply chips, code and links inside strong", () => {
+    const onPly = vi.fn();
+    const onPlyPreview = vi.fn();
+    wrap(<Md md={"The blunder was **ply 16: `Bb5+`** — **[ligne](https://lichess.org/paste?pgn=y)**."}
+              onPly={onPly} onPlyPreview={onPlyPreview} />);
+    const chip = screen.getByRole("button", { name: "ply 16" });
+    expect(chip.closest("strong")).not.toBeNull();
+    fireEvent.click(chip);
+    expect(onPly).toHaveBeenCalledWith(16);
+    fireEvent.pointerEnter(chip, { pointerType: "mouse" });
+    expect(onPlyPreview).toHaveBeenCalledWith(16, expect.any(Object));
+    const code = screen.getByText("Bb5+");
+    expect(code.tagName).toBe("CODE");
+    expect(code.closest("strong")).not.toBeNull();
+    const link = screen.getByRole("link", { name: "ligne" });
+    expect(link).toHaveAttribute("href", "https://lichess.org/paste?pgn=y");
+    expect(link.closest("strong")).not.toBeNull();
+    expect(document.body.textContent).not.toContain("`");
+  });
+
   test("inline without onPly leaves ply text plain and keeps boundaries", () => {
     const out = inline("hello **b** `c` world");
     expect(out).toHaveLength(5);
@@ -388,6 +408,27 @@ describe("markdown / inline", () => {
     expect(a).toHaveAttribute("rel", "noopener noreferrer");
     expect(screen.queryByRole("link", { name: "x" })).toBeNull();
     expect(screen.getByText(/Voir/)).toHaveTextContent("[x](javascript:alert)");
+  });
+
+  test("engine-line links preview their position on mouse hover (also inside bold)", () => {
+    const onPlyPreview = vi.fn();
+    const onPlyPreviewEnd = vi.fn();
+    const lineUrl = "https://lichess.org/paste?pgn=abc";
+    wrap(<Md md={`La ligne **[Nf3 Nc6 Nc3](${lineUrl})** et [autre chose](https://example.com/x).`}
+              onPlyPreview={onPlyPreview} onPlyPreviewEnd={onPlyPreviewEnd}
+              linePlies={new Map([[lineUrl, 12]])} />);
+    const line = screen.getByRole("link", { name: "Nf3 Nc6 Nc3" });
+    expect(line.closest("strong")).not.toBeNull();
+    expect(line).toHaveAttribute("href", lineUrl);
+    fireEvent.pointerEnter(line, { pointerType: "mouse" });
+    expect(onPlyPreview).toHaveBeenCalledWith(12, expect.any(Object));
+    fireEvent.pointerLeave(line);
+    expect(onPlyPreviewEnd).toHaveBeenCalledTimes(1);
+
+    // a link outside the line map never triggers a preview
+    const other = screen.getByRole("link", { name: "autre chose" });
+    fireEvent.pointerEnter(other, { pointerType: "mouse" });
+    expect(onPlyPreview).toHaveBeenCalledTimes(1);
   });
 });
 

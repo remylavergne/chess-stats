@@ -296,7 +296,7 @@ describe("EvalChart", () => {
     expect(screen.getByText(/consecutive fast-perfect moves/)).toBeInTheDocument();
     expect(screen.getByText("click to show these markers")).toBeInTheDocument();
     for (const label of ["engine-perfect (4)", "fast perfect (2)", "Maia top-1 (2)",
-      "engine top-3 (1)", "fast-perfect burst (1)"]) {
+      "engine top-3 (1)", "fast-perfect bursts (1)"]) {
       expect(within(tooltip).getByText(label)).toBeInTheDocument();
       expect(within(legendRow).getByText(label)).toBeInTheDocument();
     }
@@ -304,7 +304,7 @@ describe("EvalChart", () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(within(legendRow).getByText("engine-perfect (4)")).toBeInTheDocument();
-    expect(within(legendRow).getByText("fast-perfect burst (1)")).toBeInTheDocument();
+    expect(within(legendRow).getByText("fast-perfect bursts (1)")).toBeInTheDocument();
     await waitFor(() => expect(byRadius(container, "4")).toHaveLength(5));
 
     const markers = byRadius(container, "4").sort(
@@ -346,15 +346,32 @@ describe("EvalChart", () => {
     const opp = screen.getByRole("button", { name: "opponent" });
     expect(legendRow).toContainElement(you);
     expect(legendRow).toContainElement(opp);
-    expect(within(legendRow).getByText("engine-perfect (1)")).toBeInTheDocument();
     expect(you).toHaveAttribute("aria-pressed", "true");
     expect(opp).toHaveAttribute("aria-pressed", "false");
-    expect(container.textContent).toContain("engine-perfect (1)");
+
+    // both sides' counts are shown at once (you · opponent) for comparison
+    const counts = screen.getByTestId("fair-play-counts");
+    expect(counts.textContent).toContain("you · opponent");
+    expect(within(counts).getByTestId("fp-pair-you-perfect").textContent).toBe("1");
+    expect(within(counts).getByTestId("fp-pair-opp-perfect").textContent).toBe("4");
+    expect(within(counts).getByTestId("fp-pair-you-fast").textContent).toBe("0");
+    expect(within(counts).getByTestId("fp-pair-opp-fast").textContent).toBe("2");
+    expect(within(counts).getByTestId("fp-pair-you-maia").textContent).toBe("0");
+    expect(within(counts).getByTestId("fp-pair-opp-maia").textContent).toBe("2");
+    expect(within(counts).getByTestId("fp-pair-you-top3").textContent).toBe("0");
+    expect(within(counts).getByTestId("fp-pair-opp-top3").textContent).toBe("1");
+    expect(within(counts).getByTestId("fp-pair-you-burst").textContent).toBe("0");
+    expect(within(counts).getByTestId("fp-pair-opp-burst").textContent).toBe("1");
+    // the side whose markers are drawn on the chart is emphasised
+    expect(within(counts).getByTestId("fp-pair-you-perfect")).toHaveClass("font-semibold");
+    expect(within(counts).getByTestId("fp-pair-opp-perfect")).not.toHaveClass("font-semibold");
 
     fireEvent.click(opp);
     await waitFor(() => expect(byRadius(container, "4")).toHaveLength(5));
     expect(opp).toHaveAttribute("aria-pressed", "true");
     expect(you).toHaveAttribute("aria-pressed", "false");
+    expect(within(counts).getByTestId("fp-pair-opp-perfect")).toHaveClass("font-semibold");
+    expect(within(counts).getByTestId("fp-pair-you-perfect")).not.toHaveClass("font-semibold");
   });
 
   test("fair-play evidence is open by default for a flagged opponent", async () => {

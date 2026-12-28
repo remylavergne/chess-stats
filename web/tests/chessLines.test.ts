@@ -105,3 +105,13 @@ test("a move without best_line or with an unparseable line is ignored", () => {
   assert.deepEqual(findEngineLines(md, [noLine, bad], PLAYERS), []);
 });
 
+test("engine lines inside backtick code spans stay untouched (chat replies use code for SAN)", () => {
+  const md = "La ligne `e4 e5 Nf3 Nc6 Bb5` est en code ; la ligne e4 e5 Nf3 Nc6 Bb5 est en prose.";
+  const moves = [move()];
+  const hits = findEngineLines(md, moves, PLAYERS);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].start, md.lastIndexOf("e4 e5 Nf3 Nc6 Bb5"));
+  const out = linkEngineLines(md, moves, PLAYERS);
+  assert.ok(out.startsWith("La ligne `e4 e5 Nf3 Nc6 Bb5` est en code ; la ligne [e4 e5 Nf3 Nc6 Bb5]("));
+});
+

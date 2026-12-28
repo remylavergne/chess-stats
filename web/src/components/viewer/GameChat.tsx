@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { api, type ChatTurn, type Move } from "@/lib/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, type Analysis, type ChatTurn, type Move } from "@/lib/api";
+import { findEngineLines, linkEngineLines } from "@/lib/chessLines";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,8 +42,9 @@ registerFr({
  *  question scoped to the move currently under the cursor (focusPly).
  *  `seed` (from a moment card's "Ask the coach") prefills the textarea with
  *  the question about that move; the tick lets the same moment seed twice. */
-export function GameChat({ gameId, user, focusPly, moves, seed, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd }: {
+export function GameChat({ gameId, user, focusPly, moves, players, seed, onPly, canLinkPly, onPlyPreview, onPlyPreviewEnd }: {
   gameId: number; user: string; focusPly: number | null; moves: Move[];
+  players?: Analysis["players"];
   seed: { ply: number; text: string; tick: number } | null;
   onPly?: (ply: number) => void;
   canLinkPly?: (ply: number) => boolean;
@@ -61,6 +63,20 @@ export function GameChat({ gameId, user, focusPly, moves, seed, onPly, canLinkPl
   // auto-scroll only after the user engages the thread this visit; loading
   // a saved thread must not yank the freshly opened game page down to it
   const engaged = useRef(false);
+  // same engine-line → Lichess link rewrite as the debrief (memoised so
+  // typing in the textarea does not re-scan every reply); each rewritten link
+  // remembers its source ply so hovering it shows the position preview
+  const rendered = useMemo(
+    () => messages.map((m) => {
+      const hits = m.role === "coach" ? findEngineLines(m.content, moves, players) : [];
+      return {
+        ...m,
+        content: m.role === "coach" ? linkEngineLines(m.content, moves, players) : m.content,
+        linePlies: new Map(hits.map((h) => [h.url, h.ply] as const)),
+      };
+    }),
+    [messages, moves, players],
+  );
 
   useEffect(() => {
     if (seed && seed.tick !== lastSeed.current) {
@@ -165,7 +181,7 @@ export function GameChat({ gameId, user, focusPly, moves, seed, onPly, canLinkPl
             ))}
           </div>
         )}
-        {messages.map((m) => (
+        {rendered.map((m) => (
           <div key={m.id} className={m.role === "user" ? "flex justify-end" : ""}>
             <div className={
               m.role === "user"
@@ -175,7 +191,8 @@ export function GameChat({ gameId, user, focusPly, moves, seed, onPly, canLinkPl
               {m.role === "coach" ? (
                 <>
                   <Md md={m.content} onPly={onPly} canLinkPly={canLinkPly}
-                      onPlyPreview={onPlyPreview} onPlyPreviewEnd={onPlyPreviewEnd} />
+                      onPlyPreview={onPlyPreview} onPlyPreviewEnd={onPlyPreviewEnd}
+                      linePlies={m.linePlies} />
                   {m.focus_ply != null && (
                     <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                       {t("about ply {ply}", { ply: m.focus_ply })}

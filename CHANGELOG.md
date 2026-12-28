@@ -5,6 +5,40 @@ chess.com sync, Stockfish analysis pipeline, labels, dashboard, patterns,
 coach reports — shipped silently); see FEATURES.md for what exists today.
 
 ## 2026-12-28
+- **Coach prose interactivity: bold ply chips, chat Lichess links, moment shortcuts**:
+  - hovering a quoted engine-line link (chat reply or debrief) now shows the
+    same miniature position preview as a `ply N` chip (the position the line
+    starts from); the link still opens Lichess on click. Tests in
+    `components.test.tsx`, `game-chat.test.tsx`, `game-page.test.tsx`.
+  - `markdown.inline()` recurses into `**…**` segments, so a bold-wrapped
+    ply reference (`**ply 16: `Bb5+`**`, the usual coach format in chat
+    replies) becomes a hoverable/clickable ply chip with proper code spans
+    (no literal backticks) — fixes the missing hover preview in the coach
+    chat (game #595), also applies to bold links.
+  - `GameChat` runs `linkEngineLines` on coach replies (same as the
+    debrief): quoted engine lines (e.g. « Ka7 Kf2 Rf6+ Kg1 Rd6 Ra3 » on
+    game #711) become `lichess.org/paste` links; `findEngineLines` skips
+    engine-line matches inside backtick code spans.
+  - `MomentCard` shows the **Drill in Lichess** / **Continue game in
+    Lichess** buttons on every moment, not only those with an explanation.
+  - `splitPlyRefs` handles ranges like `ply 5–6` / `ply 5-6` (one chip per
+    ply instead of a chip + stray « –6 »).
+  - tests: `components.test.tsx`, `game-chat.test.tsx`, `moment-card.test.tsx`,
+    `game-page.test.tsx`, `chessLines.test.ts`, `plies.test.ts`; browser
+    checks on #595 (bold chip hover), #711 (Lichess link, `ply 5`/`ply 6`,
+    moment buttons).
+- **Chart fair-play legend: both sides compared at once**:
+  - when both players have move evidence, the legend next to the
+    evaluation chart shows each counter as `you · opponent`
+    (parfait rapide, Maia n°1, top 3 moteur, parfait moteur, rafales),
+    with the side whose markers are drawn on the curve emphasised; the
+    you/opponent toggle still chooses the visible markers.
+  - renamed the fair-play signal `fast_perfect_burst` to “Longest
+    fast-perfect burst” / « Plus longue rafale de coups parfaits rapides »
+    (longest run length) so it no longer shares the legend's burst wording
+    (number of shaded runs) with a different number (game #697: 4 runs vs
+    longest 3).
+  - tests in `web/tests/eval-chart.test.tsx`; verified in browser on #697.
 - **Coach debrief: quoted engine lines become Lichess links**:
   - when the debrief quotes a move's engine best line literally (e.g. « la
     ligne Bxb4 Na2 Rxe3 Nxb4 Rxa3 Rxa3 »), the frontend matches it against
